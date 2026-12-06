@@ -12,7 +12,7 @@
 #include "../src/splat/focus_mask.hpp"
 #include "../src/splat/focus_mask_frame.hpp"
 #include "splat/simplify.hpp"
-#include "../src/splat/pam_ops.hpp"
+#include "../src/splat/mesh/pam_ops.hpp"
 #include "pam_reference_test.hpp"
 #include "../src/splat/densification.hpp"
 #include "../src/splat/densification_internal.hpp"
@@ -25,7 +25,7 @@
 #include "splat/training_preset.hpp"
 
 #include "../src/splat/point_query_options.hpp"
-#include "../src/splat/training_data_loader.hpp"
+#include "../src/splat/dataset/training_data_loader.hpp"
 #include "io/image.hpp"
 #include "sfm/export_mvs.hpp"
 #include "sfm/asfm.hpp"

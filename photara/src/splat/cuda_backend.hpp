@@ -7,9 +7,9 @@
 #include "bilateral_grid.hpp"
 #include "ppisp.hpp"
 #include "fused_ssim.hpp"
-#include "pam_ops.hpp"
+#include "mesh/pam_ops.hpp"
 #include "sh_adam_quant.hpp"
-#include "formats_sog_xt.hpp"
+#include "formats/sog/formats_sog_xt.hpp"
 #include "igs_selection_cuda.hpp"
 
 #if defined(PHOTARA_HAS_CUDA_SPLAT)

@@ -87,7 +87,7 @@ optional MVS capabilities.
 | MVS mesh | `mvs.mesh_global_cgal` or `mvs.mesh.tsdf` | `mesh_cgal.cpp`, `mesh_tsdf.cpp` | mesh |
 | Mesh cleanup | `mvs.mesh_clean*` | `mesh_clean.cpp` | cleaned mesh |
 | 3DGS training | `splat iteration=...` logs | `src/splat/trainer.cpp`, CUDA kernels | Splat model |
-| Splat mesh | `mvs.mesh.tsdf` or `splat.pam` | `src/splat/mesh.cpp`, `pam_mesh.cpp` | TSDF/PAM mesh |
+| Splat mesh | `mvs.mesh.tsdf` or `splat.pam` | `src/splat/mesh/mesh.cpp`, `src/splat/mesh/pam_mesh.cpp` | TSDF/PAM mesh |
 | Texture | `texture.*` | `src/texture/*`, `photara_drender` | OBJ/MTL/albedo |
 
 ## 4. CLI implication rules

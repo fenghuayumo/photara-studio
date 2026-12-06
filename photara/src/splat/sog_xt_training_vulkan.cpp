@@ -1,4 +1,4 @@
-#include "formats_sog_xt.hpp"
+#include "formats/sog/formats_sog_xt.hpp"
 #include "sog_xt_training.hlsl.embedded.hpp"
 #include "photara_vk/photara_vk.hpp"
 #include "photara_tensor/vulkan/backend.hpp"

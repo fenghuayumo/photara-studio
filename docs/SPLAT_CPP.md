@@ -46,11 +46,11 @@ sorting, blending, losses, backward, and optimizer updates execute on CUDA.
 - `src/splat/ppisp.cpp`, `bilateral_grid.cpp`, and `focus_mask.cpp`: shared
   dispatch for appearance correction and region masks. State creation uses the
   requested backend; subsequent operations follow the state's device.
-- `src/splat/training_data_loader.cpp`: bounded decode, host/device caches,
+- `src/splat/dataset/training_data_loader.cpp`: bounded decode, host/device caches,
   masks, alpha, depth, and neighbor data.
-- `src/splat/colmap.cpp`: imported camera and sparse-model loading.
-- `src/splat/mesh.cpp`: rendered-frame TSDF extraction.
-- `src/splat/pam_mesh.cpp`: learned-normal occupancy and PAM extraction.
+- `src/splat/dataset/colmap.cpp`: imported camera and sparse-model loading.
+- `src/splat/mesh/mesh.cpp`: rendered-frame TSDF extraction.
+- `src/splat/mesh/pam_mesh.cpp`: learned-normal occupancy and PAM extraction.
 - `photara/include/photara_tensor/tensor.hpp`: public C++ tensor interface.
 - `photara/src/tensor/`: tensor storage, operations and compute backends.
 

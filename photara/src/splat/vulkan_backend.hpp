@@ -2,9 +2,9 @@
 
 // Internal Vulkan implementation contract, expressed in backend-neutral C++ types.
 #include "ops.hpp"
-#include "pam_ops.hpp"
+#include "mesh/pam_ops.hpp"
 #include "sh_adam_quant.hpp"
-#include "formats_sog_xt.hpp"
+#include "formats/sog/formats_sog_xt.hpp"
 
 #if defined(PHOTARA_TENSOR_HAS_VULKAN)
 namespace photara::splat::detail::vulkan_backend {

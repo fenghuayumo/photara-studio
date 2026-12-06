@@ -343,7 +343,7 @@ Properties: `size: int` and `sh_degree: int`.
 the format from the filename; explicit formats are PLY, SOG, SOG_XT, SPZ, GLB and USDC.
 Availability depends on the build (USDC uses optional LightUSD support).
 Not every export is a reloadable training checkpoint; readers and writers may
-support different formats. See [native format implementation](../../photara/src/splat/formats.cpp).
+support different formats. See [native format implementation](../../photara/src/splat/formats/formats.cpp).
 
 ### MeshResult
 

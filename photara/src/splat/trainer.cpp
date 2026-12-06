@@ -21,7 +21,7 @@
 #include "io/image.hpp"
 #include "multi_view_scheduler.hpp"
 #include "point_query_options.hpp"
-#include "training_data_loader.hpp"
+#include "dataset/training_data_loader.hpp"
 #include "photara_tensor/profile.hpp"
 #include "photara_tensor/device_storage.hpp"
 #include "photara_tensor/vulkan/backend.hpp"

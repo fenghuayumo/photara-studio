@@ -2,7 +2,7 @@
 #include "core/logging.hpp"
 #include "splat/dataset.hpp"
 #include "splat/prior.hpp"
-#include "training_data_loader.hpp"
+#include "dataset/training_data_loader.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>

@@ -3,7 +3,7 @@
 #include "inference/models/moge.hpp"
 #include "splat/prior.hpp"
 #include "native_prior.hpp"
-#include "training_data_loader.hpp"
+#include "dataset/training_data_loader.hpp"
 #include "core/logging.hpp"
 #include <algorithm>
 #include <chrono>

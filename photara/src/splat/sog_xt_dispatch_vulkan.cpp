@@ -1,5 +1,5 @@
 #include "vulkan_backend.hpp"
-#include "formats_sog_xt.hpp"
+#include "formats/sog/formats_sog_xt.hpp"
 #include <stdexcept>
 namespace photara::splat::detail {
 

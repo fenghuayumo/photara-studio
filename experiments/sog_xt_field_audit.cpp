@@ -1,7 +1,7 @@
 #include "splat/formats.hpp"
 #include "splat/trainer.hpp"
 #include "sfm/asfm.hpp"
-#include "../photara/src/splat/formats_sog_xt.hpp"
+#include "../photara/src/splat/formats/sog/formats_sog_xt.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>

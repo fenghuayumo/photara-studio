@@ -1,5 +1,5 @@
 #include "cuda_backend.hpp"
-#include "formats_sog_xt.hpp"
+#include "formats/sog/formats_sog_xt.hpp"
 #include <cuda_runtime.h>
 #include <stdexcept>
 

@@ -9,7 +9,7 @@
 #include "../splat/photometric_loss.hpp"
 #include "../splat/ops.hpp"
 #include "../splat/geometry_vulkan.hpp"
-#include "../splat/training_data_loader.hpp"
+#include "../splat/dataset/training_data_loader.hpp"
 #include "../splat/densification.hpp"
 #include "sfm/asfm.hpp"
 

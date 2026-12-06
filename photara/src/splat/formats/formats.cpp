@@ -4,10 +4,10 @@
 
 #include "formats_glb.hpp"
 #include "formats_usdc.hpp"
-#include "formats_sog_xt.hpp"
+#include "sog/formats_sog_xt.hpp"
 #include "format_coordinates.hpp"
-#include "sog_quantization.hpp"
-#include "sog_vulkan.hpp"
+#include "sog/sog_quantization.hpp"
+#include "sog/sog_vulkan.hpp"
 #include "splat/trainer.hpp"
 
 #include <Eigen/Core>

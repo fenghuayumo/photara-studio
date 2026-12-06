@@ -5,7 +5,7 @@
 #include "../photara/src/splat/checkpoint.hpp"
 #include "core/logging.hpp"
 #include <cuda_runtime.h>
-#include "../photara/src/splat/training_data_loader.hpp"
+#include "../photara/src/splat/dataset/training_data_loader.hpp"
 #include <chrono>
 #include <algorithm>
 #include <fstream>

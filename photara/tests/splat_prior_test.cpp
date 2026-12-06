@@ -1,7 +1,7 @@
 #include "splat/prior.hpp"
-#include "native_prior.hpp"
+#include "dataset/priors/native_prior.hpp"
 #include "splat/trainer.hpp"
-#include "training_data_loader.hpp"
+#include "dataset/training_data_loader.hpp"
 #include "ops.hpp"
 #include "checkpoint.hpp"
 #if defined(PHOTARA_TENSOR_HAS_VULKAN)

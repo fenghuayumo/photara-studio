@@ -4,7 +4,9 @@ import re
 
 source = Path(__file__).resolve().parents[1] / "src/splat"
 errors = []
-for path in source.glob("*.cu"):
+for path in source.rglob("*.cu"):
+    if path.relative_to(source).parts[0] == "drender":
+        continue
     # Comments may mention Vulkan parity. Executable CUDA code must never
     # enter the Vulkan runtime or invoke a Vulkan implementation.
     text = re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(), flags=re.S)

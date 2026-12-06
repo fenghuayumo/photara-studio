@@ -647,7 +647,7 @@ if(PHOTARA_ENABLE_FEATURES)
             src/splat/ppisp.cpp
             src/splat/bilateral_grid.cpp
             src/splat/fused_ssim.cpp
-            src/splat/pam_ops.cpp
+            src/splat/mesh/pam_ops.cpp
             src/splat/sog_xt_training.cpp
             src/splat/igs_selection.cpp
             src/splat/adc_ops.cpp
@@ -663,7 +663,7 @@ if(PHOTARA_ENABLE_FEATURES)
             target_sources(photara_splat_backends PRIVATE
                 src/splat/sog_xt_training.cu
                 src/splat/rasterizer.cu
-                src/splat/pam_cuda.cu
+                src/splat/mesh/pam_cuda.cu
                 src/splat/sh_adam_quant.cu
                 src/splat/cuda_ops.cu
                 src/splat/igs_selection_cuda.cu
@@ -680,7 +680,7 @@ if(PHOTARA_ENABLE_FEATURES)
             target_compile_options(photara_splat_backends PRIVATE
                 $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda --expt-relaxed-constexpr -use_fast_math>)
             # Match CPU nearest-neighbor distance ordering and field arithmetic.
-            set_source_files_properties(src/splat/pam_cuda.cu PROPERTIES
+            set_source_files_properties(src/splat/mesh/pam_cuda.cu PROPERTIES
                 COMPILE_OPTIONS "--fmad=false;--prec-div=true;--prec-sqrt=true;--ftz=false")
             set_target_properties(photara_splat_backends PROPERTIES
                 CUDA_ARCHITECTURES "${CMAKE_CUDA_ARCHITECTURES}"
@@ -696,27 +696,27 @@ if(PHOTARA_ENABLE_FEATURES)
         find_package(yaml-cpp CONFIG REQUIRED)
         add_library(photara_splat
             src/splat/rasterizer.cpp
-            src/splat/colmap.cpp
-            src/splat/dataset.cpp
-            src/splat/dataset_nerfstudio.cpp
-            src/splat/dataset_colmap.cpp
-            src/splat/dataset_openmvs.cpp
-            src/splat/dataset_reality_capture.cpp
+            src/splat/dataset/colmap.cpp
+            src/splat/dataset/dataset.cpp
+            src/splat/dataset/dataset_nerfstudio.cpp
+            src/splat/dataset/dataset_colmap.cpp
+            src/splat/dataset/dataset_openmvs.cpp
+            src/splat/dataset/dataset_reality_capture.cpp
             src/splat/densification.cpp
             src/splat/densification_igs.cpp
             src/splat/densification_adc_plus.cpp
             src/splat/densification_strategies.cpp
-            src/splat/formats.cpp
-            src/splat/formats_sog_xt.cpp
+            src/splat/formats/formats.cpp
+            src/splat/formats/sog/formats_sog_xt.cpp
             src/splat/sog_xt_finetune.cpp
-            src/splat/formats_glb.cpp
-            src/splat/formats_usdc.cpp
+            src/splat/formats/formats_glb.cpp
+            src/splat/formats/formats_usdc.cpp
             src/splat/simplify.cpp
             src/splat/deployment.cpp
-            src/splat/mesh.cpp
-            src/splat/pam_mesh.cpp
-            src/splat/training_data_loader.cpp
-            src/splat/prior.cpp
+            src/splat/mesh/mesh.cpp
+            src/splat/mesh/pam_mesh.cpp
+            src/splat/dataset/training_data_loader.cpp
+            src/splat/dataset/priors/prior.cpp
             src/splat/checkpoint.cpp
             src/splat/model_handoff.cpp
             src/splat/trainer.cpp)
@@ -747,7 +747,7 @@ if(PHOTARA_ENABLE_FEATURES)
             zstd::libzstd)
         target_compile_definitions(photara_splat PUBLIC PHOTARA_HAS_SPLAT=1)
         if(TARGET Photara::Inference)
-            target_sources(photara_splat PRIVATE src/splat/prior_prepare.cpp)
+            target_sources(photara_splat PRIVATE src/splat/dataset/priors/prior_prepare.cpp)
             target_link_libraries(photara_splat PUBLIC Photara::Inference Photara::SAMCache)
             add_executable(photara_splat_prior_prepare src/tools/splat_prior_prepare.cpp)
             target_include_directories(photara_splat_prior_prepare PRIVATE src/splat)
@@ -764,17 +764,17 @@ if(PHOTARA_ENABLE_FEATURES)
             target_sources(photara_splat_backends PRIVATE
                 src/splat/training_dispatch_vulkan.cpp
                 src/splat/ops_vulkan.cpp
-                src/splat/pam_ops_vulkan.cpp
+                src/splat/mesh/pam_ops_vulkan.cpp
                 src/splat/sh_adam_quant_vulkan.cpp
                 src/splat/optimizer_vulkan.cpp
                 src/splat/colour_correction_vulkan.cpp
                 src/splat/rasterizer_vulkan.cpp
                 src/splat/geometry_vulkan.cpp
-                src/splat/pam_vulkan.cpp
+                src/splat/mesh/pam_vulkan.cpp
                 src/splat/deployment_vulkan.cpp
                 src/splat/sog_xt_training_vulkan.cpp
                 src/splat/sog_xt_dispatch_vulkan.cpp
-                src/splat/sog_vulkan.cpp
+                src/splat/formats/sog/sog_vulkan.cpp
                 src/splat/adc_vulkan.cpp
                 src/splat/visualize_points_vulkan.cpp
                 src/splat/visualize_vulkan.cpp
@@ -791,9 +791,9 @@ if(PHOTARA_ENABLE_FEATURES)
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/focus_mask.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/visualize_diagnostics.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/splat_geometry.hlsl"
-                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/pam_field.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/mesh/pam_field.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/deployment.hlsl"
-                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/sog_cluster.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/formats/sog/sog_cluster.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/adc_stats.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/adc_noise.hlsl"
                     PROFILE cs_6_0

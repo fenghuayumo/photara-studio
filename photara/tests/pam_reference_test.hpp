@@ -1,5 +1,5 @@
 #pragma once
-#include "../src/splat/pam_ops.hpp"
+#include "../src/splat/mesh/pam_ops.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
