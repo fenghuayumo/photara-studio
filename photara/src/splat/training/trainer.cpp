@@ -7,6 +7,7 @@
 #include "checkpoint.hpp"
 #include "ops.hpp"
 #include "training_dispatch.hpp"
+#include "training_diagnostics.hpp"
 #include "focus_mask.hpp"
 #include "focus_mask_frame.hpp"
 #include "fused_ssim.hpp"
@@ -23,7 +24,6 @@
 #include "point_query_options.hpp"
 #include "dataset/training_data_loader.hpp"
 #include "photara_tensor/profile.hpp"
-#include "photara_tensor/device_storage.hpp"
 #include "photara_tensor/vulkan/backend.hpp"
 
 #include "photara_tensor/cuda_runtime.hpp"
@@ -51,6 +51,7 @@ namespace photara::splat {
 namespace {
 
 namespace data = training_data;
+namespace diagnostics = training_diagnostics;
 namespace refine = densification;
 
 constexpr float k_sh0 = 0.28209479177387814F;
@@ -212,497 +213,6 @@ photara_tensor::Tensor render_preview_color(
         vis.mode = VisualizationMode::splat;
     return visualize(model, camera, vis);
 }
-
-enum class CudaTrainingStage : std::size_t {
-    data_load,
-    raster_forward,
-    preview,
-    colour_forward,
-    training_loss,
-    multi_view_unproject,
-    multi_view_sample_forward,
-    multi_view_loss,
-    multi_view_sample_backward,
-    colour_backward,
-    raster_backward,
-    multi_view_gradient_merge,
-    densification_stats,
-    optimizer,
-    adc_noise,
-    refinement,
-    filter_3d,
-    count
-};
-
-constexpr std::size_t k_cuda_training_stage_count =
-    static_cast<std::size_t>(CudaTrainingStage::count);
-
-// Stage names in enum order; used by the enable banner and the VRAM report.
-constexpr std::array<const char*, k_cuda_training_stage_count> k_cuda_training_stage_names{
-    "data_load",
-    "raster_forward",
-    "preview",
-    "colour_forward",
-    "training_loss",
-    "multi_view_unproject",
-    "multi_view_sample_forward",
-    "multi_view_loss",
-    "multi_view_sample_backward",
-    "colour_backward",
-    "raster_backward",
-    "multi_view_gradient_merge",
-    "densification_stats",
-    "optimizer",
-    "adc_noise",
-    "refinement",
-    "filter_3d"};
-
-std::string cuda_training_stage_list() {
-    std::string joined;
-    for (const char* name : k_cuda_training_stage_names) {
-        if (!joined.empty())
-            joined += ',';
-        joined += name;
-    }
-    return joined;
-}
-
-struct DeviceVramSample {
-    std::uint64_t used{};
-    std::uint64_t total{};
-};
-
-// CUDA: device-wide used/total from cudaMemGetInfo (nvidia-smi / Task Manager
-// dedicated memory). Vulkan: this process's device-local heap from
-// VK_EXT_memory_budget. Do not call cudaMemGetInfo on the Vulkan path: that
-// can create a CUDA context beside the compute device.
-DeviceVramSample sample_device_vram(const bool vulkan_backend) {
-    DeviceVramSample sample;
-    if (!vulkan_backend) {
-        std::size_t free_bytes = 0;
-        std::size_t total_bytes = 0;
-        if (cudaMemGetInfo(&free_bytes, &total_bytes) == cudaSuccess && total_bytes >= free_bytes &&
-            total_bytes > 0) {
-            sample.used = total_bytes - free_bytes;
-            sample.total = total_bytes;
-            return sample;
-        }
-        cudaGetLastError();
-    }
-#ifdef PHOTARA_TENSOR_HAS_VULKAN
-    if (!photara_tensor::vulkan::available())
-        return sample;
-    const auto handles = photara_tensor::vulkan::device_handles();
-    if (handles.physical_device == VK_NULL_HANDLE)
-        return sample;
-    VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
-    VkPhysicalDeviceMemoryProperties2 properties{
-        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
-    properties.pNext = &budget;
-    vkGetPhysicalDeviceMemoryProperties2(handles.physical_device, &properties);
-    std::uint32_t best = UINT32_MAX;
-    VkDeviceSize best_budget = 0;
-    const VkPhysicalDeviceMemoryProperties& heaps = properties.memoryProperties;
-    for (std::uint32_t i = 0; i < heaps.memoryHeapCount; ++i) {
-        if ((heaps.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0)
-            continue;
-        if (budget.heapBudget[i] > best_budget) {
-            best_budget = budget.heapBudget[i];
-            best = i;
-        }
-    }
-    if (best == UINT32_MAX || best_budget == 0)
-        return sample;
-    sample.used = budget.heapUsage[best];
-    sample.total = best_budget;
-    if (sample.used > sample.total)
-        sample.used = sample.total;
-#endif
-    return sample;
-}
-
-// CPU timing sums can exceed wall time because host jobs overlap. GPU times
-// below are submission/wait wall times, not CUDA event execution durations.
-void log_data_diagnostics(const data::CacheStats& cache, const data::CacheStats& previous,
-                          const unsigned iteration, const char* boundary,
-                          const bool vulkan_backend) {
-    core::Logger::instance().info(
-        "splat_data_stages iteration=", iteration, " boundary=", boundary,
-        " decodes=", cache.host_decodes - previous.host_decodes,
-        " restores=", cache.host_restores - previous.host_restores,
-        " read_decode_ms=", cache.read_decode_ms - previous.read_decode_ms,
-        " mask_load_ms=", cache.mask_load_ms - previous.mask_load_ms,
-        " pack_ms=", cache.pack_ms - previous.pack_ms,
-        " prior_ms=", cache.prior_ms - previous.prior_ms,
-        " compress_ms=", cache.compress_ms - previous.compress_ms,
-        " decompress_ms=", cache.decompress_ms - previous.decompress_ms,
-        " host_wait_ms=", cache.host_wait_ms - previous.host_wait_ms,
-        " upload_submit_ms=", cache.upload_submit_ms - previous.upload_submit_ms,
-        " transition_wait_ms=", cache.transition_wait_ms - previous.transition_wait_ms);
-    std::uint64_t pool_used = 0, pool_reserved = 0, pool_high = 0;
-    bool pool_valid = false;
-    std::size_t vk_reserved = 0, vk_live = 0, vk_free = 0;
-    std::size_t live_requested = 0;
-    if (!vulkan_backend) {
-        live_requested = tensor::device_bytes_in_use();
-        int device = 0;
-        cudaMemPool_t pool{};
-        pool_valid = cudaGetDevice(&device) == cudaSuccess &&
-            cudaDeviceGetDefaultMemPool(&pool, device) == cudaSuccess &&
-            cudaMemPoolGetAttribute(pool, cudaMemPoolAttrUsedMemCurrent, &pool_used) == cudaSuccess &&
-            cudaMemPoolGetAttribute(pool, cudaMemPoolAttrReservedMemCurrent, &pool_reserved) == cudaSuccess &&
-            cudaMemPoolGetAttribute(pool, cudaMemPoolAttrReservedMemHigh, &pool_high) == cudaSuccess;
-    }
-    if (vulkan_backend) {
-        const auto pool = photara_tensor::vulkan::buffer_pool_stats();
-        vk_reserved = pool.reserved_bytes; vk_live = pool.live_bytes; vk_free = pool.free_bytes;
-    }
-    const auto vram = sample_device_vram(vulkan_backend);
-    core::Logger::instance().info(
-        "splat_data_memory iteration=", iteration, " boundary=", boundary,
-        " backend=", vulkan_backend ? "vulkan" : "cuda",
-        " cache_payload_bytes=", cache.device_resident_bytes,
-        " pending_payload_bytes=", cache.async_upload_pending_bytes,
-        " tensor_live_bytes=", cache.device_tensor_live_bytes,
-        " ring_bytes=", cache.device_ring_bytes,
-        " logical_peak_bytes=", cache.device_logical_peak_bytes,
-        " ring_growth_peak_bytes=", cache.device_ring_growth_peak_bytes,
-        " pinned_host_bytes=", cache.pinned_host_bytes,
-        " allocator_live_requested_bytes=", live_requested,
-        " pool_valid=", pool_valid, " pool_used_bytes=", pool_used,
-        " pool_reserved_bytes=", pool_reserved, " pool_reserved_high_bytes=", pool_high,
-        " vulkan_buffer_reserved_bytes=", vk_reserved,
-        " vulkan_buffer_live_bytes=", vk_live, " vulkan_buffer_free_bytes=", vk_free,
-        " device_used_bytes=", vram.used);
-}
-
-// Device-wide memory in use, i.e. the number nvidia-smi reports. It includes
-// the allocator cache and the CUDA async pool (so it shows what training
-// actually holds, not only what is live), but it also includes every other
-// process on the device - treat it as a bounded context number, and use the
-// per-stage deltas for attribution. Only queried for the first step of each
-// profile window.
-std::size_t query_vram_used_bytes() {
-    return static_cast<std::size_t>(sample_device_vram(false).used);
-}
-
-void check_profile_cuda(const cudaError_t error, const char* operation) {
-    if (error == cudaSuccess)
-        return;
-    throw std::runtime_error(
-        std::string{"Splat CUDA profiler "} + operation + " failed: " + cudaGetErrorString(error));
-}
-
-struct CudaProfileSample {
-    std::array<cudaEvent_t, k_cuda_training_stage_count + 1> boundaries{};
-};
-
-class CudaTrainingProfiler {
-  public:
-    explicit CudaTrainingProfiler(const TrainingOptions& options)
-        : enabled_(options.profile_cuda),
-          interval_(std::clamp(options.cuda_profile_interval, 1U, 1'000U)) {
-        if (!enabled_)
-            return;
-        samples_.resize(interval_);
-        try {
-            for (CudaProfileSample& sample : samples_)
-                for (cudaEvent_t& event : sample.boundaries)
-                    check_profile_cuda(
-                        cudaEventCreateWithFlags(&event, cudaEventDefault), "event creation");
-        } catch (...) {
-            destroy_events();
-            throw;
-        }
-        core::Logger::instance().info(
-            "splat_cuda_profile enabled=1 interval=", interval_,
-            " stages=", cuda_training_stage_list(), " vram_probe=1");
-    }
-
-    ~CudaTrainingProfiler() {
-        if (allocation_scope_)
-            photara_tensor::VramProfiler::instance().popScope();
-        destroy_events();
-    }
-
-    CudaTrainingProfiler(const CudaTrainingProfiler&) = delete;
-    CudaTrainingProfiler& operator=(const CudaTrainingProfiler&) = delete;
-
-    [[nodiscard]] bool enabled() const noexcept {
-        return enabled_;
-    }
-
-    void begin_iteration(const unsigned iteration, const std::size_t gaussian_count) {
-        if (!enabled_)
-            return;
-        if (sample_cursor_ >= samples_.size())
-            throw std::logic_error("Splat CUDA profiler sample window overflow");
-        if (sample_cursor_ == 0) {
-            first_iteration_ = iteration;
-            first_gaussians_ = gaussian_count;
-        }
-        active_stage_ = 0;
-        auto& allocation_profiler = photara_tensor::VramProfiler::instance();
-        allocation_profiler.pushScope(k_cuda_training_stage_names[0]);
-        allocation_scope_ = true;
-        // Device bytes are sampled for the first iteration of each window
-        // only: the cudaMemGetInfo driver call is far cheaper to pay once per
-        // window than once per stage of every step, and the transient pattern
-        // it exposes is the same on every step.
-        if (sample_cursor_ == 0) {
-            vram_trace_[0] = query_vram_used_bytes();
-            vram_trace_iteration_ = iteration;
-            vram_trace_valid_ = true;
-        }
-        check_profile_cuda(
-            cudaEventRecord(samples_[sample_cursor_].boundaries.front(), nullptr), "start record");
-    }
-
-    void mark(const CudaTrainingStage stage) {
-        if (!enabled_)
-            return;
-        const std::size_t index = static_cast<std::size_t>(stage);
-        if (index != active_stage_)
-            throw std::logic_error("Splat CUDA profiler stage order is inconsistent");
-        check_profile_cuda(
-            cudaEventRecord(samples_[sample_cursor_].boundaries[index + 1], nullptr),
-            "stage record");
-        if (sample_cursor_ == 0) {
-            vram_trace_[index + 1] = query_vram_used_bytes();
-        }
-        ++active_stage_;
-        auto& allocation_profiler = photara_tensor::VramProfiler::instance();
-        allocation_profiler.popScope();
-        allocation_scope_ = active_stage_ < k_cuda_training_stage_count;
-        if (allocation_scope_)
-            allocation_profiler.pushScope(k_cuda_training_stage_names[active_stage_]);
-    }
-
-    void end_iteration(
-        const unsigned iteration,
-        const std::size_t gaussian_count,
-        const std::size_t rendered_instances,
-        const bool depth_normal_active,
-        const bool multi_view_active,
-        const bool refined,
-        const bool filter_refreshed) {
-        if (!enabled_)
-            return;
-        if (active_stage_ != k_cuda_training_stage_count)
-            throw std::logic_error("Splat CUDA profiler iteration ended before every stage");
-        last_iteration_ = iteration;
-        last_gaussians_ = gaussian_count;
-        rendered_instances_sum_ += rendered_instances;
-        depth_normal_steps_ += depth_normal_active;
-        multi_view_steps_ += multi_view_active;
-        refinement_steps_ += refined;
-        filter_refresh_steps_ += filter_refreshed;
-        ++sample_cursor_;
-        if (sample_cursor_ == samples_.size())
-            report_and_reset();
-    }
-
-    void flush() {
-        if (enabled_ && sample_cursor_ != 0)
-            report_and_reset();
-    }
-
-  private:
-    bool allocation_scope_ = false;
-    void report_and_reset() {
-        auto& allocation_profiler = photara_tensor::VramProfiler::instance();
-        allocation_profiler.sampleCudaMemory();
-        const auto memory = allocation_profiler.snapshot();
-        const auto& p = memory.process;
-        const auto allocator_live = tensor::device_bytes_in_use();
-        const bool pool_valid = p.cuda_pool_valid && p.cuda_pool_reserved <= p.cuda_total &&
-                                p.cuda_pool_used <= p.cuda_pool_reserved;
-        core::Logger::instance().info(
-            "splat_vram_alloc iteration=", last_iteration_,
-            " live_bytes=", memory.accounted_live_bytes,
-            " peak_bytes=", memory.accounted_peak_bytes,
-            " allocator_requested_live_bytes=", allocator_live,
-            " device_used_bytes=", p.cuda_used,
-            " cuda_pool_valid=", pool_valid,
-            " cuda_pool_reserved_bytes=", pool_valid ? p.cuda_pool_reserved : 0,
-            " cuda_pool_used_bytes=", pool_valid ? p.cuda_pool_used : 0,
-            " note=device_used_includes_other_processes;pool_fields_overlap_live");
-        for (const auto& row : memory.rows) {
-            if (row.peak_bytes == 0)
-                continue;
-            core::Logger::instance().info(
-                "splat_vram_group scope=", row.scope, " label=", row.label,
-                " live_bytes=", row.live_bytes, " peak_bytes=", row.peak_bytes,
-                " allocated_bytes=", row.allocated_bytes, " freed_bytes=", row.freed_bytes);
-        }
-        for (const auto& row : memory.tree) {
-            if (row.timer_call_count == 0)
-                continue;
-            core::Logger::instance().info(
-                "splat_host_timing scope=", row.path, " calls=", row.timer_call_count,
-                " total_ms=", row.total_ms, " mean_ms=", row.total_ms / row.timer_call_count,
-                " p95_ms=", row.wall_p95_ms, " max_ms=", row.max_ms);
-        }
-        check_profile_cuda(
-            cudaEventSynchronize(samples_[sample_cursor_ - 1].boundaries.back()),
-            "window synchronization");
-        std::array<double, k_cuda_training_stage_count> totals{};
-        for (std::size_t sample_index = 0; sample_index < sample_cursor_; ++sample_index) {
-            const CudaProfileSample& sample = samples_[sample_index];
-            for (std::size_t stage = 0; stage < k_cuda_training_stage_count; ++stage) {
-                float elapsed_ms = 0.F;
-                check_profile_cuda(
-                    cudaEventElapsedTime(
-                        &elapsed_ms, sample.boundaries[stage], sample.boundaries[stage + 1]),
-                    "elapsed-time query");
-                totals[stage] += elapsed_ms;
-            }
-        }
-        const double inverse_samples = 1.0 / static_cast<double>(sample_cursor_);
-        std::array<double, k_cuda_training_stage_count> averages{};
-        double cuda_timeline_average_ms = 0.0;
-        for (std::size_t stage = 0; stage < k_cuda_training_stage_count; ++stage) {
-            averages[stage] = totals[stage] * inverse_samples;
-            cuda_timeline_average_ms += averages[stage];
-        }
-        const auto value = [&](const CudaTrainingStage stage) {
-            return averages[static_cast<std::size_t>(stage)];
-        };
-        const auto percent = [&](const CudaTrainingStage stage) {
-            return cuda_timeline_average_ms > 0.0 ? value(stage) * 100.0 / cuda_timeline_average_ms
-                                                  : 0.0;
-        };
-        const double multi_view_average_ms = value(CudaTrainingStage::multi_view_unproject) +
-                                             value(CudaTrainingStage::multi_view_sample_forward) +
-                                             value(CudaTrainingStage::multi_view_loss) +
-                                             value(CudaTrainingStage::multi_view_sample_backward) +
-                                             value(CudaTrainingStage::multi_view_gradient_merge);
-        const double multi_view_percent =
-            cuda_timeline_average_ms > 0.0
-                ? multi_view_average_ms * 100.0 / cuda_timeline_average_ms
-                : 0.0;
-        core::Logger::instance().info(
-            "splat_cuda_profile iterations=", first_iteration_, '-', last_iteration_,
-            " samples=", sample_cursor_, " gaussians=[", first_gaussians_, ',', last_gaussians_,
-            ']', " avg_tile_instances=", rendered_instances_sum_ * inverse_samples,
-            " depth_normal_steps=", depth_normal_steps_, " multi_view_steps=", multi_view_steps_,
-            " refinement_steps=", refinement_steps_,
-            " filter_refresh_steps=", filter_refresh_steps_,
-            " cuda_timeline_avg_ms=", cuda_timeline_average_ms,
-            " data_load_ms=", value(CudaTrainingStage::data_load),
-            " preview_ms=", value(CudaTrainingStage::preview),
-            " raster_forward_ms=", value(CudaTrainingStage::raster_forward),
-            " raster_forward_pct=", percent(CudaTrainingStage::raster_forward),
-            " training_loss_ms=", value(CudaTrainingStage::training_loss),
-            " training_loss_pct=", percent(CudaTrainingStage::training_loss),
-            " multi_view_ms=", multi_view_average_ms, " multi_view_pct=", multi_view_percent,
-            " multi_view_unproject_ms=", value(CudaTrainingStage::multi_view_unproject),
-            " multi_view_unproject_pct=", percent(CudaTrainingStage::multi_view_unproject),
-            " multi_view_sample_forward_ms=", value(CudaTrainingStage::multi_view_sample_forward),
-            " multi_view_sample_forward_pct=",
-            percent(CudaTrainingStage::multi_view_sample_forward),
-            " multi_view_loss_ms=", value(CudaTrainingStage::multi_view_loss),
-            " multi_view_loss_pct=", percent(CudaTrainingStage::multi_view_loss),
-            " multi_view_sample_backward_ms=", value(CudaTrainingStage::multi_view_sample_backward),
-            " multi_view_sample_backward_pct=",
-            percent(CudaTrainingStage::multi_view_sample_backward),
-            " colour_forward_ms=", value(CudaTrainingStage::colour_forward),
-            " colour_forward_pct=", percent(CudaTrainingStage::colour_forward),
-            " colour_backward_ms=", value(CudaTrainingStage::colour_backward),
-            " colour_backward_pct=", percent(CudaTrainingStage::colour_backward),
-            " raster_backward_ms=", value(CudaTrainingStage::raster_backward),
-            " raster_backward_pct=", percent(CudaTrainingStage::raster_backward),
-            " multi_view_gradient_merge_ms=", value(CudaTrainingStage::multi_view_gradient_merge),
-            " multi_view_gradient_merge_pct=",
-            percent(CudaTrainingStage::multi_view_gradient_merge),
-            " densification_stats_ms=", value(CudaTrainingStage::densification_stats),
-            " densification_stats_pct=", percent(CudaTrainingStage::densification_stats),
-            " optimizer_ms=", value(CudaTrainingStage::optimizer),
-            " optimizer_pct=", percent(CudaTrainingStage::optimizer),
-            " adc_noise_ms=", value(CudaTrainingStage::adc_noise),
-            " adc_noise_pct=", percent(CudaTrainingStage::adc_noise),
-            " refinement_ms=", value(CudaTrainingStage::refinement),
-            " refinement_pct=", percent(CudaTrainingStage::refinement),
-            " filter_3d_ms=", value(CudaTrainingStage::filter_3d),
-            " filter_3d_pct=", percent(CudaTrainingStage::filter_3d));
-        if (vram_trace_valid_) {
-            const auto mib = [&](const std::size_t boundary) {
-                return static_cast<long long>(vram_trace_[boundary] >> 20);
-            };
-            // Per-stage device bytes for one step of the window: a stage whose
-            // number is above the step start is the one holding the transient
-            // (render workspace, bucket snapshots, loss gradients). Only the
-            // stages that move the number are printed.
-            std::size_t peak = 0;
-            std::size_t peak_stage = k_cuda_training_stage_count;
-            std::string per_stage;
-            for (std::size_t boundary = 0; boundary <= k_cuda_training_stage_count; ++boundary) {
-                const std::size_t used = vram_trace_[boundary];
-                if (used == 0)
-                    continue;
-                if (used > peak) {
-                    peak = used;
-                    peak_stage = boundary;
-                }
-                if (boundary == 0)
-                    continue;
-                const long long delta = mib(boundary) - mib(0);
-                if (delta > -8 && delta < 16)
-                    continue;
-                if (!per_stage.empty())
-                    per_stage += ',';
-                per_stage += k_cuda_training_stage_names[boundary - 1];
-                per_stage += ':';
-                per_stage += std::to_string(delta);
-            }
-            core::Logger::instance().info(
-                "splat_cuda_vram iterations=", first_iteration_, '-', last_iteration_,
-                " sampled_iteration=", vram_trace_iteration_, " vram_start_mib=", mib(0),
-                " vram_peak_mib=", peak >> 20, " vram_peak_stage=",
-                peak_stage == 0 ? std::string_view{"iteration_start"}
-                                : std::string_view{k_cuda_training_stage_names[peak_stage - 1]},
-                " vram_step_end_delta_mib=", mib(k_cuda_training_stage_count) - mib(0),
-                " vram_stage_delta_mib=",
-                per_stage.empty() ? std::string_view{"-"} : std::string_view{per_stage});
-            vram_trace_valid_ = false;
-        }
-        sample_cursor_ = 0;
-        rendered_instances_sum_ = 0;
-        depth_normal_steps_ = 0;
-        multi_view_steps_ = 0;
-        refinement_steps_ = 0;
-        filter_refresh_steps_ = 0;
-    }
-
-    void destroy_events() noexcept {
-        for (CudaProfileSample& sample : samples_)
-            for (cudaEvent_t& event : sample.boundaries) {
-                if (event != nullptr)
-                    cudaEventDestroy(event);
-                event = nullptr;
-            }
-    }
-
-    bool enabled_{false};
-    unsigned interval_{};
-    std::vector<CudaProfileSample> samples_;
-    std::size_t sample_cursor_{};
-    // Device-byte trace of the first step of the current window.
-    std::array<std::size_t, k_cuda_training_stage_count + 1> vram_trace_{};
-    unsigned vram_trace_iteration_{};
-    bool vram_trace_valid_{false};
-    std::size_t active_stage_{};
-    unsigned first_iteration_{};
-    unsigned last_iteration_{};
-    std::size_t first_gaussians_{};
-    std::size_t last_gaussians_{};
-    std::uint64_t rendered_instances_sum_{};
-    std::uint64_t depth_normal_steps_{};
-    std::uint64_t multi_view_steps_{};
-    std::uint64_t refinement_steps_{};
-    std::uint64_t filter_refresh_steps_{};
-};
 
 // Optimizer state and parameters are the part of the footprint that scales
 // with the Gaussian count, so they are worth reporting every time the model
@@ -1329,16 +839,7 @@ GaussianModel Trainer::train_impl(
     PreviewCallback preview,
     DevicePreviewCallback device_preview, const GaussianModel* initial,
     const std::size_t sparsity_budget, const GaussianModel* reference) const {
-    struct AllocationProfiling {
-        bool previous = photara_tensor::VramProfiler::instance().enabled();
-        explicit AllocationProfiling(bool enable) {
-            if (enable)
-                photara_tensor::VramProfiler::instance().setEnabled(true);
-        }
-        ~AllocationProfiling() {
-            photara_tensor::VramProfiler::instance().setEnabled(previous);
-        }
-    } allocation_profiling(options_.profile_cuda);
+    diagnostics::AllocationProfiling allocation_profiling(options_.profile_cuda);
     photara_tensor::VramScope training_scope("splat_training");
     if (scene.views.empty())
         throw std::invalid_argument("Splat training requires at least one MVS view");
@@ -1661,7 +1162,7 @@ GaussianModel Trainer::train_impl(
     };
     refine::RefinementCounts latest_refinement;
     Rasterizer rasterizer;
-    CudaTrainingProfiler cuda_profiler(options_);
+    diagnostics::CudaTrainingProfiler cuda_profiler(options_);
     std::size_t last_preview_view = std::numeric_limits<std::size_t>::max();
     std::uint64_t last_preview_camera_revision = std::numeric_limits<std::uint64_t>::max();
     std::uint64_t last_preview_vis_revision = std::numeric_limits<std::uint64_t>::max();
@@ -1859,12 +1360,12 @@ GaussianModel Trainer::train_impl(
         if (std::abs(requested_resolution_scale - active_resolution_scale) > 1e-6F) {
             active_resolution_scale = requested_resolution_scale;
             const auto before_transition = view_cache.stats();
-            log_data_diagnostics(before_transition, previous_cache_stats, iteration,
-                                 "before_scale", vulkan_backend);
+            diagnostics::log_data_diagnostics(
+                before_transition, previous_cache_stats, iteration, "before_scale", vulkan_backend);
             view_cache.set_resolution_scale(active_resolution_scale);
             const auto after_transition = view_cache.stats();
-            log_data_diagnostics(after_transition, before_transition, iteration,
-                                 "after_scale", vulkan_backend);
+            diagnostics::log_data_diagnostics(
+                after_transition, before_transition, iteration, "after_scale", vulkan_backend);
             previous_cache_stats = after_transition;
             // The new scale has a cold image cache. Start a complete epoch so
             // every training view is prepared once before any is revisited.
@@ -1888,7 +1389,8 @@ GaussianModel Trainer::train_impl(
         }
         if (use_ai_prior && !load_ai_priors && iteration >= options_.depth_normal_from_iter) {
             const auto before = view_cache.stats();
-            log_data_diagnostics(before, previous_cache_stats, iteration, "before_priors", vulkan_backend);
+            diagnostics::log_data_diagnostics(
+                before, previous_cache_stats, iteration, "before_priors", vulkan_backend);
             // Warmup caches only RGB. Rebuild the reconstructable view cache
             // once when supervision starts, using the current resolution.
             view_cache = data::TrainingDataLoader(scene.views, options_, active_resolution_scale);
@@ -1944,7 +1446,7 @@ GaussianModel Trainer::train_impl(
             target.has_mask = true;
             target.mask_is_validity = true;
         }
-        cuda_profiler.mark(CudaTrainingStage::data_load);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::data_load);
         RasterizeOptions raster_options;
         const unsigned active_sh_degree = std::min(
             options_.sh_degree, options_.sh_degree_interval == 0
@@ -2014,7 +1516,7 @@ GaussianModel Trainer::train_impl(
         }();
         const bool allocate_geometry_gradients = force_geometry_channels || need_geometry_channels;
         RenderResult rendered = rasterizer.forward(model, target.camera, raster_options);
-        cuda_profiler.mark(CudaTrainingStage::raster_forward);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::raster_forward);
         const bool preview_enabled = (preview || device_preview) && options_.preview_interval != 0;
         const bool preview_scheduled =
             preview_enabled && (iteration == 1 || iteration == options_.iterations ||
@@ -2143,7 +1645,7 @@ GaussianModel Trainer::train_impl(
                 }
             }
         }
-        cuda_profiler.mark(CudaTrainingStage::preview);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::preview);
         // Colour correction is applied to the plane the photometric loss sees.
         // Previews, held-out evaluation and exported models keep the canonical
         // appearance, so these transforms never leave training.
@@ -2175,7 +1677,7 @@ GaussianModel Trainer::train_impl(
         // The colour correction and the photometric loss it feeds are their
         // own stages: they used to be charged to the preview and the backward
         // buckets, which hid their cost.
-        cuda_profiler.mark(CudaTrainingStage::colour_forward);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::colour_forward);
         loss_render.color = *photo_color;
         photara_tensor::Tensor densify_map;
         const bool needs_emc_map =
@@ -2200,7 +1702,7 @@ GaussianModel Trainer::train_impl(
             normal_features_state = detail::make_adam_state(model.normal_features);
             normal_features_updates = 0;
         }
-        cuda_profiler.mark(CudaTrainingStage::training_loss);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::training_loss);
         detail::MultiViewLoss multi_view_loss;
         float weighted_multi_view_geometry = 0.F, weighted_multi_view_ncc = 0.F;
         DepthSampleGradients multi_view_sample_gradients;
@@ -2215,21 +1717,21 @@ GaussianModel Trainer::train_impl(
                                                                           : options_;
             const auto world_points =
                 detail::unproject_depth_to_world(rendered.median_depth, geometry_target.camera);
-            cuda_profiler.mark(CudaTrainingStage::multi_view_unproject);
+            cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_unproject);
             const DepthSampleResult sampled =
                 rasterizer.sample_depth(model, world_points, neighbour.camera, raster_options);
-            cuda_profiler.mark(CudaTrainingStage::multi_view_sample_forward);
+            cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_sample_forward);
             photara_tensor::Tensor grad_sampled_points;
             multi_view_loss = detail::add_multi_view_loss(
                 sampled.camera_points, sampled.inside, rendered, geometry_target,
                 geometry_neighbour, multi_view_options, loss, grad_sampled_points, report_progress,
                 adaptive_multi_view ? &multi_view_stability_accumulator : nullptr);
-            cuda_profiler.mark(CudaTrainingStage::multi_view_loss);
+            cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_loss);
             multi_view_sample_gradients =
                 rasterizer.sample_depth_backward(model, sampled, grad_sampled_points);
             detail::add_sample_depth_point_gradients(
                 geometry_target.camera, multi_view_sample_gradients.points, loss);
-            cuda_profiler.mark(CudaTrainingStage::multi_view_sample_backward);
+            cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_sample_backward);
             has_multi_view_sample_gradients = true;
             if (report_progress) {
                 weighted_multi_view_geometry =
@@ -2239,10 +1741,10 @@ GaussianModel Trainer::train_impl(
                 loss.total += weighted_multi_view_geometry + weighted_multi_view_ncc;
             }
         } else {
-            cuda_profiler.mark(CudaTrainingStage::multi_view_unproject);
-            cuda_profiler.mark(CudaTrainingStage::multi_view_sample_forward);
-            cuda_profiler.mark(CudaTrainingStage::multi_view_loss);
-            cuda_profiler.mark(CudaTrainingStage::multi_view_sample_backward);
+            cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_unproject);
+            cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_sample_forward);
+            cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_loss);
+            cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_sample_backward);
         }
         if (needs_emc_map && !densify_map.is_valid()) {
             const bool mask_enabled =
@@ -2282,7 +1784,7 @@ GaussianModel Trainer::train_impl(
         // Everything between this mark and the previous one is the colour
         // correction backward and its optimizer step; what follows the next
         // mark is the rasterizer's own backward.
-        cuda_profiler.mark(CudaTrainingStage::colour_backward);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::colour_backward);
         photara_tensor::Tensor reference_combined_gradient;
         if (reference && options_.popspa_reference_weight > 0.F) {
             auto reference_options = raster_options;
@@ -2411,10 +1913,10 @@ GaussianModel Trainer::train_impl(
         }
         if (!primary_context.expired())
             throw std::logic_error("Training still retains the primary CUDA workspace");
-        cuda_profiler.mark(CudaTrainingStage::raster_backward);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::raster_backward);
         if (has_multi_view_sample_gradients)
             detail::add_sample_depth_model_gradients(multi_view_sample_gradients, gradients);
-        cuda_profiler.mark(CudaTrainingStage::multi_view_gradient_merge);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_gradient_merge);
         if (densification_enabled) {
             rasterizer.materialize_visibility(rendered);
             photara_tensor::Tensor image_error;
@@ -2440,7 +1942,7 @@ GaussianModel Trainer::train_impl(
                 gradients.refine_weight, static_cast<int>(view_index), image_error,
                 normalized_size);
         }
-        cuda_profiler.mark(CudaTrainingStage::densification_stats);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::densification_stats);
 
         if (update_structure && !fused_structure) {
             if (sparsity_budget && iteration % options_.popspa_sparsify_every == 0) {
@@ -2509,7 +2011,7 @@ GaussianModel Trainer::train_impl(
             spa_z = photara_tensor::Tensor::from_vector(z, model.opacity_logits.shape(), model.means.device());
             spa_dual = candidate.sub(spa_z);
         }
-        cuda_profiler.mark(CudaTrainingStage::optimizer);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::optimizer);
 
         if (densification_enabled && is_adc_strategy(options_.densification_strategy)) {
             const unsigned noise_stop = refine::strategy_schedule(options_).stop;
@@ -2535,7 +2037,7 @@ GaussianModel Trainer::train_impl(
                 k_noise_lr * std::pow(k_noise_lr_final / k_noise_lr, noise_progress),
                 options_.seed + iteration);
         }
-        cuda_profiler.mark(CudaTrainingStage::adc_noise);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::adc_noise);
 
         // Reduce opacity stats before densify remaps rows. Gradients still
         // match the pre-refinement model; a later download would not.
@@ -2701,7 +2203,7 @@ GaussianModel Trainer::train_impl(
                     " reason=no_depth_candidates window_steps=", active_steps);
             }
         }
-        cuda_profiler.mark(CudaTrainingStage::refinement);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::refinement);
 
         // The Mip-Splatting radius depends on Gaussian positions and count.
         // Match GaussianWrapping: refresh after refinement/pruning, then
@@ -2718,7 +2220,7 @@ GaussianModel Trainer::train_impl(
                 model.filter_3d =
                     detail::compute_3d_filter(model.means, filter_cameras, filter_3d_factor);
         }
-        cuda_profiler.mark(CudaTrainingStage::filter_3d);
+        cuda_profiler.mark(diagnostics::CudaTrainingStage::filter_3d);
         cuda_profiler.end_iteration(
             iteration, model.size(), static_cast<std::size_t>(rendered.rendered_instances),
             depth_normal_active, multi_view_active, refinement_happened, filter_refreshed);
@@ -2736,7 +2238,7 @@ GaussianModel Trainer::train_impl(
                                                        (1.0 - k_step_time_ema) * mean_ms;
                 milliseconds = ema_step_ms;
             }
-            const DeviceVramSample vram = sample_device_vram(vulkan_backend);
+            const auto vram = diagnostics::sample_device_vram(vulkan_backend);
             continue_training = progress(
                 {iteration,
                  options_.iterations,
@@ -2791,7 +2293,8 @@ GaussianModel Trainer::train_impl(
                     " host_resident_mib=", cache.host_resident_bytes / (1024 * 1024),
                     " compressed_mib=", cache.host_compressed_bytes / (1024 * 1024),
                     " step_ms=", steps == 0 ? 0.0 : interval_ms / steps);
-                log_data_diagnostics(cache, previous_cache_stats, iteration, "progress", vulkan_backend);
+                diagnostics::log_data_diagnostics(
+                    cache, previous_cache_stats, iteration, "progress", vulkan_backend);
                 previous_cache_stats = cache;
                 cache_log_started = now;
             }
@@ -2806,8 +2309,7 @@ GaussianModel Trainer::train_impl(
                 iteration) != options_.evaluation_iterations.end())
             launch_evaluation(iteration, model);
     }
-    if (!vulkan_backend)
-        cudaDeviceSynchronize();
+    diagnostics::synchronize_before_timing_report(vulkan_backend);
     core::Logger::instance().info(
         "splat_optimization_s=",
         std::chrono::duration<double>(std::chrono::steady_clock::now() - optimization_started)
@@ -2820,7 +2322,8 @@ GaussianModel Trainer::train_impl(
     }
     {
         const auto cache = view_cache.stats();
-        log_data_diagnostics(cache, previous_cache_stats, completed_iteration, "final", vulkan_backend);
+        diagnostics::log_data_diagnostics(
+            cache, previous_cache_stats, completed_iteration, "final", vulkan_backend);
         core::Logger::instance().info(
             "splat_data_cache requests=", cache.requests, " device_hits=", cache.device_hits,
             " async_upload_hits=", cache.async_upload_hits,
@@ -2845,25 +2348,7 @@ GaussianModel Trainer::train_impl(
             " host_load_mean_ms=", cache.host_load_mean_ms, " step_mean_ms=", cache.step_mean_ms);
     }
     finish_evaluation();
-    if (vulkan_backend) {
-        photara_tensor::vulkan::synchronize();
-        const auto pool = photara_tensor::vulkan::buffer_pool_stats();
-        core::Logger::instance().info(
-            "splat_vulkan_buffer_pool hits=", pool.hits, " misses=", pool.misses,
-            " miss_bytes=", pool.miss_bytes, " drops=", pool.drops, " drop_bytes=", pool.drop_bytes,
-            // Live/free attribution for the retained pool memory: free blocks
-            // are reclaimable in principle (a smaller budget) while live bytes
-            // are tensors the training state still owns.
-            " reserved_bytes=", pool.reserved_bytes, " live_bytes=", pool.live_bytes,
-            " free_bytes=", pool.free_bytes, " budget_bytes=", pool.budget_bytes,
-            " retained_bytes=",
-            pool.miss_bytes > pool.drop_bytes ? pool.miss_bytes - pool.drop_bytes : 0);
-    } else {
-        const cudaError_t error = cudaDeviceSynchronize();
-        if (error != cudaSuccess)
-            throw std::runtime_error(
-                std::string("Splat training synchronization failed: ") + cudaGetErrorString(error));
-    }
+    diagnostics::synchronize_after_evaluation(vulkan_backend);
     if (focus_bounds.valid) {
         if (!prune_to_focus(focus_bounds, options_.iterations))
             reseed_focus(focus_bounds, options_.iterations);

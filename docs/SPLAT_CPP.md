@@ -45,6 +45,8 @@ sorting, blending, losses, backward, and optimizer updates execute on CUDA.
   and CRF models.
 - `src/splat/training/trainer.cpp`: initialization, topology changes, training,
   and model I/O.
+- `src/splat/training/training_diagnostics.cpp`: device memory sampling,
+  CUDA event timing, and synchronization at the end of training.
 - `src/splat/training/training_dispatch.*`: shared C++ execution boundary for
   raster attachment policy, auxiliary normal renders, reference gradients,
   normal initialization, and SH updates.

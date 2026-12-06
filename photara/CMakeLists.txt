@@ -722,6 +722,7 @@ if(PHOTARA_ENABLE_FEATURES)
             src/splat/dataset/priors/prior.cpp
             src/splat/checkpoint.cpp
             src/splat/model_handoff.cpp
+            src/splat/training/training_diagnostics.cpp
             src/splat/training/trainer.cpp)
         add_library(Photara::Splat ALIAS photara_splat)
         if(PHOTARA_ENABLE_USDC)
