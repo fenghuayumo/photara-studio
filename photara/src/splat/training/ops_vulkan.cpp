@@ -172,24 +172,6 @@ LossGradients vulkan_backend::compute_normal_field_loss(
     return compute_normal_field_loss_vulkan(rendered, camera, weight, collect_scalar_terms);
 }
 
-void vulkan_backend::zero_adam_rows(
-    const photara_tensor::Tensor& indices,
-    const std::array<AdamState*, 6>& states) {
-
-    if (indices.numel() == 0)
-        return;
-
-    for (AdamState* state : states) {
-        if (!state)
-            continue;
-        if (state->first.is_valid())
-            state->first.index_fill_(0, indices, 0.F);
-        if (state->second.is_valid())
-            state->second.index_fill_(0, indices, 0.F);
-    }
-    return;
-}
-
 void vulkan_backend::add_geometry_regularization(
     const GaussianModel& model,
     ModelGradients& gradients,

@@ -666,6 +666,7 @@ if(PHOTARA_ENABLE_FEATURES)
                 src/splat/mesh/pam_cuda.cu
                 src/splat/training/sh_adam_quant.cu
                 src/splat/training/cuda_ops.cu
+                src/splat/training/optimizer_cuda.cu
                 src/splat/training/densification/igs_selection_cuda.cu
                 src/splat/training/appearance/bilateral_grid.cu
                 src/splat/training/appearance/ppisp.cu

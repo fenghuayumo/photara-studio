@@ -67,8 +67,6 @@ LossGradients compute_normal_field_loss(
     const float weight,
     const bool collect_scalar_terms);
 
-void zero_adam_rows(const photara_tensor::Tensor& indices, const std::array<AdamState*, 6>& states);
-
 void add_geometry_regularization(
     const GaussianModel& model,
     ModelGradients& gradients,

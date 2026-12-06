@@ -33,7 +33,9 @@ sorting, blending, losses, backward, and optimizer updates execute on CUDA.
 - `photara/include/splat/`: public model, camera, training, and mesh APIs.
 - `src/splat/render/rasterizer.cu`: Photara Tensor to `splat_drender` bridge.
 - `src/splat/training/cuda_ops.cu`: parameter activation, chain-rule gradients,
-  fused supervised losses, and fused Adam.
+  and fused supervised losses.
+- `src/splat/training/optimizer.cpp`: shared Adam entry points, with backend
+  implementations in `optimizer_cuda.cu` and `optimizer_vulkan.cpp`.
 - `src/splat/training/fused_ssim.cu`: 11×11 valid-window SSIM forward/backward.
 - `src/splat/training/appearance/bilateral_grid.cu`: spatially varying affine
   color correction.

@@ -51,9 +51,6 @@ struct DensificationStats {
     std::size_t growth_cap{};
 };
 
-// Clear selected parent moments without temporary zero tensors or per-state scatters.
-void zero_adam_rows(const photara_tensor::Tensor& indices, const std::array<AdamState*, 6>& states);
-
 struct AdcPlusPruneResult {
     photara_tensor::Tensor keep_indices;
     photara_tensor::Tensor opacities;

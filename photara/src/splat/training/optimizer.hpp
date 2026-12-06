@@ -3,6 +3,7 @@
 #include "splat/options.hpp"
 #include "splat/types.hpp"
 
+#include <array>
 #include <cstddef>
 #include <limits>
 
@@ -57,5 +58,8 @@ void adam_step_active_prefix(
     std::size_t active_row_stride,
     float secondary_learning_rate,
     float grouped_rest_regularization = 0.F);
+
+// Clear selected parent moments without temporary zero tensors or per-state scatters.
+void zero_adam_rows(const photara_tensor::Tensor& indices, const std::array<AdamState*, 6>& states);
 
 } // namespace photara::splat::detail

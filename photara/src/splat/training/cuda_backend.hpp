@@ -113,54 +113,6 @@ LossGradients compute_normal_field_loss(
     const float weight,
     const bool collect_scalar_terms);
 
-void adam_step_cuda(
-    photara_tensor::Tensor& parameter,
-    const photara_tensor::Tensor& gradient,
-    AdamState& state,
-    const float learning_rate,
-    const unsigned step,
-    const TrainingOptions& options,
-    const std::size_t group_stride,
-    const float secondary_learning_rate,
-    const float clamp_min,
-    const float clamp_max);
-
-void zero_adam_rows(const photara_tensor::Tensor& indices, const std::array<AdamState*, 6>& states);
-
-void adam_step_structure_cuda(
-    GaussianModel& model,
-    const ModelGradients& gradient,
-    AdamState& means,
-    AdamState& scales,
-    AdamState& rotations,
-    AdamState& opacity,
-    float means_lr,
-    unsigned step,
-    const TrainingOptions& options,
-    float minimum_log_scale,
-    float maximum_log_scale);
-
-void adam_step_reduced_second_cuda(
-    photara_tensor::Tensor& parameter,
-    const photara_tensor::Tensor& gradient,
-    AdamState& state,
-    const float learning_rate,
-    const unsigned step,
-    const TrainingOptions& options,
-    const std::size_t row_stride,
-    const float secondary_learning_rate);
-
-void adam_step_active_prefix_cuda(
-    photara_tensor::Tensor& parameter,
-    const photara_tensor::Tensor& gradient,
-    AdamState& state,
-    const float learning_rate,
-    const unsigned step,
-    const TrainingOptions& options,
-    const std::size_t full_row_stride,
-    const std::size_t active_row_stride,
-    const float secondary_learning_rate);
-
 void add_sh_regularization(
     const photara_tensor::Tensor& sh,
     photara_tensor::Tensor& gradient,
