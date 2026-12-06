@@ -100,9 +100,7 @@ Contributions are welcome!
 ## License
 
 Photara Studio is distributed as a whole under [GPL-3.0-or-later](LICENSE).
-This applies to the combined source code and binaries. Existing
-[Apache-2.0](licenses/Apache-2.0.txt) grants for Photara's independently authored
-code remain available.
+This applies to the combined source code and binaries.
 
 See [NOTICE](NOTICE) and
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and component
