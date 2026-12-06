@@ -412,6 +412,15 @@ void test_matmul_cat_and_indexing() {
                                  {3, 2}, Device::Vulkan);
     require_vector_near(a.mm(b).to_vector(), {58.F, 64.F, 139.F, 154.F}, 1e-4F, "mm");
 
+    for (const auto device : {Device::CPU, Device::Vulkan}) {
+        auto vector = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F}, {3}, device);
+        auto dot = vector.dot(vector);
+        require(dot.ndim() == 0, "dot returns a scalar");
+        require_vector_near(dot.to_vector(), {14.F}, 1e-5F, "dot product");
+        require_vector_near(a.to(device).matmul(vector).to_vector(), {14.F, 32.F}, 1e-5F,
+                            "matrix times vector");
+    }
+
     auto batch_a = a.reshape({1, 2, 3});
     auto batch_b = b.reshape({1, 3, 2});
     auto batch_product = batch_a.bmm(batch_b);

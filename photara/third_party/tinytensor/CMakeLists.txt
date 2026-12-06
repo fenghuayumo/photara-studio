@@ -29,7 +29,7 @@ set(CMAKE_CUDA_SEPARABLE_COMPILATION OFF)
 set(TINYTENSOR_CUDA_SOURCES
     tensor_ops.cu
     tensor_warp_reduce.cu
-    tensor_matrix_ops.cu
+    ../../src/tensor/matrix_product.cu
     tensor_broadcast_ops.cu
     tensor_masking_ops.cu
     tensor_random_ops.cu
@@ -47,7 +47,7 @@ set(TINYTENSOR_CPP_SOURCES
     tensor_broadcast.cpp
     tensor_factory.cpp
     tensor_masking_ops.cpp
-    tensor_matrix_ops.cpp
+    ../../src/tensor/matrix_product.cpp
     tensor_movement_ops.cpp
     tensor_nn_ops.cpp
     tensor_random_ops.cpp
@@ -81,13 +81,15 @@ set_target_properties(tinytensor_cuda PROPERTIES
 endif()
 
 # Create C++ static library
+find_package(Eigen3 CONFIG REQUIRED)
 add_library(tinytensor_cpp OBJECT ${TINYTENSOR_CPP_SOURCES})
+target_link_libraries(tinytensor_cpp PRIVATE Eigen3::Eigen)
 target_include_directories(tinytensor_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(TINYTENSOR_ENABLE_CUDA)
     target_link_libraries(tinytensor_cpp PUBLIC CUDA::cudart)
-    target_link_libraries(tinytensor_cuda PUBLIC CUDA::cudart)
+    target_link_libraries(tinytensor_cuda PUBLIC CUDA::cudart CUDA::cublas)
     add_library(tinytensor STATIC $<TARGET_OBJECTS:tinytensor_cuda> $<TARGET_OBJECTS:tinytensor_cpp>)
-    target_link_libraries(tinytensor PUBLIC CUDA::cudart)
+    target_link_libraries(tinytensor PUBLIC CUDA::cudart CUDA::cublas)
 else()
     target_compile_definitions(tinytensor_cpp PUBLIC TINYTENSOR_NO_CUDA=1)
     add_library(tinytensor STATIC $<TARGET_OBJECTS:tinytensor_cpp>)
@@ -158,7 +160,6 @@ if(TINYTENSOR_ENABLE_VULKAN)
         multinomial.hlsl
         reduce.hlsl
         reduce_all_f32.hlsl
-        matmul.hlsl
         random.hlsl
         cumsum.hlsl
         pool.hlsl
@@ -177,7 +178,7 @@ if(TINYTENSOR_ENABLE_VULKAN)
     list(APPEND TINYTENSOR_SHADER_SOURCES reduce_axis.hlsl)
     list(APPEND TINYTENSOR_SHADER_SOURCES cumsum_scan.hlsl)
     list(APPEND TINYTENSOR_SHADER_SOURCES sh_adam_quant.hlsl shape_regularizers.hlsl oversize_penalty.hlsl)
-    set(TINYTENSOR_SHADER_PATHS)
+    set(TINYTENSOR_SHADER_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/../../src/tensor/matmul.hlsl")
     foreach(shader IN LISTS TINYTENSOR_SHADER_SOURCES)
         list(APPEND TINYTENSOR_SHADER_PATHS "${TINYTENSOR_SHADER_DIR}/${shader}")
     endforeach()
