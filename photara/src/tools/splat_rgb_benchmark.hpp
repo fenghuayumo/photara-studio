@@ -160,8 +160,6 @@ int run_rgb_benchmark(int argc, char** argv) {
         std::cout << "fixed_model=" << freeze_model << " adc_enabled=" << !no_adc
                   << " kernel_size=" << ro.kernel_size << std::endl;
         std::chrono::steady_clock::time_point measured_loop_start;
-        const auto& pool_stats = tinytensor::SizeBucketedPool::instance().stats();
-        std::uint64_t initial_pool_hits = 0, initial_pool_misses = 0;
         for (unsigned step = 1; step <= iterations + 3; ++step) {
             if (step == 4) {
                 if (streamed) sync(); // Drain warmup before measuring sustained throughput.
@@ -196,8 +194,6 @@ int run_rgb_benchmark(int argc, char** argv) {
                     }
                     if (!have_common_render) { common_render = actual; have_common_render = true; }
                 }
-                initial_pool_hits = pool_stats.cache_hits.load();
-                initial_pool_misses = pool_stats.cache_misses.load();
                 measured_loop_start = std::chrono::steady_clock::now();
             }
             SHAdamUpdate su;
@@ -290,9 +286,7 @@ int run_rgb_benchmark(int argc, char** argv) {
                     "Cannot inspect final CUDA pool memory");
             std::cout << "CUDA pool_release_threshold_original_bytes=" << original_pool_threshold
                       << " reserved_bytes=" << reserved << " used_bytes=" << used
-                      << " measured_bucket_hits=" << pool_stats.cache_hits.load() - initial_pool_hits
-                      << " measured_bucket_misses=" << pool_stats.cache_misses.load() - initial_pool_misses
-                      << " cached_bytes=" << pool_stats.bytes_cached.load() << std::endl;
+                      << " cached_bytes=" << reserved - used << std::endl;
             require(cudaMemPoolSetAttribute(cuda_pool, cudaMemPoolAttrReleaseThreshold,
                                            &original_pool_threshold) == cudaSuccess,
                     "Cannot restore CUDA pool policy");

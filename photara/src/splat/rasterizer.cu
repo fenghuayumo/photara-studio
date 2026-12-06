@@ -2,7 +2,6 @@
 
 #include "ops.hpp"
 #include "core/vram_profiler.hpp"
-#include "internal/size_bucketed_pool.hpp"
 
 #include "splat_drender/api.h"
 #include "splat_drender/buffers.h"
@@ -916,7 +915,7 @@ OccupancyResult CudaRasterizer::evaluate_occupancy(
         context.gaussian_buffer = {};
         context.instance_buffer = {};
         context.tile_buffer = {};
-        const auto reserved_bytes = tinytensor::SizeBucketedPool::get_bucket_size(view.draw.bytes);
+        const auto reserved_bytes = view.storage.bytes();
         if (reserved_bytes <= context.device_budget - context.device_bytes) {
             context.device_bytes += reserved_bytes;
             context.stats.device_bytes += reserved_bytes;

@@ -1,12 +1,8 @@
 #include "core/logger.hpp"
-#include "core/pinned_memory_allocator.hpp"
+#include "photara_tensor/host_storage.hpp"
 #include "core/tensor_trace.hpp"
-#include "internal/cuda_stream_context.hpp"
-#include "internal/lazy_config.hpp"
-#include "internal/lazy_executor.hpp"
-#include "internal/lazy_ir.hpp"
-#include "internal/memory_pool.hpp"
-#include "internal/tensor_broadcast.hpp"
+#include "photara_tensor/stream.hpp"
+#include "photara_tensor/device_storage.hpp"
 #include "internal/tensor_functors.hpp"
 #include "internal/tensor_impl.hpp"
 #include "internal/tensor_ops.hpp"
@@ -24,7 +20,7 @@ namespace tinytensor {
 namespace {
 
 cudaStream_t resolve_cuda_execution_stream(const Tensor& tensor) {
-    cudaStream_t execution_stream = getCurrentCUDAStream();
+    cudaStream_t execution_stream = ::photara::tensor::current_stream();
     if (execution_stream == nullptr && tensor.device() == Device::CUDA) {
         execution_stream = tensor.stream();
     }
@@ -41,8 +37,8 @@ Tensor empty_on_tensor_stream(
     }
 
     const cudaStream_t execution_stream = resolve_cuda_execution_stream(tensor);
-    waitForCUDAStream(execution_stream, tensor.stream());
-    CUDAStreamGuard guard(execution_stream);
+    ::photara::tensor::wait_for_producer(execution_stream, tensor.stream());
+    ::photara::tensor::StreamScope guard(execution_stream);
     return Tensor::empty(shape, device, dtype);
 }
 
@@ -111,31 +107,19 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
         result.device_ = args.device;
         result.dtype_ = args.dtype;
         result.id_ = next_id_++;
-        result.state_->stream = getCurrentCUDAStream();
+        result.state_->stream = ::photara::tensor::current_stream();
 
         size_t bytes = result.shape_.elements() * dtype_size(result.dtype_);
-        internal::telemetry_record_materialization(bytes);
+
 
         if (bytes == 0) {
             if (result.device_ == Device::CUDA) {
                 cudaStream_t s = result.stream();
-                void* dummy = CudaMemoryPool::instance().allocate(1, s);
+                void* dummy = ::photara::tensor::allocate_device(1, s);
                 result.data_owner_ = std::shared_ptr<void>(
-                    dummy, [s](void* p) { CudaMemoryPool::instance().deallocate(p, s); });
+                    dummy, [s](void* p) { ::photara::tensor::release_device(p, s); });
             } else {
-                void* dummy = nullptr;
-                if (args.use_pinned) {
-                    dummy = PinnedMemoryAllocator::instance().allocate(1);
-                    cudaStream_t s = result.stream();
-                    result.data_owner_ = std::shared_ptr<void>(dummy, [s](void* p) {
-                        if (p)
-                            PinnedMemoryAllocator::instance().deallocate(p, s);
-                    });
-                } else {
-                    dummy = std::malloc(1);
-                    result.data_owner_ =
-                        std::shared_ptr<void>(dummy, [](void* p) { std::free(p); });
-                }
+                result.data_owner_ = photara::tensor::host_storage(1, result.stream(), args.use_pinned);
             }
             result.data_ = nullptr;
             return result;
@@ -143,7 +127,7 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
 
         if (result.device_ == Device::CUDA) {
             cudaStream_t s = result.stream();
-            void* ptr = CudaMemoryPool::instance().allocate(bytes, s);
+            void* ptr = ::photara::tensor::allocate_device(bytes, s);
             if (!ptr) {
                 throw std::runtime_error(
                     std::format(
@@ -152,43 +136,11 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
                         bytes, bytes / (1024.0 * 1024.0 * 1024.0)));
             }
             result.data_owner_ = std::shared_ptr<void>(
-                ptr, [s](void* p) { CudaMemoryPool::instance().deallocate(p, s); });
+                ptr, [s](void* p) { ::photara::tensor::release_device(p, s); });
             result.data_ = result.data_owner_.get();
             result.compute_alignment(); // Compute alignment flags once
-
-            // Record tensor allocation for profiling
-            CudaMemoryPool::instance().record_tensor(
-                result.data_, result.shape().dims(), bytes, dtype_name(result.dtype_));
         } else {
-            // CPU tensor allocation - choose between pinned and regular memory
-            void* ptr = nullptr;
-
-            if (args.use_pinned) {
-                ptr = PinnedMemoryAllocator::instance().allocate(bytes);
-                if (!ptr) {
-                    throw std::runtime_error(
-                        std::format(
-                            "Out of memory: failed to allocate {} bytes ({:.2f} GB) of pinned "
-                            "memory.",
-                            bytes, bytes / (1024.0 * 1024.0 * 1024.0)));
-                }
-                cudaStream_t s = result.stream();
-                result.data_owner_ = std::shared_ptr<void>(ptr, [s](void* p) {
-                    if (p)
-                        PinnedMemoryAllocator::instance().deallocate(p, s);
-                });
-            } else {
-                // Use regular malloc for CPU memory
-                ptr = std::malloc(bytes);
-                if (!ptr) {
-                    throw std::runtime_error(
-                        std::format(
-                            "Out of memory: failed to allocate {} bytes ({:.2f} GB) of CPU memory.",
-                            bytes, bytes / (1024.0 * 1024.0 * 1024.0)));
-                }
-                result.data_owner_ = std::shared_ptr<void>(ptr, [](void* p) { std::free(p); });
-            }
-
+            result.data_owner_ = photara::tensor::host_storage(bytes, result.stream(), args.use_pinned);
             result.data_ = result.data_owner_.get();
             result.compute_alignment(); // Compute alignment flags once
         }
@@ -302,13 +254,13 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
         result.device_ = args.device;
         result.dtype_ = args.dtype;
         result.id_ = next_id_++;
-        result.state_->stream = getCurrentCUDAStream();
+        result.state_->stream = ::photara::tensor::current_stream();
 
         size_t bytes = count * dtype_size(result.dtype_);
 
         if (result.device_ == Device::CUDA) {
             cudaStream_t s = result.stream();
-            void* ptr = CudaMemoryPool::instance().allocate(bytes, s);
+            void* ptr = ::photara::tensor::allocate_device(bytes, s);
             if (!ptr) {
                 throw std::runtime_error(
                     std::format(
@@ -317,11 +269,8 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
                         bytes, bytes / (1024.0 * 1024.0 * 1024.0)));
             }
             result.data_owner_ = std::shared_ptr<void>(
-                ptr, [s](void* p) { CudaMemoryPool::instance().deallocate(p, s); });
+                ptr, [s](void* p) { ::photara::tensor::release_device(p, s); });
             result.data_ = result.data_owner_.get();
-
-            CudaMemoryPool::instance().record_tensor(
-                result.data_, result.shape().dims(), bytes, dtype_name(result.dtype_));
 
             if (result.dtype_ == DataType::Float32) {
                 std::vector<float> data(count);
@@ -337,18 +286,7 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
                 cudaMemcpy(result.data_, data.data(), bytes, cudaMemcpyHostToDevice);
             }
         } else {
-            void* ptr = PinnedMemoryAllocator::instance().allocate(bytes);
-            if (!ptr) {
-                throw std::runtime_error(
-                    std::format(
-                        "Out of memory: failed to allocate {} bytes ({:.2f} GB) of pinned memory.",
-                        bytes, bytes / (1024.0 * 1024.0 * 1024.0)));
-            }
-            cudaStream_t s = result.stream();
-            result.data_owner_ = std::shared_ptr<void>(ptr, [s](void* p) {
-                if (p)
-                    PinnedMemoryAllocator::instance().deallocate(p, s);
-            });
+            result.data_owner_ = photara::tensor::host_storage(bytes, result.stream(), true);
             result.data_ = result.data_owner_.get();
 
             if (result.dtype_ == DataType::Float32) {
@@ -376,7 +314,7 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
         if (result.device_ == Device::Vulkan) {
             vulkan::random_uniform(
                 result, low, high,
-                static_cast<std::uint32_t>(RandomGenerator::instance().get_next_cuda_seed()));
+                static_cast<std::uint32_t>(::photara::tensor::next_device_seed()));
             break;
         }
 #endif
@@ -386,18 +324,18 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
             if (result.dtype_ == DataType::Float32) {
                 tensor_ops::launch_uniform(
                     result.ptr<float>(), result.numel(), low, high,
-                    RandomGenerator::instance().get_next_cuda_seed(), stream);
+                    ::photara::tensor::next_device_seed(), stream);
                 // No sync - tensor operation
             } else if (result.dtype_ == DataType::Int32) {
                 tensor_ops::launch_randint(
                     result.ptr<int>(), result.numel(), static_cast<int>(low),
-                    static_cast<int>(high), RandomGenerator::instance().get_next_cuda_seed(),
+                    static_cast<int>(high), ::photara::tensor::next_device_seed(),
                     stream);
                 // No sync - tensor operation
             }
         } else {
-            auto& gen = *static_cast<std::mt19937_64*>(
-                RandomGenerator::instance().get_generator(Device::CPU));
+            auto random = ::photara::tensor::host_random();
+            auto& gen = random.engine;
 
             if (result.dtype_ == DataType::Float32) {
                 std::uniform_real_distribution<float> dist(low, high);
@@ -427,7 +365,7 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
         if (result.device_ == Device::Vulkan) {
             vulkan::random_normal(
                 result, mean, std,
-                static_cast<std::uint32_t>(RandomGenerator::instance().get_next_cuda_seed()));
+                static_cast<std::uint32_t>(::photara::tensor::next_device_seed()));
             break;
         }
 #endif
@@ -435,11 +373,11 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
         if (result.device_ == Device::CUDA) {
             tensor_ops::launch_normal(
                 result.ptr<float>(), result.numel(), mean, std,
-                RandomGenerator::instance().get_next_cuda_seed(), result.stream());
+                ::photara::tensor::next_device_seed(), result.stream());
             // No sync - tensor operation
         } else {
-            auto& gen = *static_cast<std::mt19937_64*>(
-                RandomGenerator::instance().get_generator(Device::CPU));
+            auto random = ::photara::tensor::host_random();
+            auto& gen = random.engine;
             std::normal_distribution<float> dist(mean, std);
             float* data = result.ptr<float>();
             for (size_t i = 0; i < result.numel(); ++i) {
@@ -459,7 +397,7 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
         if (result.device_ == Device::Vulkan) {
             vulkan::random_randint(
                 result, low, high,
-                static_cast<std::uint32_t>(RandomGenerator::instance().get_next_cuda_seed()));
+                static_cast<std::uint32_t>(::photara::tensor::next_device_seed()));
             break;
         }
 #endif
@@ -469,46 +407,46 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
             if (result.dtype_ == DataType::Int32) {
                 tensor_ops::launch_randint(
                     result.ptr<int>(), result.numel(), low, high,
-                    RandomGenerator::instance().get_next_cuda_seed(), stream);
+                    ::photara::tensor::next_device_seed(), stream);
                 // No sync - tensor operation
             } else if (result.dtype_ == DataType::Float32) {
                 int* temp_buffer = static_cast<int*>(
-                    CudaMemoryPool::instance().allocate(result.numel() * sizeof(int), stream));
+                    ::photara::tensor::allocate_device(result.numel() * sizeof(int), stream));
 
                 if (temp_buffer) {
                     tensor_ops::launch_randint(
                         temp_buffer, result.numel(), low, high,
-                        RandomGenerator::instance().get_next_cuda_seed(), stream);
+                        ::photara::tensor::next_device_seed(), stream);
 
                     tensor_ops::launch_convert_type<int, float>(
                         temp_buffer, result.ptr<float>(), result.numel(), stream);
                     // No sync - tensor operation
 
-                    CudaMemoryPool::instance().deallocate(temp_buffer, stream);
+                    ::photara::tensor::release_device(temp_buffer, stream);
                 } else {
                     LOG_ERROR("Failed to allocate temp buffer from memory pool");
                 }
             } else if (result.dtype_ == DataType::UInt8) {
                 int* temp_buffer = static_cast<int*>(
-                    CudaMemoryPool::instance().allocate(result.numel() * sizeof(int), stream));
+                    ::photara::tensor::allocate_device(result.numel() * sizeof(int), stream));
 
                 if (temp_buffer) {
                     tensor_ops::launch_randint(
                         temp_buffer, result.numel(), low, high,
-                        RandomGenerator::instance().get_next_cuda_seed(), stream);
+                        ::photara::tensor::next_device_seed(), stream);
 
                     tensor_ops::launch_convert_type<int, uint8_t>(
                         temp_buffer, result.ptr<uint8_t>(), result.numel(), stream);
                     // No sync - tensor operation
 
-                    CudaMemoryPool::instance().deallocate(temp_buffer, stream);
+                    ::photara::tensor::release_device(temp_buffer, stream);
                 } else {
                     LOG_ERROR("Failed to allocate temp buffer from memory pool");
                 }
             }
         } else {
-            auto& gen = *static_cast<std::mt19937_64*>(
-                RandomGenerator::instance().get_generator(Device::CPU));
+            auto random = ::photara::tensor::host_random();
+            auto& gen = random.engine;
             std::uniform_int_distribution<int> dist(low, high - 1);
 
             if (result.dtype_ == DataType::Int32) {
@@ -541,7 +479,7 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
         if (result.device_ == Device::Vulkan) {
             vulkan::random_bernoulli(
                 result, p,
-                static_cast<std::uint32_t>(RandomGenerator::instance().get_next_cuda_seed()));
+                static_cast<std::uint32_t>(::photara::tensor::next_device_seed()));
             break;
         }
 #endif
@@ -549,11 +487,11 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
         if (result.device_ == Device::CUDA) {
             tensor_ops::launch_bernoulli(
                 result.ptr<float>(), result.numel(), p,
-                RandomGenerator::instance().get_next_cuda_seed(), result.stream());
+                ::photara::tensor::next_device_seed(), result.stream());
             // No sync - tensor operation
         } else {
-            auto& gen = *static_cast<std::mt19937_64*>(
-                RandomGenerator::instance().get_generator(Device::CPU));
+            auto random = ::photara::tensor::host_random();
+            auto& gen = random.engine;
             std::bernoulli_distribution dist(p);
             float* data = result.ptr<float>();
             for (size_t i = 0; i < result.numel(); ++i) {
@@ -582,7 +520,7 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
         if (weights->device() == Device::CUDA) {
             tensor_ops::launch_multinomial(
                 weights->ptr<float>(), result.ptr<int64_t>(), n, num_samples, replacement,
-                RandomGenerator::instance().get_next_cuda_seed(), result.stream());
+                ::photara::tensor::next_device_seed(), result.stream());
             // No sync - tensor operation
 #ifdef TINYTENSOR_HAS_VULKAN
         } else if (weights->device() == Device::Vulkan) {
@@ -603,8 +541,8 @@ Tensor Tensor::load(LoadOp op, const LoadArgs& args) {
                 cdf[i] = cdf[i - 1] + weights_data[i] / sum;
             }
 
-            auto& gen = *static_cast<std::mt19937_64*>(
-                RandomGenerator::instance().get_generator(Device::CPU));
+            auto random = ::photara::tensor::host_random();
+            auto& gen = random.engine;
             std::uniform_real_distribution<float> dis(0.0f, 1.0f);
 
             int64_t* samples = result.ptr<int64_t>();
@@ -727,124 +665,6 @@ Tensor Tensor::reduce(ReduceOp op, const ReduceArgs& args) const {
 
     validate_unary_op();
 
-    // Fused transform-reduce: consume pending pointwise chain
-    if (dtype_ == DataType::Float32 && device_ == Device::CUDA && has_lazy_expr() &&
-        (op == ReduceOp::Sum || op == ReduceOp::Mean || op == ReduceOp::Max ||
-         op == ReduceOp::Min || op == ReduceOp::Prod)) {
-        bool is_full_reduce = args.axes.empty();
-        if (!is_full_reduce) {
-            std::vector<int> sorted_axes = args.axes;
-            for (auto& ax : sorted_axes) {
-                if (ax < 0)
-                    ax += static_cast<int>(shape_.rank());
-            }
-            std::sort(sorted_axes.begin(), sorted_axes.end());
-            sorted_axes.erase(
-                std::unique(sorted_axes.begin(), sorted_axes.end()), sorted_axes.end());
-            is_full_reduce = sorted_axes.size() == shape_.rank();
-        }
-        if (is_full_reduce) {
-            Tensor fused_source;
-            std::vector<internal::LazyPointwiseOp> fused_ops;
-            if (internal::lazy_executor_try_consume_pointwise_fusion(
-                    lazy_expr_id(), &fused_source, &fused_ops) &&
-                fused_source.is_valid() && fused_source.device() == Device::CUDA &&
-                fused_source.is_contiguous() && fused_source.dtype() == DataType::Float32 &&
-                static_cast<int>(fused_ops.size()) <= tensor_ops::FUSED_POINTWISE_MAX_OPS) {
-                tensor_ops::FusedPointwiseOpChain chain{};
-                chain.num_ops = static_cast<int>(fused_ops.size());
-                for (int i = 0; i < chain.num_ops; ++i) {
-                    chain.ops[i].kind = static_cast<uint8_t>(fused_ops[i].kind);
-                    chain.ops[i].scalar = fused_ops[i].scalar;
-                }
-
-                const size_t n = fused_source.numel();
-                Tensor result;
-                {
-                    const cudaStream_t execution_stream =
-                        resolve_cuda_execution_stream(fused_source);
-                    waitForCUDAStream(execution_stream, fused_source.stream());
-                    CUDAStreamGuard guard(execution_stream);
-                    result = Tensor::empty(
-                        TensorShape(
-                            args.keepdim ? std::vector<size_t>(shape_.rank(), 1)
-                                         : std::vector<size_t>{}),
-                        Device::CUDA, DataType::Float32);
-                    tensor_ops::launch_fused_transform_reduce(
-                        fused_source.ptr<float>(), result.ptr<float>(), n, chain, op,
-                        result.stream());
-                }
-
-                internal::lazy_executor_diagnostics_counters_increment_fused();
-                internal::lazy_executor_diagnostics_counters_increment_fused_reduce();
-                internal::lazy_ir_record_reduce(*this, result, op_name);
-                return result;
-            }
-        }
-    }
-
-    // Fused segmented transform-reduce: last-dim reduction with producer pointwise chain
-    if (dtype_ == DataType::Float32 && device_ == Device::CUDA && has_lazy_expr() &&
-        (op == ReduceOp::Sum || op == ReduceOp::Mean || op == ReduceOp::Max ||
-         op == ReduceOp::Min || op == ReduceOp::Prod) &&
-        args.axes.size() == 1 && shape_.rank() >= 2) {
-        int dim = args.axes[0];
-        if (dim < 0)
-            dim += static_cast<int>(shape_.rank());
-        if (dim == static_cast<int>(shape_.rank()) - 1) {
-            Tensor fused_source;
-            std::vector<internal::LazyPointwiseOp> fused_ops;
-            if (internal::lazy_executor_try_consume_pointwise_fusion(
-                    lazy_expr_id(), &fused_source, &fused_ops) &&
-                fused_source.is_valid() && fused_source.device() == Device::CUDA &&
-                fused_source.is_contiguous() && fused_source.dtype() == DataType::Float32 &&
-                static_cast<int>(fused_ops.size()) <= tensor_ops::FUSED_POINTWISE_MAX_OPS) {
-                tensor_ops::FusedPointwiseOpChain chain{};
-                chain.num_ops = static_cast<int>(fused_ops.size());
-                for (int i = 0; i < chain.num_ops; ++i) {
-                    chain.ops[i].kind = static_cast<uint8_t>(fused_ops[i].kind);
-                    chain.ops[i].scalar = fused_ops[i].scalar;
-                }
-
-                const size_t segment_size = fused_source.shape()[fused_source.shape().rank() - 1];
-                const size_t num_segments = fused_source.numel() / segment_size;
-                assert(segment_size > 0);
-                assert(num_segments > 0);
-
-                std::vector<size_t> out_shape;
-                for (size_t i = 0; i < shape_.rank() - 1; ++i) {
-                    out_shape.push_back(shape_[i]);
-                }
-                if (args.keepdim) {
-                    out_shape.push_back(1);
-                }
-
-                Tensor result;
-                {
-                    const cudaStream_t execution_stream =
-                        resolve_cuda_execution_stream(fused_source);
-                    waitForCUDAStream(execution_stream, fused_source.stream());
-                    CUDAStreamGuard guard(execution_stream);
-                    result = Tensor::empty(TensorShape(out_shape), Device::CUDA, DataType::Float32);
-                    tensor_ops::launch_fused_segmented_transform_reduce(
-                        fused_source.ptr<float>(), result.ptr<float>(), num_segments, segment_size,
-                        chain, op, result.stream());
-                }
-
-                internal::lazy_executor_diagnostics_counters_increment_fused();
-                internal::lazy_executor_diagnostics_counters_increment_fused_reduce();
-                internal::lazy_ir_record_reduce(*this, result, op_name);
-                return result;
-            }
-        }
-    }
-
-    // Materialize deferred tensors before the reduce kernels capture raw shape/data pointers.
-    // data_ptr() triggers materialization which std::moves internal state; if shape pointers
-    // were captured before that move, they dangle. Materializing up front is safe and cheap
-    // (no-op for already-materialized tensors).
-    const_cast<Tensor*>(this)->materialize_if_deferred();
-
     // FAST PATH: 2D dim=0 reduction (column sums) - use specialized kernel
     // This is faster than transpose+contiguous+reduce because it avoids the copy
     if (args.axes.size() == 1 && device_ == Device::CUDA && shape_.rank() == 2 &&
@@ -864,7 +684,6 @@ Tensor Tensor::reduce(ReduceOp op, const ReduceArgs& args) const {
             LOG_DEBUG("[COLUMN REDUCE] M={}, N={}, op={}", M, N, static_cast<int>(op));
             tensor_ops::launch_column_reduce(
                 ptr<float>(), result.ptr<float>(), M, N, op, result.stream());
-            internal::lazy_ir_record_reduce(*this, result, op_name);
             return result;
         }
     }
@@ -1074,10 +893,10 @@ Tensor Tensor::reduce(ReduceOp op, const ReduceArgs& args) const {
     }
 #endif
 
-    std::optional<CUDAStreamGuard> execution_guard;
+    std::optional<::photara::tensor::StreamScope> execution_guard;
     if (input->device_ == Device::CUDA) {
         const cudaStream_t execution_stream = resolve_cuda_execution_stream(*input);
-        waitForCUDAStream(execution_stream, input->stream());
+        ::photara::tensor::wait_for_producer(execution_stream, input->stream());
         execution_guard.emplace(execution_stream);
     }
 
@@ -1497,7 +1316,6 @@ Tensor Tensor::reduce(ReduceOp op, const ReduceArgs& args) const {
         }
     }
 
-    internal::lazy_ir_record_reduce(*input, result, op_name);
     return result;
 }
 
@@ -1515,7 +1333,7 @@ Tensor Tensor::ternary(const Tensor& b, const Tensor& c) const {
             return Tensor();
         }
 
-        auto shape_abc_vec = broadcast::shape(shape_ab.dims(), c.shape().dims());
+        auto shape_abc_vec = c.broadcast_shape(shape_ab).dims();
         if (shape_abc_vec.empty()) {
             LOG_ERROR("Incompatible shapes for ternary operation");
             return Tensor();
@@ -1536,7 +1354,7 @@ Tensor Tensor::ternary(const Tensor& b, const Tensor& c) const {
         return Tensor();
     }
 
-    auto shape_abc_vec = broadcast::shape(shape_ab.dims(), c.shape().dims());
+    auto shape_abc_vec = c.broadcast_shape(shape_ab).dims();
     if (shape_abc_vec.empty()) {
         LOG_ERROR("Incompatible shapes for ternary operation");
         return Tensor();

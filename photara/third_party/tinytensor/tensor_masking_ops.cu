@@ -1,4 +1,4 @@
-#include "internal/cuda_memory_guard.hpp"
+#include "photara_tensor/device_scratch.hpp"
 #include "internal/tensor_functors.hpp"
 #include "internal/tensor_ops.hpp"
 #include <cfloat>
@@ -280,12 +280,12 @@ void launch_compare_eq(
     size_t c_rank,
     size_t c_elements,
     cudaStream_t stream) {
-    static thread_local CudaDeviceMemory<size_t> shapes(30);
+    ::photara::tensor::DeviceScratch<size_t> shapes(30, stream);
     size_t h_shapes[30] = {0};
     std::copy(a_shape, a_shape + a_rank, h_shapes);
     std::copy(b_shape, b_shape + b_rank, h_shapes + 10);
     std::copy(c_shape, c_shape + c_rank, h_shapes + 20);
-    shapes.copy_from_host(h_shapes, 30);
+    shapes.upload(h_shapes);
 
     bool fast_path =
         (a_rank == c_rank && b_rank == c_rank && std::equal(a_shape, a_shape + a_rank, c_shape) &&
@@ -308,12 +308,12 @@ void launch_compare_lt(
     size_t c_rank,
     size_t c_elements,
     cudaStream_t stream) {
-    static thread_local CudaDeviceMemory<size_t> shapes(30);
+    ::photara::tensor::DeviceScratch<size_t> shapes(30, stream);
     size_t h_shapes[30] = {0};
     std::copy(a_shape, a_shape + a_rank, h_shapes);
     std::copy(b_shape, b_shape + b_rank, h_shapes + 10);
     std::copy(c_shape, c_shape + c_rank, h_shapes + 20);
-    shapes.copy_from_host(h_shapes, 30);
+    shapes.upload(h_shapes);
 
     bool fast_path =
         (a_rank == c_rank && b_rank == c_rank && std::equal(a_shape, a_shape + a_rank, c_shape) &&
@@ -336,12 +336,12 @@ void launch_compare_gt(
     size_t c_rank,
     size_t c_elements,
     cudaStream_t stream) {
-    static thread_local CudaDeviceMemory<size_t> shapes(30);
+    ::photara::tensor::DeviceScratch<size_t> shapes(30, stream);
     size_t h_shapes[30] = {0};
     std::copy(a_shape, a_shape + a_rank, h_shapes);
     std::copy(b_shape, b_shape + b_rank, h_shapes + 10);
     std::copy(c_shape, c_shape + c_rank, h_shapes + 20);
-    shapes.copy_from_host(h_shapes, 30);
+    shapes.upload(h_shapes);
 
     bool fast_path =
         (a_rank == c_rank && b_rank == c_rank && std::equal(a_shape, a_shape + a_rank, c_shape) &&
@@ -364,12 +364,12 @@ void launch_logical_and(
     size_t c_rank,
     size_t c_elements,
     cudaStream_t stream) {
-    static thread_local CudaDeviceMemory<size_t> shapes(30);
+    ::photara::tensor::DeviceScratch<size_t> shapes(30, stream);
     size_t h_shapes[30] = {0};
     std::copy(a_shape, a_shape + a_rank, h_shapes);
     std::copy(b_shape, b_shape + b_rank, h_shapes + 10);
     std::copy(c_shape, c_shape + c_rank, h_shapes + 20);
-    shapes.copy_from_host(h_shapes, 30);
+    shapes.upload(h_shapes);
 
     bool fast_path =
         (a_rank == c_rank && b_rank == c_rank && std::equal(a_shape, a_shape + a_rank, c_shape) &&
@@ -392,12 +392,12 @@ void launch_logical_or(
     size_t c_rank,
     size_t c_elements,
     cudaStream_t stream) {
-    static thread_local CudaDeviceMemory<size_t> shapes(30);
+    ::photara::tensor::DeviceScratch<size_t> shapes(30, stream);
     size_t h_shapes[30] = {0};
     std::copy(a_shape, a_shape + a_rank, h_shapes);
     std::copy(b_shape, b_shape + b_rank, h_shapes + 10);
     std::copy(c_shape, c_shape + c_rank, h_shapes + 20);
-    shapes.copy_from_host(h_shapes, 30);
+    shapes.upload(h_shapes);
 
     bool fast_path =
         (a_rank == c_rank && b_rank == c_rank && std::equal(a_shape, a_shape + a_rank, c_shape) &&
@@ -420,12 +420,12 @@ void launch_logical_xor(
     size_t c_rank,
     size_t c_elements,
     cudaStream_t stream) {
-    static thread_local CudaDeviceMemory<size_t> shapes(30);
+    ::photara::tensor::DeviceScratch<size_t> shapes(30, stream);
     size_t h_shapes[30] = {0};
     std::copy(a_shape, a_shape + a_rank, h_shapes);
     std::copy(b_shape, b_shape + b_rank, h_shapes + 10);
     std::copy(c_shape, c_shape + c_rank, h_shapes + 20);
-    shapes.copy_from_host(h_shapes, 30);
+    shapes.upload(h_shapes);
 
     bool fast_path =
         (a_rank == c_rank && b_rank == c_rank && std::equal(a_shape, a_shape + a_rank, c_shape) &&
@@ -530,16 +530,12 @@ void launch_masked_scatter(
     if (n == 0 || src_size == 0)
         return;
 
-    CudaDeviceMemory<int> scan_result(n);
-    if (!scan_result.valid())
-        return;
+    ::photara::tensor::DeviceScratch<int> scan_result(n, stream);
 
     size_t temp_bytes = 0;
     cub::DeviceScan::ExclusiveSum(nullptr, temp_bytes, mask, scan_result.get(), n, stream);
 
-    CudaDeviceMemory<uint8_t> temp_storage(temp_bytes);
-    if (!temp_storage.valid())
-        return;
+    ::photara::tensor::DeviceScratch<uint8_t> temp_storage(temp_bytes, stream);
 
     cub::DeviceScan::ExclusiveSum(
         temp_storage.get(), temp_bytes, mask, scan_result.get(), n, stream);
@@ -590,13 +586,13 @@ void launch_where(
     size_t total,
     cudaStream_t stream) {
 
-    static thread_local CudaDeviceMemory<size_t> shapes(40);
+    ::photara::tensor::DeviceScratch<size_t> shapes(40, stream);
     size_t h_shapes[40] = {0};
     std::copy(cond_shape, cond_shape + cond_rank, h_shapes);
     std::copy(x_shape, x_shape + x_rank, h_shapes + 10);
     std::copy(y_shape, y_shape + y_rank, h_shapes + 20);
     std::copy(r_shape, r_shape + r_rank, h_shapes + 30);
-    shapes.copy_from_host(h_shapes, 40);
+    shapes.upload(h_shapes);
 
     // Use 2D grid for large arrays to avoid exceeding grid dimension limits
     size_t num_blocks = (total + 255) / 256;
@@ -941,8 +937,8 @@ void launch_gather(
     size_t total,
     int boundary,
     cudaStream_t stream) {
-    CudaDeviceMemory<size_t> d_in_shape(10);
-    CudaDeviceMemory<size_t> d_idx_shape(10);
+    ::photara::tensor::DeviceScratch<size_t> d_in_shape(10, stream);
+    ::photara::tensor::DeviceScratch<size_t> d_idx_shape(10, stream);
 
     size_t h_in_shape[10] = {0};
     size_t h_idx_shape[10] = {0};
@@ -978,8 +974,8 @@ void launch_gather(
         h_in_shape[i] = in_shape[i];
     }
 
-    d_in_shape.copy_from_host(h_in_shape, 10);
-    d_idx_shape.copy_from_host(h_idx_shape, 10);
+    d_in_shape.upload(h_in_shape);
+    d_idx_shape.upload(h_idx_shape);
 
     int blocks = (total + 255) / 256;
     gather_kernel<float><<<blocks, 256, 0, stream>>>(
@@ -997,8 +993,8 @@ void launch_gather(
     size_t total,
     int boundary,
     cudaStream_t stream) {
-    CudaDeviceMemory<size_t> d_in_shape(10);
-    CudaDeviceMemory<size_t> d_idx_shape(10);
+    ::photara::tensor::DeviceScratch<size_t> d_in_shape(10, stream);
+    ::photara::tensor::DeviceScratch<size_t> d_idx_shape(10, stream);
 
     size_t h_in_shape[10] = {0};
     size_t h_idx_shape[10] = {0};
@@ -1034,8 +1030,8 @@ void launch_gather(
         h_in_shape[i] = in_shape[i];
     }
 
-    d_in_shape.copy_from_host(h_in_shape, 10);
-    d_idx_shape.copy_from_host(h_idx_shape, 10);
+    d_in_shape.upload(h_in_shape);
+    d_idx_shape.upload(h_idx_shape);
 
     int blocks = (total + 255) / 256;
     gather_kernel<int64_t><<<blocks, 256, 0, stream>>>(

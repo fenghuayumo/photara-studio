@@ -1674,7 +1674,7 @@ Tensor multinomial(const Tensor& weights, int num_samples, bool replacement) {
     auto cdf = ctx.alloc(n * 4U);
     exclusive_or_inclusive_scan(buffer_of(input), u32(byte_offset(input)), *cdf, 0, n, true, false);
     const std::uint32_t seed =
-        static_cast<std::uint32_t>(RandomGenerator::instance().get_next_cuda_seed());
+        static_cast<std::uint32_t>(::photara::tensor::next_device_seed());
 
     struct Push {
         std::uint32_t op;

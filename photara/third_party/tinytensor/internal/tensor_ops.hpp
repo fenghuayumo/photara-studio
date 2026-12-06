@@ -21,7 +21,7 @@ enum class LoadOp : uint8_t;
 // Include template implementation for inline instantiation
 // Only include in CUDA compilation units - C++ files will link to .cu implementations
 #ifdef __CUDACC__
-#include "tensor_generic_ops.cuh"
+#include "photara_tensor/transform.cuh"
 #include <cfloat>
 #define CUDA_INFINITY FLT_MAX
 #else
@@ -580,7 +580,7 @@ struct logical_xor_op {
 // Include template implementation for inline instantiation
 // Only include in CUDA compilation units - C++ files will link to .cu implementations
 #ifdef __CUDACC__
-#include "tensor_broadcast_ops.cuh"
+#include "photara_tensor/broadcast.cuh"
 #else
 // Forward declaration for C++ files - implementation in tensor_broadcast_ops.cu
 namespace tinytensor::tensor_ops {

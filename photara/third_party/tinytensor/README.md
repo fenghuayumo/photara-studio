@@ -1,6 +1,6 @@
 # TinyTensor
 
-A lightweight tensor library extracted from a larger project, adapted for use as a standalone third-party library.
+Photara builds this adapter together with the tensor implementations in `photara/src/tensor` and their headers in `photara/include/photara_tensor`.
 
 ## Overview
 
@@ -11,8 +11,8 @@ TinyTensor provides GPU-accelerated tensor operations with CUDA support, similar
 - **Tensor Operations**: Comprehensive tensor manipulation (broadcasting, masking, matrix ops, etc.)
 - **CUDA Acceleration**: GPU kernels for performance-critical operations
 - **Vulkan Compute**: Optional `Device::Vulkan` backend with HLSL compute shaders (DXC → SPIR-V)
-- **Memory Management**: Built-in allocators (slab, arena, pinned memory)
-- **Lazy Execution**: Lazy IR and executor for operation optimization
+- **Memory management**: Host allocations, pinned host buffers and stream-aware CUDA allocations
+- **Elementwise operations**: Eager execution on the selected backend
 - **Advanced Operations**: Random ops, neural network ops, fused pointwise ops
 
 ## Namespace Migration
@@ -39,7 +39,6 @@ The `core/` directory contains minimal implementations of dependencies that were
 - `cuda_debug.hpp`: CUDA error checking utilities
 - `path_utils.hpp`: Path manipulation utilities
 - `tensor_trace.hpp`: Tracing hooks (stub, can be extended)
-- `pinned_memory_allocator.hpp`: Pinned memory allocator
 
 These can be replaced with your project's own implementations if desired.
 
@@ -75,7 +74,7 @@ Tensor matmul_result = a.matmul(b);
 Use CMake only:
 
 ```cmake
-add_subdirectory(external/tinytensor)
+add_subdirectory(photara/third_party/tinytensor)
 target_link_libraries(your_target PRIVATE tinytensor)
 ```
 

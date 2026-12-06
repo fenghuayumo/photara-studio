@@ -1,9 +1,8 @@
 #include "core/logger.hpp"
 #include "core/path_utils.hpp"
 #include "core/tensor_trace.hpp"
-#include "internal/lazy_executor.hpp"
-#include "internal/memory_pool.hpp"
-#include "internal/tensor_broadcast.hpp"
+#include "photara_tensor/device_storage.hpp"
+#include "core/vram_profiler.hpp"
 #include "internal/tensor_impl.hpp"
 #include "internal/tensor_ops.hpp"
 #include <cstring>
@@ -158,164 +157,6 @@ void Tensor::log_storage_memory(const std::string_view label) {
     } else {
         LOG_INFO("{} - {}", label, storage_memory_summary());
     }
-}
-
-// TensorLeaf implementation
-TensorLeaf::TensorLeaf(Tensor tensor) : tensor_ptr_(std::make_shared<Tensor>(std::move(tensor))) {
-}
-
-Tensor TensorLeaf::eval_impl() const {
-    // Materialize non-contiguous or offset tensors
-    if (tensor_ptr_->storage_offset() != 0 || !tensor_ptr_->is_contiguous()) {
-        return tensor_ptr_->contiguous();
-    }
-    return *tensor_ptr_;
-}
-
-const TensorShape& TensorLeaf::shape_impl() const {
-    return tensor_ptr_->shape();
-}
-Device TensorLeaf::device_impl() const {
-    return tensor_ptr_->device();
-}
-DataType TensorLeaf::dtype_impl() const {
-    return tensor_ptr_->dtype();
-}
-cudaStream_t TensorLeaf::stream_hint_impl() const {
-    return tensor_ptr_ ? tensor_ptr_->stream() : nullptr;
-}
-
-Tensor Tensor::make_deferred_expr_tensor(
-    TensorShape shape,
-    Device device,
-    DataType dtype,
-    std::function<Tensor()> materializer,
-    std::vector<uint64_t> lazy_input_ids) {
-    if (!materializer) {
-        throw std::runtime_error("make_deferred_expr_tensor: materializer is empty");
-    }
-
-    Tensor deferred;
-    deferred.shape_ = std::move(shape);
-    deferred.strides_ = deferred.shape_.strides();
-    deferred.storage_offset_ = 0;
-    deferred.is_contiguous_ = true;
-    deferred.device_ = device;
-    deferred.dtype_ = dtype;
-    deferred.is_view_ = false;
-    deferred.data_ = nullptr;
-    deferred.data_owner_.reset();
-    deferred.state_->has_deferred_expr = true;
-    deferred.state_->materializing_deferred_expr = false;
-    deferred.state_->deferred_expr_node_id = 0;
-    deferred.state_->deferred_materializer = std::move(materializer);
-    deferred.id_ = next_id_++;
-    deferred.compute_alignment();
-
-    if (internal::lazy_ir_active()) {
-        deferred.state_->deferred_expr_node_id =
-            internal::lazy_ir_record_deferred(deferred, "deferred_expr", lazy_input_ids);
-    }
-    if (deferred.state_->deferred_expr_node_id != 0) {
-        internal::lazy_executor_register_deferred_materializer(
-            deferred.state_->deferred_expr_node_id, deferred.state_->deferred_materializer,
-            std::weak_ptr<void>(deferred.state_));
-    }
-
-    return deferred;
-}
-
-void Tensor::materialize_if_deferred() {
-    if (!state_ || !state_->has_deferred_expr) {
-        return;
-    }
-    const uint64_t lazy_node_id = lazy_expr_id();
-    Tensor materialized;
-
-    if (lazy_node_id != 0) {
-        Tensor cached_materialized;
-        if (internal::lazy_executor_lookup_cached_materialization(
-                lazy_node_id, cached_materialized)) {
-            materialized = std::move(cached_materialized);
-        }
-    }
-
-    if (!materialized.is_valid()) {
-        if (state_->materializing_deferred_expr) {
-            throw std::runtime_error("Recursive deferred tensor materialization detected");
-        }
-        if (!state_->deferred_materializer) {
-            throw std::runtime_error("Deferred tensor has no materializer");
-        }
-
-        state_->materializing_deferred_expr = true;
-        auto materializer = std::move(state_->deferred_materializer);
-        state_->deferred_materializer = {};
-
-        try {
-            materialized = internal::lazy_planner_execute_plan_for_tensor(*this, materializer);
-        } catch (...) {
-            state_->deferred_materializer = std::move(materializer);
-            state_->materializing_deferred_expr = false;
-            throw;
-        }
-        state_->materializing_deferred_expr = false;
-
-        if (lazy_node_id != 0) {
-            internal::lazy_executor_cache_materialization(lazy_node_id, materialized);
-        }
-    }
-
-    if (!materialized.is_valid()) {
-        throw std::runtime_error("Deferred tensor materializer returned invalid tensor");
-    }
-
-    const size_t preserved_id = id_;
-    const bool preserved_tracked = state_->tracked;
-    const std::string preserved_name = state_->name;
-    const cudaStream_t preserved_stream = state_->stream;
-
-    data_ = materialized.data_;
-    data_owner_ = std::move(materialized.data_owner_);
-    shape_ = std::move(materialized.shape_);
-    strides_ = std::move(materialized.strides_);
-    storage_offset_ = materialized.storage_offset_;
-    is_contiguous_ = materialized.is_contiguous_;
-    device_ = materialized.device_;
-    dtype_ = materialized.dtype_;
-    is_view_ = materialized.is_view_;
-    storage_meta_ = std::move(materialized.storage_meta_);
-#ifndef NDEBUG
-    view_generation_snapshot_ = materialized.view_generation_snapshot_;
-#endif
-
-    state_ = std::move(materialized.state_);
-    if (!state_) {
-        state_ = std::make_shared<TensorState>();
-    }
-    state_->has_deferred_expr = false;
-    state_->materializing_deferred_expr = false;
-    if (lazy_node_id != 0) {
-        internal::lazy_executor_unregister_deferred_materializer(lazy_node_id);
-    }
-    state_->deferred_expr_node_id = 0;
-    state_->deferred_materializer = {};
-    state_->tracked = state_->tracked || preserved_tracked;
-    if (!preserved_name.empty()) {
-        state_->name = preserved_name;
-    }
-    // Keep the actual materialization stream when one exists. The deferred hint is
-    // only a fallback for materializers that do not stamp stream metadata.
-    if (state_->stream == nullptr && preserved_stream) {
-        state_->stream = preserved_stream;
-    }
-
-    id_ = preserved_id;
-    compute_alignment();
-
-    materialized.data_ = nullptr;
-    materialized.storage_offset_ = 0;
-    materialized.is_view_ = false;
 }
 
 // ============= Helper Functions =============
@@ -566,30 +407,6 @@ Tensor& Tensor::operator=(Tensor&& other) noexcept {
     return *this;
 }
 
-CudaMemoryPool& CudaMemoryPool::instance() {
-    static CudaMemoryPool pool;
-    return pool;
-}
-
-namespace {
-thread_local std::string g_pool_pending_label;
-}
-
-CudaMemoryPool::LabelGuard::LabelGuard(std::string_view label)
-    : previous_(std::move(g_pool_pending_label)), active_(!label.empty()) {
-    if (active_) {
-        g_pool_pending_label.assign(label);
-    }
-}
-
-CudaMemoryPool::LabelGuard::~LabelGuard() {
-    g_pool_pending_label = std::move(previous_);
-}
-
-std::string_view CudaMemoryPool::current_label() noexcept {
-    return g_pool_pending_label;
-}
-
 void Tensor::relabel_allocation_for_profiler() {
     if (device_ != Device::CUDA || data_ == nullptr || state_->name.empty()) {
         return;
@@ -602,19 +419,19 @@ void Tensor::relabel_allocation_for_profiler() {
 }
 
 void Tensor::trim_memory_pool() {
-    CudaMemoryPool::instance().trim_cached_memory();
+    photara::tensor::trim_device_storage();
 }
 
 void Tensor::shutdown_memory_pool() {
-    CudaMemoryPool::instance().shutdown();
+    photara::tensor::trim_device_storage();
 }
 
 void Tensor::set_memory_pool_iteration(int iteration) {
-    CudaMemoryPool::instance().set_iteration(iteration);
+    VramProfiler::instance().setIteration(iteration);
 }
 
 void Tensor::print_memory_pool_stats() {
-    CudaMemoryPool::instance().print_stats();
+    LOG_INFO("Tensor device storage: {} live bytes", photara::tensor::device_bytes_in_use());
 }
 
 // ============= Destructor =============
@@ -677,7 +494,6 @@ Tensor Tensor::clone() const {
 
 // ============= Contiguous (materializes non-contiguous tensors) =============
 Tensor Tensor::contiguous() const {
-    materialize_if_deferred();
     if (!is_valid()) {
         LOG_ERROR("Cannot make invalid tensor contiguous");
         return Tensor();
@@ -895,7 +711,6 @@ Tensor Tensor::contiguous() const {
 
 // ============= Device Transfer =============
 Tensor Tensor::to(Device device, cudaStream_t stream) const {
-    materialize_if_deferred();
     const char* op_name = device_name(device);
     // OpTraceGuard stub - profiling disabled
     // debug::OpTraceGuard trace(op_name, *this);
@@ -1162,7 +977,6 @@ Tensor Tensor::to(Device device, cudaStream_t stream) const {
 
 // ============= Type Conversion =============
 Tensor Tensor::to(DataType dtype) const {
-    materialize_if_deferred();
     if (!is_valid()) {
         LOG_ERROR("Cannot convert invalid tensor to different dtype");
         return Tensor();
@@ -1513,7 +1327,6 @@ Tensor Tensor::to(DataType dtype) const {
 // ============= In-place Operations =============
 
 Tensor& Tensor::zero_() {
-    materialize_if_deferred();
     if (!is_valid() || numel() == 0) {
         return *this;
     }
@@ -1535,7 +1348,6 @@ Tensor& Tensor::zero_() {
 }
 
 Tensor& Tensor::fill_(float value) {
-    materialize_if_deferred();
     if (!is_valid() || numel() == 0) {
         return *this;
     }
@@ -1652,7 +1464,6 @@ Tensor& Tensor::fill_(float value) {
 }
 
 Tensor& Tensor::fill_(float value, cudaStream_t stream) {
-    materialize_if_deferred();
     if (!is_valid() || numel() == 0) {
         return *this;
     }
@@ -1713,7 +1524,6 @@ Tensor& Tensor::fill_(float value, cudaStream_t stream) {
 }
 
 Tensor& Tensor::copy_from(const Tensor& other) {
-    materialize_if_deferred();
     if (!is_valid() || !other.is_valid()) {
         LOG_ERROR("Invalid tensors for copy_from");
         return *this;
@@ -1819,45 +1629,6 @@ Tensor Tensor::cat(const Tensor& other, int dim) const {
 }
 
 // ============= Broadcasting =============
-
-Tensor Tensor::broadcast_to(const TensorShape& target_shape) const {
-    if (state_ && state_->has_deferred_expr) {
-        if (!can_broadcast_to(target_shape)) {
-            LOG_ERROR(
-                "Cannot broadcast deferred tensor from {} to {}", shape_.str(), target_shape.str());
-            return {};
-        }
-
-        const uint64_t source_id = lazy_expr_id();
-        Tensor source = *this;
-        TensorShape deferred_shape = target_shape;
-        std::vector<uint64_t> deferred_inputs;
-        if (source_id != 0) {
-            deferred_inputs.push_back(source_id);
-        }
-        Tensor deferred = make_deferred_expr_tensor(
-            deferred_shape, device_, dtype_,
-            [source = std::move(source), deferred_shape]() mutable {
-                Tensor materialized = source;
-                materialized.materialize_if_deferred();
-                return tinytensor::broadcast_to(materialized, deferred_shape);
-            },
-            std::move(deferred_inputs));
-        deferred.set_stream(source.stream());
-        return deferred;
-    }
-    return tinytensor::broadcast_to(*this, target_shape);
-}
-
-bool Tensor::can_broadcast_to(const TensorShape& target) const {
-    auto result = broadcast::shape(shape_.dims(), target.dims());
-    return !result.empty() && result == target.dims();
-}
-
-TensorShape Tensor::broadcast_shape(const TensorShape& other) const {
-    auto result = broadcast::shape(shape_.dims(), other.dims());
-    return result.empty() ? TensorShape() : TensorShape(result);
-}
 
 // ============= Special operations =============
 
@@ -2206,7 +1977,6 @@ std::vector<Tensor> Tensor::split_batch(const Tensor& tensor, size_t batch_size)
 }
 
 float Tensor::item() const {
-    materialize_if_deferred();
     if (!is_valid() || numel() != 1) {
         LOG_ERROR("item() requires a valid single-element tensor");
         return 0.0f;
@@ -2286,7 +2056,6 @@ float Tensor::item() const {
 }
 
 std::vector<float> Tensor::debug_values(size_t max_values) const {
-    materialize_if_deferred();
     std::vector<float> values;
 
     if (!is_valid() || dtype_ != DataType::Float32 || numel() == 0) {
@@ -2315,7 +2084,6 @@ std::vector<float> Tensor::debug_values(size_t max_values) const {
 }
 
 std::vector<float> Tensor::to_vector() const {
-    materialize_if_deferred();
     if (!is_valid()) {
         LOG_ERROR("to_vector on invalid tensor");
         return {};
@@ -2385,7 +2153,6 @@ std::vector<float> Tensor::to_vector() const {
 }
 
 std::vector<int64_t> Tensor::to_vector_int64() const {
-    materialize_if_deferred();
     LOG_DEBUG("to_vector_int64() called");
     LOG_DEBUG("  dtype: {}", dtype_name(dtype_));
     LOG_DEBUG("  device: {}", device_name(device_));
@@ -2429,7 +2196,6 @@ std::vector<int64_t> Tensor::to_vector_int64() const {
 }
 
 std::vector<int> Tensor::to_vector_int() const {
-    materialize_if_deferred();
     if (!is_valid()) {
         LOG_ERROR("to_vector_int on invalid tensor");
         return {};
@@ -2474,7 +2240,6 @@ std::vector<int> Tensor::to_vector_int() const {
 }
 
 std::vector<bool> Tensor::to_vector_bool() const {
-    materialize_if_deferred();
     if (!is_valid()) {
         LOG_ERROR("to_vector_bool only supports valid bool tensors");
         return {};
@@ -2518,7 +2283,6 @@ std::vector<bool> Tensor::to_vector_bool() const {
 }
 
 std::vector<uint8_t> Tensor::to_vector_uint8() const {
-    materialize_if_deferred();
     if (!is_valid()) {
         LOG_ERROR("to_vector_uint8 on invalid tensor");
         return {};
@@ -2758,7 +2522,6 @@ bool Tensor::all_close(const Tensor& other, float rtol, float atol) const {
 // ============= Capacity Management =============
 
 void Tensor::reserve(size_t new_capacity) {
-    materialize_if_deferred();
     // Validate tensor state
     if (!data_owner_) {
         LOG_ERROR(

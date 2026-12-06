@@ -1,4 +1,5 @@
 #pragma once
+#include "photara_tensor/random.hpp"
 
 #include "core/tensor_fwd.hpp"
 #include <algorithm>
@@ -25,17 +26,13 @@
 #include <variant>
 #include <vector>
 
-#include "lazy_config.hpp"
-#include "lazy_executor.hpp"
-#include "lazy_ir.hpp"
 #include "tensor_functors.hpp"
 #include "tensor_ops.hpp"
 
 #include "core/export.hpp"
 
-#ifdef TINYTENSOR_HAS_VULKAN
 #include "vulkan/ops.hpp"
-#endif
+#include "photara_tensor/stream.hpp"
 
 namespace tinytensor {
 
@@ -46,7 +43,6 @@ class TensorStorage;
 class TensorError;
 class TensorIndexer;
 class MaskedTensorProxy;
-class TensorRowProxy;
 
 // ============================================================================
 // Type Promotion System
@@ -117,21 +113,6 @@ enum class ReduceOp : uint8_t {
     Norm = 12
 };
 
-enum class MovementOp : uint8_t {
-    Reshape = 0,
-    Permute = 1,
-    Expand = 2,
-    Pad = 3,
-    Shrink = 4,
-    Flip = 5,
-    Transpose = 6,
-    Squeeze = 7,
-    Unsqueeze = 8,
-    Flatten = 9,
-    Cat = 10,
-    Stack = 11,
-    Slice = 12
-};
 
 enum class LoadOp : uint8_t {
     Empty = 0,
@@ -217,17 +198,6 @@ class PHOTARA_CORE_API TensorShape {
     }
 };
 
-struct MovementArgs {
-    std::variant<
-        std::monostate,
-        std::vector<int>,
-        std::pair<int, int>,
-        std::vector<std::pair<int, int>>,
-        int,
-        void*,
-        std::pair<void*, int>>
-        args;
-};
 
 struct LoadArgs {
     TensorShape shape;
@@ -252,34 +222,7 @@ struct ReduceArgs {
     std::variant<std::monostate, float> args;
 };
 
-class PHOTARA_CORE_API RandomGenerator {
-  public:
-    static RandomGenerator& instance();
-    void manual_seed(uint64_t seed);
-    uint64_t get_seed() const {
-        return seed_;
-    }
-    uint64_t checkpoint_counter() const;
-    void restore_checkpoint_counter(uint64_t counter);
-    void* get_generator(Device device);
-    uint64_t get_next_cuda_seed();
-    uint64_t get_next_cuda_offset(); // Get next offset for cuRAND generator
-    void* get_impl() {
-        return impl_;
-    }
-    const void* get_impl() const {
-        return impl_;
-    }
 
-  private:
-    RandomGenerator();
-    ~RandomGenerator();
-    uint64_t seed_;
-    void* impl_ = nullptr;
-    std::mt19937_64 cpu_generator_;
-    RandomGenerator(const RandomGenerator&) = delete;
-    RandomGenerator& operator=(const RandomGenerator&) = delete;
-};
 
 struct StorageMeta {
     std::atomic<uint64_t> generation{0};
@@ -290,7 +233,7 @@ struct StorageMeta {
 } // namespace tinytensor
 
 // Include expression template declarations (forward declarations only)
-#include "tensor_expr.hpp"
+
 
 namespace tinytensor {
 
@@ -313,10 +256,6 @@ class PHOTARA_CORE_API Tensor {
         std::string name; // Optional name for identification in traces
 
         // Deferred expression materialization (lazy mode = on)
-        bool has_deferred_expr = false;
-        bool materializing_deferred_expr = false;
-        uint64_t deferred_expr_node_id = 0;
-        std::function<Tensor()> deferred_materializer;
     };
 
     void* data_ = nullptr;
@@ -344,19 +283,6 @@ class PHOTARA_CORE_API Tensor {
 
     friend class vulkan::TensorStorage;
 
-    void materialize_if_deferred();
-    void materialize_if_deferred() const {
-        const_cast<Tensor*>(this)->materialize_if_deferred();
-    }
-
-    static Tensor make_deferred_expr_tensor(
-        TensorShape shape,
-        Device device,
-        DataType dtype,
-        std::function<Tensor()> materializer,
-        std::vector<uint64_t> lazy_input_ids = {});
-
-    // Compute alignment flags for vectorization
     void compute_alignment() {
         if (data_ != nullptr) {
             auto addr = reinterpret_cast<uintptr_t>(data_);
@@ -633,92 +559,7 @@ class PHOTARA_CORE_API Tensor {
         }
     }
 
-    // Helper for binary operations with automatic type promotion
-    // Promotes types, converts operands if needed, and evaluates eagerly.
-    // Binary ops are always eager because our fusion system only handles
-    // unary/scalar chains — deferring binary ops provides no fusion benefit
-    // and creates dangerous reference chains when stored in member variables.
-    template <typename Op> Tensor binary_op_with_promotion(const Tensor& other, Op op) const {
-        validate_binary_op(other, false, true);
-
-        // Determine promoted dtype for the result
-        DataType result_dtype = promote_dtypes(dtype_, other.dtype());
-
-        // Convert operands to result dtype if needed
-        const Tensor& lhs = (dtype_ == result_dtype) ? *this : this->to(result_dtype);
-        const Tensor& rhs = (other.dtype() == result_dtype) ? other : other.to(result_dtype);
-
-#ifdef TINYTENSOR_HAS_VULKAN
-        if (lhs.device() == Device::Vulkan) {
-            if constexpr (std::is_same_v<Op, ops::add_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Add);
-            else if constexpr (std::is_same_v<Op, ops::sub_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Sub);
-            else if constexpr (std::is_same_v<Op, ops::mul_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Mul);
-            else if constexpr (std::is_same_v<Op, ops::div_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Div);
-            else if constexpr (std::is_same_v<Op, ops::pow_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Pow);
-            else if constexpr (std::is_same_v<Op, ops::mod_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Mod);
-            else if constexpr (std::is_same_v<Op, ops::maximum_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Maximum);
-            else if constexpr (std::is_same_v<Op, ops::minimum_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Minimum);
-        }
-#endif
-
-        // Compute broadcast shape
-        auto broadcast_shape = lhs.broadcast_shape(rhs.shape());
-
-        // Evaluate eagerly — binary ops can't be fused by the pointwise system
-        auto expr = BinaryExpr<TensorLeaf, TensorLeaf, Op>(
-            TensorLeaf(lhs), TensorLeaf(rhs), op, broadcast_shape, lhs.device(), result_dtype);
-        Tensor result = expr.eval();
-        internal::lazy_ir_record_binary(lhs, rhs, result, "binary");
-        return result;
-    }
-
-    // Helper for comparison operations with automatic type promotion
-    // Promotes operand types for comparison, but always returns Bool.
-    // Eager for the same reasons as binary_op_with_promotion.
-    template <typename Op> Tensor comparison_op_with_promotion(const Tensor& other, Op op) const {
-        validate_binary_op(other, false, true);
-
-        // Promote operand types for comparison
-        DataType compare_dtype = promote_dtypes(dtype_, other.dtype());
-
-        // Convert operands to common dtype for comparison
-        const Tensor& lhs = (dtype_ == compare_dtype) ? *this : this->to(compare_dtype);
-        const Tensor& rhs = (other.dtype() == compare_dtype) ? other : other.to(compare_dtype);
-
-#ifdef TINYTENSOR_HAS_VULKAN
-        if (lhs.device() == Device::Vulkan) {
-            if constexpr (std::is_same_v<Op, ops::equal_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Eq);
-            else if constexpr (std::is_same_v<Op, ops::not_equal_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Ne);
-            else if constexpr (std::is_same_v<Op, ops::less_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Lt);
-            else if constexpr (std::is_same_v<Op, ops::less_equal_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Le);
-            else if constexpr (std::is_same_v<Op, ops::greater_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Gt);
-            else if constexpr (std::is_same_v<Op, ops::greater_equal_op>)
-                return vulkan::elementwise_binary(lhs, rhs, vulkan::ElementwiseOp::Ge);
-        }
-#endif
-
-        // Compute broadcast shape
-        auto broadcast_shape = lhs.broadcast_shape(rhs.shape());
-
-        auto expr = BinaryExpr<TensorLeaf, TensorLeaf, Op>(
-            TensorLeaf(lhs), TensorLeaf(rhs), op, broadcast_shape, lhs.device(), DataType::Bool);
-        Tensor result = expr.eval();
-        internal::lazy_ir_record_binary(lhs, rhs, result, "comparison");
-        return result;
-    }
+    Tensor pointwise(vulkan::ElementwiseOp op, const Tensor* rhs = nullptr, float scalar = 0) const;
 
     void validate_unary_op() const {
         if (!is_valid()) {
@@ -740,56 +581,8 @@ class PHOTARA_CORE_API Tensor {
         return (other.device() == device_) ? other : other.to(device_);
     }
 
-    static void link_deferred_result_to_inputs(
-        Tensor& result,
-        std::initializer_list<uint64_t> candidate_input_ids) {
-        if (!result.is_valid() || !result.has_lazy_expr()) {
-            return;
-        }
-        const uint64_t result_node_id = result.lazy_expr_id();
-        if (result_node_id == 0) {
-            return;
-        }
-
-        std::vector<uint64_t> input_ids;
-        input_ids.reserve(candidate_input_ids.size());
-        for (uint64_t input_id : candidate_input_ids) {
-            if (input_id == 0) {
-                continue;
-            }
-            if (std::find(input_ids.begin(), input_ids.end(), input_id) == input_ids.end()) {
-                input_ids.push_back(input_id);
-            }
-        }
-
-        if (!input_ids.empty()) {
-            internal::lazy_ir_set_node_inputs(result_node_id, input_ids);
-        }
-    }
-
     // Helper to create view with shared ownership
     Tensor create_view(const TensorShape& new_shape) const {
-        if (state_ && state_->has_deferred_expr) {
-            const uint64_t source_id = lazy_expr_id();
-            Tensor source = *this;
-            const cudaStream_t source_stream = source.stream();
-            TensorShape deferred_shape = new_shape;
-            std::vector<uint64_t> deferred_inputs;
-            if (source_id != 0) {
-                deferred_inputs.push_back(source_id);
-            }
-            Tensor view = make_deferred_expr_tensor(
-                deferred_shape, device_, dtype_,
-                [source = std::move(source), deferred_shape]() mutable {
-                    Tensor materialized = source;
-                    materialized.materialize_if_deferred();
-                    return materialized.create_view(deferred_shape);
-                },
-                std::move(deferred_inputs));
-            view.set_stream(source_stream);
-            return view;
-        }
-
         // If tensor is not contiguous, we cannot create a simple reshape view
         // We must materialize it first
         if (!is_contiguous_) {
@@ -808,13 +601,7 @@ class PHOTARA_CORE_API Tensor {
     }
 
     std::vector<size_t> resolve_dims(std::span<const int> dims) const;
-    bool is_contiguous_slice(const std::vector<size_t>& starts, const std::vector<size_t>& ends)
-        const;
-    size_t calculate_offset(const std::vector<size_t>& indices) const;
-    Tensor copy_slice(
-        const std::vector<size_t>& starts,
-        const std::vector<size_t>& ends,
-        const std::vector<size_t>& new_shape) const;
+    Tensor strided_view(TensorShape shape, std::vector<size_t> strides, size_t offset) const;
 
   public:
     Tensor() = default;
@@ -884,12 +671,9 @@ class PHOTARA_CORE_API Tensor {
     }
 
     // ============= Array-like indexing operator[] =============
-    TensorRowProxy operator[](size_t index);
-    const TensorRowProxy operator[](size_t index) const;
 
     // ============= CORE UNIFIED OPERATIONS =============
     static Tensor load(LoadOp op, const LoadArgs& args);
-    Tensor movement(MovementOp op, const MovementArgs& args) const;
     Tensor reduce(ReduceOp op, const ReduceArgs& args = {}) const;
     // Internal helper for where() operation
     Tensor ternary(const Tensor& b, const Tensor& c) const;
@@ -1051,20 +835,11 @@ class PHOTARA_CORE_API Tensor {
 
     // ============= GLOBAL CONFIGURATION =============
     static void manual_seed(uint64_t seed) {
-        RandomGenerator::instance().manual_seed(seed);
+        ::photara::tensor::manual_seed(seed);
     }
 
     static void enable_profiling(bool enable) {
         profiling_enabled_ = enable;
-    }
-    static LazyTelemetrySnapshot lazy_telemetry_snapshot() {
-        return internal::lazy_telemetry_snapshot();
-    }
-    static void reset_lazy_telemetry() {
-        internal::reset_lazy_telemetry();
-    }
-    static void clear_lazy_ir_for_testing() {
-        internal::clear_lazy_ir_for_testing();
     }
 
     static void trim_memory_pool();
@@ -1079,7 +854,6 @@ class PHOTARA_CORE_API Tensor {
 
     // Data access - FIXED: Handle invalid tensors safely
     template <typename T> T* ptr() {
-        materialize_if_deferred();
         if (!is_valid()) {
             return nullptr;
         }
@@ -1092,7 +866,6 @@ class PHOTARA_CORE_API Tensor {
     }
 
     template <typename T> const T* ptr() const {
-        materialize_if_deferred();
         if (!is_valid()) {
             return nullptr;
         }
@@ -1106,7 +879,6 @@ class PHOTARA_CORE_API Tensor {
     }
 
     void* data_ptr() {
-        materialize_if_deferred();
         if (!is_valid()) {
             return nullptr;
         }
@@ -1117,7 +889,6 @@ class PHOTARA_CORE_API Tensor {
         return static_cast<char*>(data_) + storage_offset_ * dtype_size(dtype_);
     }
     const void* data_ptr() const {
-        materialize_if_deferred();
         if (!is_valid()) {
             return nullptr;
         }
@@ -1130,14 +901,12 @@ class PHOTARA_CORE_API Tensor {
 
     // Base of allocation (for memory management only)
     void* storage_ptr() {
-        materialize_if_deferred();
         if (!is_valid()) {
             return nullptr;
         }
         return data_;
     }
     const void* storage_ptr() const {
-        materialize_if_deferred();
         if (!is_valid()) {
             return nullptr;
         }
@@ -1170,27 +939,12 @@ class PHOTARA_CORE_API Tensor {
     bool is_empty() const {
         return !is_valid() || numel() == 0;
     }
-    bool has_lazy_expr() const {
-        return (state_ && state_->has_deferred_expr) || internal::tensor_has_lazy_expr(*this);
-    }
-    uint64_t lazy_expr_id() const {
-        if (state_ && state_->has_deferred_expr && state_->deferred_expr_node_id != 0) {
-            return state_->deferred_expr_node_id;
-        }
-        return internal::tensor_lazy_expr_id(*this);
-    }
-    std::optional<internal::LazyExprDebugInfo> lazy_expr_info() const {
-        if (const uint64_t node_id = lazy_expr_id(); node_id != 0) {
-            return internal::lazy_ir_node_info(node_id);
-        }
-        return std::nullopt;
-    }
     size_t debug_id() const {
         return id_;
     }
 
     bool is_valid() const {
-        return static_cast<bool>(data_owner_) || is_view_ || (state_ && state_->has_deferred_expr);
+        return static_cast<bool>(data_owner_) || is_view_;
     }
 
     // CRITICAL: All size queries must check validity first
@@ -1318,11 +1072,7 @@ class PHOTARA_CORE_API Tensor {
     }
 
     // ============= SHAPE OPERATIONS =============
-    Tensor reshape(std::span<const int> sizes) const {
-        MovementArgs args;
-        args.args = std::vector<int>(sizes.begin(), sizes.end());
-        return movement(MovementOp::Reshape, args);
-    }
+    Tensor reshape(std::span<const int> sizes) const;
     Tensor reshape(std::initializer_list<int> sizes) const {
         return reshape(std::span<const int>(sizes));
     }
@@ -1338,50 +1088,26 @@ class PHOTARA_CORE_API Tensor {
         return reshape(new_shape);
     }
 
-    Tensor squeeze(std::optional<int> dim = std::nullopt) const {
-        MovementArgs args;
-        args.args = dim.value_or(std::numeric_limits<int>::min());
-        return movement(MovementOp::Squeeze, args);
-    }
+    Tensor squeeze(std::optional<int> dim = std::nullopt) const;
 
-    Tensor squeeze(int dim) const {
-        MovementArgs args;
-        args.args = dim;
-        return movement(MovementOp::Squeeze, args);
-    }
+    Tensor squeeze(int dim) const;
 
-    Tensor unsqueeze(int dim) const {
-        MovementArgs args;
-        args.args = dim;
-        return movement(MovementOp::Unsqueeze, args);
-    }
+    Tensor unsqueeze(int dim) const;
 
-    Tensor expand(std::span<const int> sizes) const {
-        MovementArgs args;
-        args.args = std::vector<int>(sizes.begin(), sizes.end());
-        return movement(MovementOp::Expand, args);
-    }
+    Tensor expand(std::span<const int> sizes) const;
     Tensor expand(std::initializer_list<int> sizes) const {
         return expand(std::span<const int>(sizes));
     }
     Tensor expand(const TensorShape& target_shape) const;
 
-    Tensor flatten(int start_dim = 0, int end_dim = -1) const {
-        MovementArgs args;
-        args.args = std::pair<int, int>{start_dim, end_dim};
-        return movement(MovementOp::Flatten, args);
-    }
+    Tensor flatten(int start_dim = 0, int end_dim = -1) const;
 
     Tensor permute(std::span<const int> axes) const;
     Tensor permute(std::initializer_list<int> axes) const {
         return permute(std::span<const int>(axes));
     }
 
-    Tensor transpose(int dim1 = -2, int dim2 = -1) const {
-        MovementArgs args;
-        args.args = std::pair<int, int>{dim1, dim2};
-        return movement(MovementOp::Transpose, args);
-    }
+    Tensor transpose(int dim1 = -2, int dim2 = -1) const;
     Tensor t() const;
 
     Tensor slice(std::span<const std::pair<int, int>> ranges) const;
@@ -1397,122 +1123,39 @@ class PHOTARA_CORE_API Tensor {
     bool can_broadcast_to(const TensorShape& target) const;
     TensorShape broadcast_shape(const TensorShape& other) const;
 
-    // ============= UNARY OPERATIONS (LAZY EVALUATION) =============
-    // Macro to define unary operations with lazy evaluation via expression templates
-#ifdef TINYTENSOR_HAS_VULKAN
-#define PHOTARA_VULKAN_UNARY(vulkan_op)                                                            \
-    if (device_ == Device::Vulkan)                                                                 \
-        return vulkan::elementwise_unary(*this, vulkan::ElementwiseOp::vulkan_op);
-#else
-#define PHOTARA_VULKAN_UNARY(vulkan_op)
-#endif
-
-#define PHOTARA_DEFINE_UNARY_OP(name, op_type, vulkan_op)                                          \
-    Tensor name() const {                                                                          \
-        if (!is_valid() || numel() == 0) {                                                         \
-            if (!is_valid())                                                                       \
-                return Tensor();                                                                   \
-            return Tensor::empty(shape_, device_, dtype_);                                         \
-        }                                                                                          \
-        PHOTARA_VULKAN_UNARY(vulkan_op)                                                            \
-        Tensor result = UnaryExpr<TensorLeaf, ops::op_type>(                                       \
-            TensorLeaf(*this), ops::op_type{}, shape_, device_, dtype_);                           \
-        link_deferred_result_to_inputs(result, {lazy_expr_id()});                                  \
-        return result;                                                                             \
-    }
-
-#define PHOTARA_DEFINE_UNARY_OP_FUSABLE(name, op_type, fusion_kind, vulkan_op)                     \
-    Tensor name() const {                                                                          \
-        if (!is_valid() || numel() == 0) {                                                         \
-            if (!is_valid())                                                                       \
-                return Tensor();                                                                   \
-            return Tensor::empty(shape_, device_, dtype_);                                         \
-        }                                                                                          \
-        PHOTARA_VULKAN_UNARY(vulkan_op)                                                            \
-        Tensor result = UnaryExpr<TensorLeaf, ops::op_type>(                                       \
-            TensorLeaf(*this), ops::op_type{}, shape_, device_, dtype_);                           \
-        link_deferred_result_to_inputs(result, {lazy_expr_id()});                                  \
-        if (dtype_ == DataType::Float32 && result.is_valid() && result.has_lazy_expr()) {          \
-            const uint64_t result_node_id = result.lazy_expr_id();                                 \
-            if (result_node_id != 0 && result.state_) {                                            \
-                internal::lazy_executor_register_pointwise_fusion_op(                              \
-                    result_node_id, lazy_expr_id(), *this,                                         \
-                    internal::LazyPointwiseOp{internal::LazyPointwiseOpKind::fusion_kind, 0.0f},   \
-                    std::weak_ptr<void>(result.state_));                                           \
-            }                                                                                      \
-        }                                                                                          \
-        return result;                                                                             \
-    }
-
-    // Macro for unary ops that return Bool dtype (isnan, isinf, etc.)
-#define PHOTARA_DEFINE_UNARY_OP_BOOL(name, op_type, vulkan_op)                                     \
-    Tensor name() const {                                                                          \
-        if (!is_valid() || numel() == 0) {                                                         \
-            if (!is_valid())                                                                       \
-                return Tensor();                                                                   \
-            return Tensor::empty(shape_, device_, DataType::Bool);                                 \
-        }                                                                                          \
-        PHOTARA_VULKAN_UNARY(vulkan_op)                                                            \
-        Tensor result = UnaryExpr<TensorLeaf, ops::op_type>(                                       \
-            TensorLeaf(*this), ops::op_type{}, shape_, device_, DataType::Bool);                   \
-        link_deferred_result_to_inputs(result, {lazy_expr_id()});                                  \
-        return result;                                                                             \
-    }
-
-    // Arithmetic unary operations
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(neg, neg_op, Neg, Neg)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(abs, abs_op, Abs, Abs)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(sign, sign_op, Sign, Sign)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(reciprocal, reciprocal_op, Reciprocal, Reciprocal)
-
-    // Exponential and logarithmic
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(exp, exp_op, Exp, Exp)
-    PHOTARA_DEFINE_UNARY_OP(exp2, exp2_op, Exp2)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(log, log_op, Log, Log)
-    PHOTARA_DEFINE_UNARY_OP(log2, log2_op, Log2)
-    PHOTARA_DEFINE_UNARY_OP(log10, log10_op, Log10)
-    PHOTARA_DEFINE_UNARY_OP(log1p, log1p_op, Log1p)
-
-    // Power and roots
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(sqrt, sqrt_op, Sqrt, Sqrt)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(rsqrt, rsqrt_op, Rsqrt, Rsqrt)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(square, square_op, Square, Square)
-
-    // Trigonometric
-    PHOTARA_DEFINE_UNARY_OP(sin, sin_op, Sin)
-    PHOTARA_DEFINE_UNARY_OP(cos, cos_op, Cos)
-    PHOTARA_DEFINE_UNARY_OP(tan, tan_op, Tan)
-    PHOTARA_DEFINE_UNARY_OP(asin, asin_op, Asin)
-    PHOTARA_DEFINE_UNARY_OP(acos, acos_op, Acos)
-    PHOTARA_DEFINE_UNARY_OP(atan, atan_op, Atan)
-
-    // Hyperbolic
-    PHOTARA_DEFINE_UNARY_OP(sinh, sinh_op, Sinh)
-    PHOTARA_DEFINE_UNARY_OP(cosh, cosh_op, Cosh)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(tanh, tanh_op, Tanh, Tanh)
-
-    // Activation functions
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(sigmoid, sigmoid_op, Sigmoid, Sigmoid)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(relu, relu_op, Relu, Relu)
-    PHOTARA_DEFINE_UNARY_OP(gelu, gelu_op, Gelu)
-    PHOTARA_DEFINE_UNARY_OP(swish, swish_op, Swish)
-
-    // Rounding
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(floor, floor_op, Floor, Floor)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(ceil, ceil_op, Ceil, Ceil)
-    PHOTARA_DEFINE_UNARY_OP_FUSABLE(round, round_op, Round, Round)
-    PHOTARA_DEFINE_UNARY_OP(trunc, trunc_op, Trunc)
-
-    // Boolean predicates (return Bool dtype)
-    PHOTARA_DEFINE_UNARY_OP_BOOL(isnan, isnan_op, IsNan)
-    PHOTARA_DEFINE_UNARY_OP_BOOL(isinf, isinf_op, IsInf)
-    PHOTARA_DEFINE_UNARY_OP_BOOL(isfinite, isfinite_op, IsFinite)
-    Tensor logical_not() const;
-
-#undef PHOTARA_DEFINE_UNARY_OP
-#undef PHOTARA_DEFINE_UNARY_OP_FUSABLE
-#undef PHOTARA_DEFINE_UNARY_OP_BOOL
-#undef PHOTARA_VULKAN_UNARY
+    Tensor neg() const { return pointwise(vulkan::ElementwiseOp::Neg); }
+    Tensor abs() const { return pointwise(vulkan::ElementwiseOp::Abs); }
+    Tensor sign() const { return pointwise(vulkan::ElementwiseOp::Sign); }
+    Tensor reciprocal() const { return pointwise(vulkan::ElementwiseOp::Reciprocal); }
+    Tensor exp() const { return pointwise(vulkan::ElementwiseOp::Exp); }
+    Tensor exp2() const { return pointwise(vulkan::ElementwiseOp::Exp2); }
+    Tensor log() const { return pointwise(vulkan::ElementwiseOp::Log); }
+    Tensor log2() const { return pointwise(vulkan::ElementwiseOp::Log2); }
+    Tensor log10() const { return pointwise(vulkan::ElementwiseOp::Log10); }
+    Tensor log1p() const { return pointwise(vulkan::ElementwiseOp::Log1p); }
+    Tensor sqrt() const { return pointwise(vulkan::ElementwiseOp::Sqrt); }
+    Tensor rsqrt() const { return pointwise(vulkan::ElementwiseOp::Rsqrt); }
+    Tensor square() const { return pointwise(vulkan::ElementwiseOp::Square); }
+    Tensor sin() const { return pointwise(vulkan::ElementwiseOp::Sin); }
+    Tensor cos() const { return pointwise(vulkan::ElementwiseOp::Cos); }
+    Tensor tan() const { return pointwise(vulkan::ElementwiseOp::Tan); }
+    Tensor asin() const { return pointwise(vulkan::ElementwiseOp::Asin); }
+    Tensor acos() const { return pointwise(vulkan::ElementwiseOp::Acos); }
+    Tensor atan() const { return pointwise(vulkan::ElementwiseOp::Atan); }
+    Tensor sinh() const { return pointwise(vulkan::ElementwiseOp::Sinh); }
+    Tensor cosh() const { return pointwise(vulkan::ElementwiseOp::Cosh); }
+    Tensor tanh() const { return pointwise(vulkan::ElementwiseOp::Tanh); }
+    Tensor sigmoid() const { return pointwise(vulkan::ElementwiseOp::Sigmoid); }
+    Tensor relu() const { return pointwise(vulkan::ElementwiseOp::Relu); }
+    Tensor gelu() const { return pointwise(vulkan::ElementwiseOp::Gelu); }
+    Tensor swish() const { return pointwise(vulkan::ElementwiseOp::Swish); }
+    Tensor floor() const { return pointwise(vulkan::ElementwiseOp::Floor); }
+    Tensor ceil() const { return pointwise(vulkan::ElementwiseOp::Ceil); }
+    Tensor round() const { return pointwise(vulkan::ElementwiseOp::Round); }
+    Tensor trunc() const { return pointwise(vulkan::ElementwiseOp::Trunc); }
+    Tensor isnan() const { return pointwise(vulkan::ElementwiseOp::IsNan); }
+    Tensor isinf() const { return pointwise(vulkan::ElementwiseOp::IsInf); }
+    Tensor isfinite() const { return pointwise(vulkan::ElementwiseOp::IsFinite); }
 
     Tensor normalize(int dim = -1, float eps = 1e-12f) const;
     Tensor logit(float eps = 1e-7f) const;
@@ -1524,103 +1167,46 @@ class PHOTARA_CORE_API Tensor {
     // New functor-based overloads for Tensor (zero enum overhead, lazy evaluation)
     // Now with automatic type promotion for mixed-dtype operations
     Tensor add(const Tensor& other) const {
-        return binary_op_with_promotion(other, ops::add_op{});
+        return pointwise(vulkan::ElementwiseOp::Add, &other);
     }
 
     Tensor sub(const Tensor& other) const {
-        return binary_op_with_promotion(other, ops::sub_op{});
+        return pointwise(vulkan::ElementwiseOp::Sub, &other);
     }
 
     Tensor mul(const Tensor& other) const {
-        return binary_op_with_promotion(other, ops::mul_op{});
+        return pointwise(vulkan::ElementwiseOp::Mul, &other);
     }
 
     Tensor div(const Tensor& other) const {
-        return binary_op_with_promotion(other, ops::div_op{});
+        return pointwise(vulkan::ElementwiseOp::Div, &other);
     }
 
     Tensor pow(const Tensor& other) const {
-        return binary_op_with_promotion(other, ops::pow_op{});
+        return pointwise(vulkan::ElementwiseOp::Pow, &other);
     }
 
     Tensor mod(const Tensor& other) const {
-        return binary_op_with_promotion(other, ops::mod_op{});
+        return pointwise(vulkan::ElementwiseOp::Mod, &other);
     }
 
     Tensor maximum(const Tensor& other) const {
-        return binary_op_with_promotion(other, ops::maximum_op{});
+        return pointwise(vulkan::ElementwiseOp::Maximum, &other);
     }
 
     Tensor minimum(const Tensor& other) const {
-        return binary_op_with_promotion(other, ops::minimum_op{});
+        return pointwise(vulkan::ElementwiseOp::Minimum, &other);
     }
 
     // Macro for scalar binary operations (lazy evaluation with scalar_right_op)
-#ifdef TINYTENSOR_HAS_VULKAN
-#define PHOTARA_VULKAN_SCALAR(vulkan_op, scalar_value)                                             \
-    if (device_ == Device::Vulkan)                                                                 \
-        return vulkan::elementwise_scalar(*this, scalar_value, vulkan::ElementwiseOp::vulkan_op);
-#else
-#define PHOTARA_VULKAN_SCALAR(vulkan_op, scalar_value)
-#endif
-
-#define PHOTARA_DEFINE_SCALAR_BINARY_OP_FUSABLE(name, op_type, fusion_kind, vulkan_op)             \
-    template <typename T, typename = std::enable_if_t<std::is_arithmetic_v<T>>>                    \
-    Tensor name(const T& other) const {                                                            \
-        if (!is_valid() || numel() == 0) {                                                         \
-            if (!is_valid())                                                                       \
-                return Tensor();                                                                   \
-            return Tensor::empty(shape_, device_, dtype_);                                         \
-        }                                                                                          \
-        const float scalar_value = static_cast<float>(other);                                      \
-        PHOTARA_VULKAN_SCALAR(vulkan_op, scalar_value)                                             \
-        Tensor result = UnaryExpr<TensorLeaf, ops::scalar_right_op<ops::op_type, float>>(          \
-            TensorLeaf(*this), ops::scalar_right_op<ops::op_type, float>(scalar_value), shape_,    \
-            device_, dtype_);                                                                      \
-        link_deferred_result_to_inputs(result, {lazy_expr_id()});                                  \
-        if (dtype_ == DataType::Float32 && result.is_valid() && result.has_lazy_expr()) {          \
-            const uint64_t result_node_id = result.lazy_expr_id();                                 \
-            if (result_node_id != 0 && result.state_) {                                            \
-                internal::lazy_executor_register_pointwise_fusion_op(                              \
-                    result_node_id, lazy_expr_id(), *this,                                         \
-                    internal::LazyPointwiseOp{                                                     \
-                        internal::LazyPointwiseOpKind::fusion_kind, scalar_value},                 \
-                    std::weak_ptr<void>(result.state_));                                           \
-            }                                                                                      \
-        }                                                                                          \
-        return result;                                                                             \
-    }
-
-#define PHOTARA_DEFINE_SCALAR_BINARY_OP(name, op_type, vulkan_op)                                  \
-    template <typename T, typename = std::enable_if_t<std::is_arithmetic_v<T>>>                    \
-    Tensor name(const T& other) const {                                                            \
-        if (!is_valid() || numel() == 0) {                                                         \
-            if (!is_valid())                                                                       \
-                return Tensor();                                                                   \
-            return Tensor::empty(shape_, device_, dtype_);                                         \
-        }                                                                                          \
-        const float scalar_value = static_cast<float>(other);                                      \
-        PHOTARA_VULKAN_SCALAR(vulkan_op, scalar_value)                                             \
-        Tensor result = UnaryExpr<TensorLeaf, ops::scalar_right_op<ops::op_type, float>>(          \
-            TensorLeaf(*this),                                                                     \
-            ops::scalar_right_op<ops::op_type, float>(static_cast<float>(other)), shape_, device_, \
-            dtype_);                                                                               \
-        link_deferred_result_to_inputs(result, {lazy_expr_id()});                                  \
-        return result;                                                                             \
-    }
-
-    PHOTARA_DEFINE_SCALAR_BINARY_OP_FUSABLE(add, add_op, AddScalar, Add)
-    PHOTARA_DEFINE_SCALAR_BINARY_OP_FUSABLE(sub, sub_op, SubScalar, Sub)
-    PHOTARA_DEFINE_SCALAR_BINARY_OP_FUSABLE(mul, mul_op, MulScalar, Mul)
-    PHOTARA_DEFINE_SCALAR_BINARY_OP_FUSABLE(div, div_op, DivScalar, Div)
-    PHOTARA_DEFINE_SCALAR_BINARY_OP(pow, pow_op, Pow)
-    PHOTARA_DEFINE_SCALAR_BINARY_OP(mod, mod_op, Mod)
-    PHOTARA_DEFINE_SCALAR_BINARY_OP(maximum, maximum_op, Maximum)
-    PHOTARA_DEFINE_SCALAR_BINARY_OP(minimum, minimum_op, Minimum)
-
-#undef PHOTARA_DEFINE_SCALAR_BINARY_OP
-#undef PHOTARA_DEFINE_SCALAR_BINARY_OP_FUSABLE
-#undef PHOTARA_VULKAN_SCALAR
+    Tensor add(float scalar) const { return pointwise(vulkan::ElementwiseOp::Add, nullptr, scalar); }
+    Tensor sub(float scalar) const { return pointwise(vulkan::ElementwiseOp::Sub, nullptr, scalar); }
+    Tensor mul(float scalar) const { return pointwise(vulkan::ElementwiseOp::Mul, nullptr, scalar); }
+    Tensor div(float scalar) const { return pointwise(vulkan::ElementwiseOp::Div, nullptr, scalar); }
+    Tensor pow(float scalar) const { return pointwise(vulkan::ElementwiseOp::Pow, nullptr, scalar); }
+    Tensor mod(float scalar) const { return pointwise(vulkan::ElementwiseOp::Mod, nullptr, scalar); }
+    Tensor maximum(float scalar) const { return pointwise(vulkan::ElementwiseOp::Maximum, nullptr, scalar); }
+    Tensor minimum(float scalar) const { return pointwise(vulkan::ElementwiseOp::Minimum, nullptr, scalar); }
 
     // Comparison operations (return Bool tensors)
 
@@ -1633,49 +1219,14 @@ class PHOTARA_CORE_API Tensor {
     Tensor ge(const Tensor& other) const;
 
     // Macro for scalar comparison operations (return Bool dtype)
-#ifdef TINYTENSOR_HAS_VULKAN
-#define PHOTARA_DEFINE_SCALAR_CMP_OP(name, op_type, vulkan_op)                                     \
-    template <typename T, typename = std::enable_if_t<std::is_arithmetic_v<T>>>                    \
-    Tensor name(const T& other) const {                                                            \
-        if (!is_valid() || numel() == 0) {                                                         \
-            if (!is_valid())                                                                       \
-                return Tensor();                                                                   \
-            return Tensor::empty(shape_, device_, DataType::Bool);                                 \
-        }                                                                                          \
-        if (device_ == Device::Vulkan) {                                                           \
-            return vulkan::elementwise_scalar(                                                     \
-                *this, static_cast<float>(other), vulkan::ElementwiseOp::vulkan_op);               \
-        }                                                                                          \
-        return UnaryExpr<TensorLeaf, ops::scalar_right_op<ops::op_type, float>>(                   \
-            TensorLeaf(*this),                                                                     \
-            ops::scalar_right_op<ops::op_type, float>(static_cast<float>(other)), shape_, device_, \
-            DataType::Bool);                                                                       \
-    }
-#else
-#define PHOTARA_DEFINE_SCALAR_CMP_OP(name, op_type, vulkan_op)                                     \
-    template <typename T, typename = std::enable_if_t<std::is_arithmetic_v<T>>>                    \
-    Tensor name(const T& other) const {                                                            \
-        if (!is_valid() || numel() == 0) {                                                         \
-            if (!is_valid())                                                                       \
-                return Tensor();                                                                   \
-            return Tensor::empty(shape_, device_, DataType::Bool);                                 \
-        }                                                                                          \
-        return UnaryExpr<TensorLeaf, ops::scalar_right_op<ops::op_type, float>>(                   \
-            TensorLeaf(*this),                                                                     \
-            ops::scalar_right_op<ops::op_type, float>(static_cast<float>(other)), shape_, device_, \
-            DataType::Bool);                                                                       \
-    }
-#endif
+    Tensor eq(float scalar) const { return pointwise(vulkan::ElementwiseOp::Eq, nullptr, scalar); }
+    Tensor ne(float scalar) const { return pointwise(vulkan::ElementwiseOp::Ne, nullptr, scalar); }
+    Tensor lt(float scalar) const { return pointwise(vulkan::ElementwiseOp::Lt, nullptr, scalar); }
+    Tensor le(float scalar) const { return pointwise(vulkan::ElementwiseOp::Le, nullptr, scalar); }
+    Tensor gt(float scalar) const { return pointwise(vulkan::ElementwiseOp::Gt, nullptr, scalar); }
+    Tensor ge(float scalar) const { return pointwise(vulkan::ElementwiseOp::Ge, nullptr, scalar); }
 
-    PHOTARA_DEFINE_SCALAR_CMP_OP(eq, equal_op, Eq)
-    PHOTARA_DEFINE_SCALAR_CMP_OP(ne, not_equal_op, Ne)
-    PHOTARA_DEFINE_SCALAR_CMP_OP(lt, less_op, Lt)
-    PHOTARA_DEFINE_SCALAR_CMP_OP(le, less_equal_op, Le)
-    PHOTARA_DEFINE_SCALAR_CMP_OP(gt, greater_op, Gt)
-    PHOTARA_DEFINE_SCALAR_CMP_OP(ge, greater_equal_op, Ge)
-
-#undef PHOTARA_DEFINE_SCALAR_CMP_OP
-
+    Tensor logical_not() const;
     Tensor logical_and(const Tensor& other) const;
     Tensor logical_or(const Tensor& other) const;
     Tensor logical_xor(const Tensor& other) const;
@@ -1892,7 +1443,6 @@ class PHOTARA_CORE_API Tensor {
     float item() const;
 
     template <typename T> T item() const {
-        materialize_if_deferred();
         if (!is_valid()) {
             throw std::runtime_error("item<T>() called on invalid tensor");
         }
@@ -2082,7 +1632,6 @@ class PHOTARA_CORE_API Tensor {
     Tensor& append_zeros(size_t n_rows);
 
     // Lazy indexing operations (returns expression template)
-    auto gather_lazy(const Tensor& indices) const -> PermutationExpr<TensorLeaf, TensorLeaf>;
 
     Tensor nonzero() const;
     std::vector<Tensor> nonzero_split() const;
@@ -2307,182 +1856,7 @@ class PHOTARA_CORE_API Tensor {
     void print_2d(size_t max_per_dim = 10) const;
     friend class TensorIndexer;
     friend class MaskedTensorProxy;
-    friend class TensorRowProxy;
-    template <typename Derived> friend class TensorExpr;
 };
-
-// ============= TensorRowProxy for operator[] =============
-// Implementations in tensor_row_proxy.cpp (except template methods)
-class PHOTARA_CORE_API TensorRowProxy {
-  private:
-    Tensor* tensor_;
-    size_t row_index_;
-    mutable float cuda_staging_ = 0.0f;
-    mutable size_t cuda_staging_linear_idx_ = 0;
-    mutable bool cuda_staging_pending_write_ = false;
-    void flush_cuda_staging() const;
-
-  public:
-    TensorRowProxy(Tensor* tensor, size_t row_index) : tensor_(tensor), row_index_(row_index) {
-        if (tensor_ && tensor_->is_valid() && row_index_ >= tensor_->shape()[0]) {
-            throw std::out_of_range(
-                "Row index " + std::to_string(row_index_) +
-                " out of bounds for dimension 0 with size " + std::to_string(tensor_->shape()[0]));
-        }
-    }
-    ~TensorRowProxy();
-
-    // 2D Access: tensor[i][j]
-    float& operator[](size_t col_index);
-    float operator[](size_t col_index) const;
-
-    // 1D Access: Extract Value
-    float item() const;
-    operator float() const;
-
-    // Template version for type specification (must stay in header)
-    template <typename T = float> T item_as() const {
-        if (!tensor_ || !tensor_->is_valid()) {
-            throw std::runtime_error("TensorRowProxy::item_as(): invalid tensor pointer");
-        }
-        flush_cuda_staging();
-
-        // Handle 2D tensors with shape [N, 1] (like nonzero() output)
-        if (tensor_->shape().rank() == 2 && tensor_->shape()[1] == 1) {
-            Tensor row_tensor = static_cast<Tensor>(*this);
-            return row_tensor.item<T>();
-        }
-
-        // Standard 1D case
-        if (tensor_->shape().rank() != 1) {
-            throw std::runtime_error(
-                "TensorRowProxy::item_as(): only valid for 1D or [N,1] tensors, got rank " +
-                std::to_string(tensor_->shape().rank()));
-        }
-
-        if (row_index_ >= tensor_->numel()) {
-            throw std::out_of_range(
-                "TensorRowProxy::item_as(): index " + std::to_string(row_index_) +
-                " out of bounds for size " + std::to_string(tensor_->numel()));
-        }
-
-        if (tensor_->device() == Device::CUDA) {
-            T value{};
-            size_t type_size = dtype_size(tensor_->dtype());
-            const void* src_ptr =
-                static_cast<const char*>(tensor_->data_ptr()) + row_index_ * type_size;
-            cudaError_t err = cudaMemcpy(&value, src_ptr, sizeof(T), cudaMemcpyDeviceToHost);
-            if (err != cudaSuccess) {
-                throw std::runtime_error(
-                    std::string("CUDA memcpy failed in TensorRowProxy::item_as(): ") +
-                    cudaGetErrorString(err));
-            }
-            return value;
-        } else {
-            if (tensor_->dtype() == DataType::Float32) {
-                if constexpr (std::is_same_v<T, float>) {
-                    return static_cast<T>(tensor_->ptr<float>()[row_index_]);
-                } else if constexpr (std::is_same_v<T, int>) {
-                    return static_cast<T>(tensor_->ptr<float>()[row_index_]);
-                } else if constexpr (std::is_same_v<T, int64_t>) {
-                    return static_cast<T>(tensor_->ptr<float>()[row_index_]);
-                }
-            } else if (tensor_->dtype() == DataType::Int32) {
-                if constexpr (std::is_same_v<T, int>) {
-                    return static_cast<T>(tensor_->ptr<int>()[row_index_]);
-                } else if constexpr (std::is_same_v<T, float>) {
-                    return static_cast<T>(tensor_->ptr<int>()[row_index_]);
-                } else if constexpr (std::is_same_v<T, int64_t>) {
-                    return static_cast<T>(tensor_->ptr<int>()[row_index_]);
-                }
-            } else if (tensor_->dtype() == DataType::Int64) {
-                const int64_t* data = reinterpret_cast<const int64_t*>(tensor_->data_ptr());
-                if constexpr (std::is_same_v<T, int64_t>) {
-                    return data[row_index_];
-                } else if constexpr (std::is_same_v<T, int>) {
-                    return static_cast<T>(data[row_index_]);
-                } else if constexpr (std::is_same_v<T, float>) {
-                    return static_cast<T>(data[row_index_]);
-                }
-            } else if (tensor_->dtype() == DataType::Bool) {
-                const unsigned char* data = tensor_->ptr<unsigned char>();
-                if constexpr (std::is_same_v<T, bool>) {
-                    return data[row_index_] != 0;
-                } else if constexpr (std::is_same_v<T, float>) {
-                    return data[row_index_] ? 1.0f : 0.0f;
-                } else if constexpr (std::is_same_v<T, int>) {
-                    return data[row_index_] ? 1 : 0;
-                } else if constexpr (std::is_same_v<T, int64_t>) {
-                    return data[row_index_] ? 1LL : 0LL;
-                }
-            }
-            throw std::runtime_error("Unsupported dtype/type combination for item_as()");
-        }
-    }
-
-    // Specialized item_as for common types
-    int item_int() const {
-        return item_as<int>();
-    }
-    int64_t item_int64() const {
-        return item_as<int64_t>();
-    }
-
-    // Conversion to Tensor
-    operator Tensor() const;
-
-    // Assignment Operators
-    TensorRowProxy& operator=(const TensorRowProxy& other);
-    TensorRowProxy& operator=(const Tensor& other);
-    TensorRowProxy& operator=(float value);
-
-    // Arithmetic Operations with TensorRowProxy
-    Tensor operator-(const TensorRowProxy& other) const;
-    Tensor operator+(const TensorRowProxy& other) const;
-    Tensor operator*(const TensorRowProxy& other) const;
-    Tensor operator/(const TensorRowProxy& other) const;
-
-    // Arithmetic Operations with Scalars
-    Tensor operator-(float scalar) const;
-    Tensor operator+(float scalar) const;
-    Tensor operator*(float scalar) const;
-    Tensor operator/(float scalar) const;
-
-    // Unary Operations
-    Tensor operator-() const;
-    Tensor pow(float exponent) const;
-    Tensor sqrt() const;
-    Tensor abs() const;
-    Tensor neg() const;
-    Tensor sum() const;
-    Tensor mean() const;
-    Tensor square() const;
-};
-
-// Implementation of Tensor::operator[]
-inline TensorRowProxy Tensor::operator[](size_t index) {
-    if (!is_valid()) {
-        throw std::runtime_error("operator[] on invalid tensor");
-    }
-    if (index >= shape_[0]) {
-        throw std::out_of_range(
-            "Index " + std::to_string(index) + " out of bounds for dimension 0 with size " +
-            std::to_string(shape_[0]));
-    }
-    return TensorRowProxy(this, index);
-}
-
-inline const TensorRowProxy Tensor::operator[](size_t index) const {
-    if (!is_valid()) {
-        throw std::runtime_error("operator[] on invalid tensor");
-    }
-    if (index >= shape_[0]) {
-        throw std::out_of_range(
-            "Index " + std::to_string(index) + " out of bounds for dimension 0 with size " +
-            std::to_string(shape_[0]));
-    }
-    return TensorRowProxy(const_cast<Tensor*>(this), index);
-}
 
 // Helper classes
 class PHOTARA_CORE_API MaskedTensorProxy {
@@ -2540,24 +1914,5 @@ class PHOTARA_CORE_API MemoryInfo {
 };
 
 // ========================================================================
-// Inline implementation of lazy gather operation
-// ========================================================================
-
-inline auto Tensor::gather_lazy(const Tensor& indices) const
-    -> PermutationExpr<TensorLeaf, TensorLeaf> {
-    if (!is_valid() || !indices.is_valid()) {
-        throw std::runtime_error("gather_lazy: invalid tensor or indices");
-    }
-
-    // Create expression that will lazily gather elements
-    return PermutationExpr<TensorLeaf, TensorLeaf>(
-        TensorLeaf(*this), TensorLeaf(indices),
-        indices.shape(), // Output shape matches indices shape
-        device_, dtype_);
-}
 
 } // namespace tinytensor
-
-// Include expression template implementations at the very end
-// This ensures all Tensor definitions are complete before templates are instantiated
-#include "tensor_expr_impl.hpp"

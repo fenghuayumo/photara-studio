@@ -28,47 +28,38 @@ set(CMAKE_CUDA_SEPARABLE_COMPILATION OFF)
 # CUDA sources
 set(TINYTENSOR_CUDA_SOURCES
     tensor_ops.cu
-    tensor_warp_reduce.cu
     ../../src/tensor/matrix_product.cu
-    tensor_broadcast_ops.cu
+    ../../src/tensor/broadcast.cu
     tensor_masking_ops.cu
-    tensor_random_ops.cu
+    ../../src/tensor/random.cu
     tensor_strided_ops.cu
-    tensor_dot_optimized.cu
-    tensor_nn_ops.cu
-    tensor_fused_pointwise.cu
-    tensor_exports.cu
+    ../../src/tensor/scalar_reduce.cu
+    ../../src/tensor/pooling.cu
+    ../../src/tensor/pointwise.cu
 )
 
 # C++ sources
 set(TINYTENSOR_CPP_SOURCES
     tensor.cpp
     tensor_advanced_ops.cpp
-    tensor_broadcast.cpp
-    tensor_factory.cpp
+    ../../src/tensor/factory.cpp
+    ../../src/tensor/pointwise.cpp
     tensor_masking_ops.cpp
     ../../src/tensor/matrix_product.cpp
-    tensor_movement_ops.cpp
-    tensor_nn_ops.cpp
-    tensor_random_ops.cpp
-    tensor_row_proxy.cpp
-    tensor_shape_ops.cpp
+    ../../src/tensor/layers.cpp
+    ../../src/tensor/random.cpp
+    ../../src/tensor/views.cpp
     tensor_unified_ops.cpp
-    tensor_utils.cpp
-    lazy_config.cpp
-    lazy_executor.cpp
-    lazy_ir.cpp
-    cuda_stream_context.cpp
-    gpu_slab_allocator.cpp
-    offset_allocator.cpp
-    pinned_memory_allocator.cpp
+    ../../src/tensor/stream.cpp
+    ../../src/tensor/device_storage.cpp
+    ../../src/tensor/host_storage.cpp
     core/vram_profiler.cpp
 )
 
 # Create CUDA static library directly
 if(TINYTENSOR_ENABLE_CUDA)
 add_library(tinytensor_cuda OBJECT ${TINYTENSOR_CUDA_SOURCES})
-target_include_directories(tinytensor_cuda PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(tinytensor_cuda PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
 
 # Set CUDA architectures explicitly for the target
 # Use the architecture set resolved by the parent project so every CUDA object
@@ -84,7 +75,7 @@ endif()
 find_package(Eigen3 CONFIG REQUIRED)
 add_library(tinytensor_cpp OBJECT ${TINYTENSOR_CPP_SOURCES})
 target_link_libraries(tinytensor_cpp PRIVATE Eigen3::Eigen)
-target_include_directories(tinytensor_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(tinytensor_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
 if(TINYTENSOR_ENABLE_CUDA)
     target_link_libraries(tinytensor_cpp PUBLIC CUDA::cudart)
     target_link_libraries(tinytensor_cuda PUBLIC CUDA::cudart CUDA::cublas)
@@ -95,7 +86,7 @@ else()
     add_library(tinytensor STATIC $<TARGET_OBJECTS:tinytensor_cpp>)
     target_compile_definitions(tinytensor PUBLIC TINYTENSOR_NO_CUDA=1)
 endif()
-target_include_directories(tinytensor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(tinytensor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
 
 # Set CUDA properties
 set_target_properties(tinytensor PROPERTIES FOLDER "external")
@@ -210,6 +201,7 @@ if(TINYTENSOR_ENABLE_VULKAN)
     set_target_properties(tinytensor_vulkan_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
     if(NOT TINYTENSOR_BUILD_VULKAN_RUNTIME_ONLY)
         add_library(tinytensor_vulkan OBJECT vulkan/ops.cpp)
+        target_include_directories(tinytensor_vulkan PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
         target_link_libraries(tinytensor_vulkan PUBLIC tinytensor_vulkan_runtime)
         if(TINYTENSOR_ENABLE_CUDA)
             target_link_libraries(tinytensor_vulkan PUBLIC CUDA::cudart)

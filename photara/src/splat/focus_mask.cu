@@ -2,7 +2,7 @@
 #include "focus_mask.hpp"
 #include "cuda_common.hpp"
 #include "core/camera_projection.hpp"
-#include "internal/cuda_stream_context.hpp"
+#include "photara_tensor/stream.hpp"
 
 #include <cuda_runtime.h>
 
@@ -30,7 +30,7 @@ tinytensor::Tensor focus_view_mask_cuda(const FocusMaskFrame& frame) {
         return mask;
     constexpr unsigned threads = 256;
     const unsigned blocks = static_cast<unsigned>((pixels + threads - 1) / threads);
-    focus_view_mask_kernel<<<blocks, threads, 0, tinytensor::getCurrentCUDAStream()>>>(
+    focus_view_mask_kernel<<<blocks, threads, 0, ::photara::tensor::current_stream()>>>(
         frame, mask.ptr<float>());
     check_cuda(cudaGetLastError(), "focus_view_mask");
     return mask;

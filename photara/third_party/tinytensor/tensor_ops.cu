@@ -1,10 +1,9 @@
 #include "core/cuda_debug.hpp"
 #include "core/logger.hpp"
-#include "internal/memory_pool.hpp"
+#include "photara_tensor/device_storage.hpp"
 #include "internal/tensor_functors.hpp"
 #include "internal/tensor_impl.hpp"
 #include "internal/tensor_ops.hpp"
-#include "internal/warp_reduce.cuh"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -458,7 +457,7 @@ void launch_segmented_reduce(
             begin_offsets, end_offsets, op, init_value, stream);
 
         // Allocate temp storage from memory pool (fast!)
-        d_temp_storage = CudaMemoryPool::instance().allocate(temp_storage_bytes, stream);
+        d_temp_storage = ::photara::tensor::allocate_device(temp_storage_bytes, stream);
         if (!d_temp_storage) {
             LOG_ERROR(
                 "Failed to allocate {} bytes for CUB temp storage from memory pool",
@@ -472,7 +471,7 @@ void launch_segmented_reduce(
             begin_offsets, end_offsets, op, init_value, stream);
 
         // Return temp storage to memory pool (instant, cached for reuse)
-        CudaMemoryPool::instance().deallocate(d_temp_storage, stream);
+        ::photara::tensor::release_device(d_temp_storage, stream);
         return;
     }
 
@@ -1147,14 +1146,7 @@ void launch_reduce_op_float32(
                 launch_warp_segmented_reduce(
                     input_f, output_f, outer_size, reduce_count, op, stream);
 
-                if (op == ReduceOp::Mean) {
-                    auto out_ptr = thrust::device_pointer_cast(output_f);
-                    run_with_thrust_policy(stream, [&](auto policy) {
-                        thrust::transform(
-                            policy, out_ptr, out_ptr + outer_size, out_ptr,
-                            DivideByFunctor(static_cast<float>(reduce_count)));
-                    });
-                }
+
                 return;
             }
 
@@ -2185,16 +2177,16 @@ void launch_cat_last_dim(
     // GENERIC PATH: Use memory pool for metadata (NO thrust::device_vector!)
     // Allocate from memory pool (fast, cached, no synchronization)
     const float** d_input_ptrs = static_cast<const float**>(
-        CudaMemoryPool::instance().allocate(num_tensors * sizeof(float*), stream));
+        ::photara::tensor::allocate_device(num_tensors * sizeof(float*), stream));
     size_t* d_input_sizes = static_cast<size_t*>(
-        CudaMemoryPool::instance().allocate(num_tensors * sizeof(size_t), stream));
+        ::photara::tensor::allocate_device(num_tensors * sizeof(size_t), stream));
 
     if (!d_input_ptrs || !d_input_sizes) {
         LOG_ERROR("Failed to allocate cat metadata from memory pool");
         if (d_input_ptrs)
-            CudaMemoryPool::instance().deallocate(const_cast<float**>(d_input_ptrs), stream);
+            ::photara::tensor::release_device(const_cast<float**>(d_input_ptrs), stream);
         if (d_input_sizes)
-            CudaMemoryPool::instance().deallocate(d_input_sizes, stream);
+            ::photara::tensor::release_device(d_input_sizes, stream);
         return;
     }
 
@@ -2232,8 +2224,8 @@ void launch_cat_last_dim(
     }
 
     // Return metadata arrays to memory pool (instant, cached for reuse)
-    CudaMemoryPool::instance().deallocate(const_cast<float**>(d_input_ptrs), stream);
-    CudaMemoryPool::instance().deallocate(d_input_sizes, stream);
+    ::photara::tensor::release_device(const_cast<float**>(d_input_ptrs), stream);
+    ::photara::tensor::release_device(d_input_sizes, stream);
 }
 
 template <typename T>
@@ -2289,16 +2281,16 @@ void launch_cat_middle_dim(
 
     // OPTIMIZED: Use memory pool instead of thrust::device_vector
     const float** d_input_ptrs = static_cast<const float**>(
-        CudaMemoryPool::instance().allocate(num_tensors * sizeof(float*), stream));
+        ::photara::tensor::allocate_device(num_tensors * sizeof(float*), stream));
     size_t* d_input_sizes = static_cast<size_t*>(
-        CudaMemoryPool::instance().allocate(num_tensors * sizeof(size_t), stream));
+        ::photara::tensor::allocate_device(num_tensors * sizeof(size_t), stream));
 
     if (!d_input_ptrs || !d_input_sizes) {
         LOG_ERROR("Failed to allocate cat_middle_dim metadata from memory pool");
         if (d_input_ptrs)
-            CudaMemoryPool::instance().deallocate(const_cast<float**>(d_input_ptrs), stream);
+            ::photara::tensor::release_device(const_cast<float**>(d_input_ptrs), stream);
         if (d_input_sizes)
-            CudaMemoryPool::instance().deallocate(d_input_sizes, stream);
+            ::photara::tensor::release_device(d_input_sizes, stream);
         return;
     }
 
@@ -2336,8 +2328,8 @@ void launch_cat_middle_dim(
     }
 
     // Return metadata arrays to memory pool
-    CudaMemoryPool::instance().deallocate(const_cast<float**>(d_input_ptrs), stream);
-    CudaMemoryPool::instance().deallocate(d_input_sizes, stream);
+    ::photara::tensor::release_device(const_cast<float**>(d_input_ptrs), stream);
+    ::photara::tensor::release_device(d_input_sizes, stream);
 }
 
 // ============= EXPLICIT TEMPLATE INSTANTIATIONS =============

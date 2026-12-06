@@ -1,5 +1,4 @@
 #include "core/version.hpp"
-#include "core/pinned_memory_allocator.hpp"
 #include "features/registry.hpp"
 #include "mvs/densify.hpp"
 #include "mvs/export.hpp"
@@ -1581,8 +1580,4 @@ NB_MODULE(photara, module) {
     bind_handles(module);
     bind_functions(module);
 
-    // Drain CUDA staging events while the runtime is still alive. DLL static
-    // destructors run too late during Python process shutdown on Windows.
-    nb::module_::import_("atexit").attr("register")(
-        nb::cpp_function([] { tinytensor::PinnedMemoryAllocator::instance().empty_cache(); }));
 }

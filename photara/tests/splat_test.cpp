@@ -7885,6 +7885,7 @@ void test_densification_strategies_and_dense_bypass() {
             require(view == 0 && color.numel() == 3 * camera.width * camera.height,
                     "Training preview changed camera or image shape");
             preview_steps.push_back(iteration);
+            return true;
         });
     require(
         dense_model.size() == scene.dense_cloud.points.size(),

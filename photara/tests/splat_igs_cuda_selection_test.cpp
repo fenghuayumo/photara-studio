@@ -115,7 +115,7 @@ void correctness() {
         cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) == cudaSuccess,
         "Create test stream");
     {
-        tinytensor::CUDAStreamGuard guard(stream);
+        ::photara::tensor::StreamScope guard(stream);
         for (unsigned repeat = 0; repeat < 8; ++repeat) {
             const auto queued = igs_weighted_sample_cuda(w, 128, 42);
             // Tensor::to_vector_int uses the default stream, so explicitly

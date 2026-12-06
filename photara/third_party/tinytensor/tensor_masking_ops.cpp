@@ -1,5 +1,5 @@
 #include "core/logger.hpp"
-#include "internal/cuda_stream_context.hpp"
+#include "photara_tensor/stream.hpp"
 #include "internal/tensor_impl.hpp"
 #include "internal/tensor_ops.hpp"
 #include <algorithm>
@@ -533,10 +533,10 @@ Tensor Tensor::take(const Tensor& indices) const {
     // DEBUG: Log device and CUDA state
     if (device_ == Device::CUDA) {
         const cudaStream_t execution_stream =
-            getCurrentCUDAStream() ? getCurrentCUDAStream() : stream();
-        waitForCUDAStream(execution_stream, stream());
-        waitForCUDAStream(execution_stream, indices_same_device.stream());
-        CUDAStreamGuard guard(execution_stream);
+            ::photara::tensor::current_stream() ? ::photara::tensor::current_stream() : stream();
+        ::photara::tensor::wait_for_producer(execution_stream, stream());
+        ::photara::tensor::wait_for_producer(execution_stream, indices_same_device.stream());
+        ::photara::tensor::StreamScope guard(execution_stream);
         result = empty(indices_same_device.shape(), device_, dtype_);
         tensor_ops::launch_take(
             flat.ptr<float>(), indices_same_device.ptr<int>(), result.ptr<float>(), flat.numel(),
@@ -562,7 +562,6 @@ Tensor Tensor::take(const Tensor& indices) const {
 
 // Scatter Operations
 Tensor& Tensor::scatter_(int dim, const Tensor& idx, const Tensor& src, ScatterMode mode) {
-    materialize_if_deferred();
     if (!is_valid() || !idx.is_valid() || !src.is_valid())
         return *this;
 
@@ -793,7 +792,6 @@ Tensor& Tensor::scatter_(int dim, const Tensor& idx, float val, ScatterMode mode
 }
 
 Tensor& Tensor::index_fill_(int dim, const Tensor& idx, float val) {
-    materialize_if_deferred();
     if (!is_valid() || !idx.is_valid() || idx.numel() == 0)
         return *this;
     dim = resolve_dim(dim);
@@ -870,7 +868,6 @@ Tensor& Tensor::index_fill_(int dim, const Tensor& idx, float val) {
 }
 
 Tensor& Tensor::index_copy_(int dim, const Tensor& idx, const Tensor& src) {
-    materialize_if_deferred();
     if (!is_valid() || !idx.is_valid() || !src.is_valid())
         return *this;
 
@@ -972,7 +969,6 @@ Tensor& Tensor::index_copy_(int dim, const Tensor& idx, const Tensor& src) {
 }
 
 Tensor& Tensor::index_add_(int dim, const Tensor& idx, const Tensor& src) {
-    materialize_if_deferred();
     if (!is_valid() || !idx.is_valid() || !src.is_valid())
         return *this;
 
@@ -1256,7 +1252,6 @@ Tensor& Tensor::index_add_(int dim, const Tensor& idx, const Tensor& src) {
 }
 
 Tensor& Tensor::index_put_(const Tensor& idx, const Tensor& vals) {
-    materialize_if_deferred();
     if (!is_valid() || !idx.is_valid() || !vals.is_valid())
         return *this;
 
@@ -1414,7 +1409,6 @@ Tensor& Tensor::index_put_(const Tensor& idx, const Tensor& vals) {
 }
 
 Tensor& Tensor::index_put_(const std::vector<Tensor>& indices, const Tensor& vals) {
-    materialize_if_deferred();
     if (!is_valid() || !vals.is_valid())
         return *this;
 
@@ -2070,7 +2064,6 @@ TensorIndexer::operator Tensor() const {
 }
 
 Tensor& Tensor::append_gather(const Tensor& indices) {
-    materialize_if_deferred();
     if (!is_valid() || !indices.is_valid()) {
         LOG_ERROR("append_gather: invalid tensor");
         return *this;
@@ -2200,7 +2193,6 @@ Tensor& Tensor::append_gather(const Tensor& indices) {
 }
 
 Tensor& Tensor::append_zeros(size_t n_rows) {
-    materialize_if_deferred();
     LOG_DEBUG("append_zeros: n_rows={}", n_rows);
 
     if (n_rows == 0) {
@@ -2266,105 +2258,16 @@ Tensor& Tensor::append_zeros(size_t n_rows) {
     return *this;
 }
 
-Tensor Tensor::logical_not() const {
-    if (!is_valid() || numel() == 0) {
-        if (!is_valid()) {
-            return Tensor();
-        }
-        return Tensor::empty(shape_, device_, DataType::Bool);
-    }
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_unary(*this, vulkan::ElementwiseOp::Not);
-    }
-#endif
-    Tensor result = UnaryExpr<TensorLeaf, ops::logical_not_op>(
-        TensorLeaf(*this), ops::logical_not_op{}, shape_, device_, DataType::Bool);
-    link_deferred_result_to_inputs(result, {lazy_expr_id()});
-    return result;
-}
+Tensor Tensor::logical_not() const { return pointwise(vulkan::ElementwiseOp::Not); }
 
-Tensor Tensor::logical_and(const Tensor& other) const {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_binary(*this, other, vulkan::ElementwiseOp::And);
-    }
-#endif
-    return comparison_op_with_promotion(other, ops::logical_and_op{});
-}
-
-Tensor Tensor::logical_or(const Tensor& other) const {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_binary(*this, other, vulkan::ElementwiseOp::Or);
-    }
-#endif
-    return comparison_op_with_promotion(other, ops::logical_or_op{});
-}
-
-Tensor Tensor::logical_xor(const Tensor& other) const {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_binary(*this, other, vulkan::ElementwiseOp::Xor);
-    }
-#endif
-    return comparison_op_with_promotion(other, ops::logical_xor_op{});
-}
-
-Tensor Tensor::eq(const Tensor& other) const {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_binary(*this, other, vulkan::ElementwiseOp::Eq);
-    }
-#endif
-    return comparison_op_with_promotion(other, ops::equal_op{});
-}
-
-Tensor Tensor::ne(const Tensor& other) const {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_binary(*this, other, vulkan::ElementwiseOp::Ne);
-    }
-#endif
-    return comparison_op_with_promotion(other, ops::not_equal_op{});
-}
-
-Tensor Tensor::lt(const Tensor& other) const {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_binary(*this, other, vulkan::ElementwiseOp::Lt);
-    }
-#endif
-    return comparison_op_with_promotion(other, ops::less_op{});
-}
-
-Tensor Tensor::le(const Tensor& other) const {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_binary(*this, other, vulkan::ElementwiseOp::Le);
-    }
-#endif
-    return comparison_op_with_promotion(other, ops::less_equal_op{});
-}
-
-Tensor Tensor::gt(const Tensor& other) const {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_binary(*this, other, vulkan::ElementwiseOp::Gt);
-    }
-#endif
-    return comparison_op_with_promotion(other, ops::greater_op{});
-}
-
-Tensor Tensor::ge(const Tensor& other) const {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (device_ == Device::Vulkan) {
-        return vulkan::elementwise_binary(*this, other, vulkan::ElementwiseOp::Ge);
-    }
-#endif
-    return comparison_op_with_promotion(other, ops::greater_equal_op{});
-}
-
-#undef CHECK_CUDA
+Tensor Tensor::logical_and(const Tensor& rhs) const { return pointwise(vulkan::ElementwiseOp::And, &rhs); }
+Tensor Tensor::logical_or(const Tensor& rhs) const { return pointwise(vulkan::ElementwiseOp::Or, &rhs); }
+Tensor Tensor::logical_xor(const Tensor& rhs) const { return pointwise(vulkan::ElementwiseOp::Xor, &rhs); }
+Tensor Tensor::eq(const Tensor& rhs) const { return pointwise(vulkan::ElementwiseOp::Eq, &rhs); }
+Tensor Tensor::ne(const Tensor& rhs) const { return pointwise(vulkan::ElementwiseOp::Ne, &rhs); }
+Tensor Tensor::lt(const Tensor& rhs) const { return pointwise(vulkan::ElementwiseOp::Lt, &rhs); }
+Tensor Tensor::le(const Tensor& rhs) const { return pointwise(vulkan::ElementwiseOp::Le, &rhs); }
+Tensor Tensor::gt(const Tensor& rhs) const { return pointwise(vulkan::ElementwiseOp::Gt, &rhs); }
+Tensor Tensor::ge(const Tensor& rhs) const { return pointwise(vulkan::ElementwiseOp::Ge, &rhs); }
 
 } // namespace tinytensor

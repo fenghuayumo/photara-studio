@@ -9,7 +9,7 @@
 #include "splat/trainer.hpp"
 
 #include "core/cuda_runtime_api.hpp"
-#include "internal/cuda_stream_context.hpp"
+#include "photara_tensor/stream.hpp"
 #include "core/vram_profiler.hpp"
 #include "vulkan/ops.hpp"
 #include "vulkan/backend.hpp"
@@ -505,7 +505,7 @@ struct DeviceMemoryLedger {
     std::unordered_map<const void*, Allocation> allocations;
     std::size_t peak{};
     void track(const tinytensor::Tensor& tensor) {
-        if (tensor.is_valid() && !tensor.has_lazy_expr())
+        if (tensor.is_valid())
             allocations[tensor.storage_ptr()] = {tensor.storage_lifetime(), tensor.bytes()};
     }
     void track(const TrainingView& view) {
@@ -1822,7 +1822,7 @@ struct TrainingDataLoader::Impl {
                 " sync_error=", cudaGetErrorString(sync));
             return false;
         }
-        const cudaStream_t compute_stream = tinytensor::getCurrentCUDAStream();
+        const cudaStream_t compute_stream = ::photara::tensor::current_stream();
         entry = allocate_device_entry(
             index, upload.camera, upload.has_mask, upload.mask_is_validity, upload.has_depth,
             upload.has_normal, upload.packed_normal);

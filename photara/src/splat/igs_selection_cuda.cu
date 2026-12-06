@@ -89,7 +89,7 @@ tinytensor::Tensor cuda_backend::igs_weighted_sample_cuda(
         throw std::invalid_argument(
             "IGS CUDA sampling requires contiguous float32 CUDA weights, at most INT_MAX rows");
     const auto started = std::chrono::steady_clock::now();
-    const auto stream = tinytensor::getCurrentCUDAStream();
+    const auto stream = ::photara::tensor::current_stream();
     order_input(weights, stream);
     const auto n = unsigned(weights.numel());
     auto keys = Tensor::empty({n}, cuda, DataType::Int64);

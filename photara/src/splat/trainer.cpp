@@ -23,7 +23,7 @@
 #include "point_query_options.hpp"
 #include "training_data_loader.hpp"
 #include "core/vram_profiler.hpp"
-#include "internal/memory_pool.hpp"
+#include "photara_tensor/device_storage.hpp"
 #include "vulkan/backend.hpp"
 
 #include "core/cuda_runtime_api.hpp"
@@ -343,11 +343,9 @@ void log_data_diagnostics(const data::CacheStats& cache, const data::CacheStats&
     std::uint64_t pool_used = 0, pool_reserved = 0, pool_high = 0;
     bool pool_valid = false;
     std::size_t vk_reserved = 0, vk_live = 0, vk_free = 0;
-    std::size_t live_requested = 0, bucket_padding = 0, bucket_cached = 0;
+    std::size_t live_requested = 0;
     if (!vulkan_backend) {
-        std::tie(live_requested, bucket_padding) =
-            tinytensor::CudaMemoryPool::instance().live_requested_and_bucket_padding();
-        bucket_cached = tinytensor::SizeBucketedPool::instance().stats().bytes_cached.load();
+        live_requested = tensor::device_bytes_in_use();
         int device = 0;
         cudaMemPool_t pool{};
         pool_valid = cudaGetDevice(&device) == cudaSuccess &&
@@ -372,8 +370,6 @@ void log_data_diagnostics(const data::CacheStats& cache, const data::CacheStats&
         " ring_growth_peak_bytes=", cache.device_ring_growth_peak_bytes,
         " pinned_host_bytes=", cache.pinned_host_bytes,
         " allocator_live_requested_bytes=", live_requested,
-        " allocator_bucket_padding_bytes=", bucket_padding,
-        " allocator_bucket_cached_bytes=", bucket_cached,
         " pool_valid=", pool_valid, " pool_used_bytes=", pool_used,
         " pool_reserved_bytes=", pool_reserved, " pool_reserved_high_bytes=", pool_high,
         " vulkan_buffer_reserved_bytes=", vk_reserved,
@@ -520,8 +516,7 @@ class CudaTrainingProfiler {
         allocation_profiler.sampleCudaMemory();
         const auto memory = allocation_profiler.snapshot();
         const auto& p = memory.process;
-        const auto [allocator_live, bucket_padding] =
-            tinytensor::CudaMemoryPool::instance().live_requested_and_bucket_padding();
+        const auto allocator_live = tensor::device_bytes_in_use();
         const bool pool_valid = p.cuda_pool_valid && p.cuda_pool_reserved <= p.cuda_total &&
                                 p.cuda_pool_used <= p.cuda_pool_reserved;
         core::Logger::instance().info(
@@ -529,7 +524,6 @@ class CudaTrainingProfiler {
             " live_bytes=", memory.accounted_live_bytes,
             " peak_bytes=", memory.accounted_peak_bytes,
             " allocator_requested_live_bytes=", allocator_live,
-            " bucket_padding_live_bytes=", bucket_padding,
             " bucket_cache_bytes=", p.cuda_pool_bucket_cache_bytes,
             " slab_reserved_bytes=", p.cuda_slab_reserved_bytes, " device_used_bytes=", p.cuda_used,
             " cuda_pool_valid=", pool_valid,

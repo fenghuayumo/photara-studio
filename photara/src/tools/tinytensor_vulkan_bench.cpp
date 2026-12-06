@@ -769,7 +769,7 @@ int ops_sweep(const int repeats) {
                 static_cast<unsigned long long>(k_ops_count), repeats);
     std::printf("vulkan=%s cuda=%s\n", info.name.c_str(), cuda_name);
     std::printf("time is the median wall ms of the call plus device sync, without copying\n");
-    std::printf("the full result back. CUDA lazy unary ops are materialized before the sync.\n");
+    std::printf("the full result back.\n");
     std::printf("correctness compares Vulkan with CUDA. max_abs/max_rel are the observed gap.\n");
     std::printf("sort dim1 is the host fallback; sort asc/desc are the 1d device kernels.\n");
     std::fflush(stdout);
@@ -1179,7 +1179,6 @@ int ops_sweep(const int repeats) {
             }
             Tensor out = spec.eval(side);
             if (!out.is_valid()) throw std::runtime_error("op returned an invalid tensor");
-            if (out.has_lazy_expr()) out = out.contiguous();
             sync_device(side.device);
         };
         double vulkan_ms = -1.0;

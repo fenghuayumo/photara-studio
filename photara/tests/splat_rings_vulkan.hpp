@@ -128,6 +128,7 @@ void test_vulkan_rings_preview() {
         ++callbacks; frames.push_back(color.to_vector());
         std::cout << "preview callback=" << callbacks << " size=" << color.numel()
                   << " max=" << *std::max_element(frames.back().begin(),frames.back().end()) << '\n';
+        return true;
     });
     require(trained.size()==4 && callbacks==5, "Vulkan training must deliver every preview frame");
     for(std::size_t i=1;i<frames.size();++i)
@@ -186,6 +187,7 @@ void test_vulkan_live_near_clip() {
     }, {}, {}, [&](unsigned, std::size_t, const Camera&, const tinytensor::Tensor& image) {
         const auto pixels=image.to_vector();
         maxima.push_back(*std::max_element(pixels.begin(),pixels.end()));
+        return true;
     });
     require(trained.size()==4 && maxima.size()==3, "Training and preview must complete");
     require(std::any_of(maxima.begin(),maxima.end(),[](float x){return x>0.01F;}) &&
@@ -200,7 +202,7 @@ void test_vulkan_live_near_clip() {
     const auto baseline=Trainer(baseline_options).train(scene,[&](const TrainingProgress& progress) {
         baseline_losses.push_back(progress.loss);
         return true;
-    }, {}, {}, [](unsigned, std::size_t, const Camera&, const tinytensor::Tensor&) {});
+    }, {}, {}, [](unsigned, std::size_t, const Camera&, const tinytensor::Tensor&) { return true; });
     require(changed_losses.size()==baseline_losses.size(), "Preview clip must not change training iterations");
     for(std::size_t i=0;i<baseline_losses.size();++i)
         require(std::abs(changed_losses[i]-baseline_losses[i]) < 1e-5,
