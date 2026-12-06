@@ -5,6 +5,7 @@
 #include "photara_tensor/device_scratch.hpp"
 #include "photara_tensor/profile.hpp"
 #include "photara_tensor/stream.hpp"
+#include "cuda_selection.hpp"
 #include <array>
 #include <cmath>
 #include <fstream>
@@ -233,6 +234,17 @@ Tensor Tensor::to(DataType target) const {
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::convert(*this, target);
+#endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA &&
+        ((dtype() == DataType::Int32 && target == DataType::Int64) ||
+         (dtype() == DataType::Int64 && target == DataType::Int32))) {
+        auto in = contiguous();
+        ::photara::tensor::StreamScope scope(in.stream());
+        auto out = empty(shape(), device(), target);
+        ::photara::tensor::convert_indices_cuda(in, out);
+        return out;
+    }
 #endif
     if (device() != Device::CPU)
         return cpu().to(target).to(device(), stream());

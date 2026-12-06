@@ -1,6 +1,9 @@
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/kernels.hpp"
+#include "photara_tensor/stream.hpp"
+#include "cuda_selection.hpp"
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <numeric>
 
@@ -47,6 +50,15 @@ Tensor Tensor::reduce(ReduceOp op, std::span<const int> requested_axes, bool kee
     const DataType type = predicate                            ? DataType::Bool
                           : index || dtype() == DataType::Bool ? DataType::Int64
                                                                : dtype();
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA && dtype() == DataType::Float32 && op == ReduceOp::Argmax &&
+        axes.size() == ndim() && numel() && numel() <= INT_MAX) {
+        ::photara::tensor::StreamScope scope(source.stream());
+        auto index_result = empty(TensorShape(dims), device(), type);
+        ::photara::tensor::argmax_f32_cuda(source, index_result);
+        return index_result;
+    }
+#endif
     auto result = empty(TensorShape(dims), device(), type);
     if (device() == Device::CUDA && numel() && dtype() == DataType::Float32 &&
         op <= ReduceOp::Prod && (axes.size() == 1 || axes.size() == ndim())) {
@@ -187,6 +199,16 @@ Tensor Tensor::ternary(const Tensor& yes, const Tensor& no) const {
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::where(mask, a, b);
+#endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA && a.device() == Device::CUDA && b.device() == Device::CUDA &&
+        a.stream() == mask.stream() && b.stream() == mask.stream() &&
+        a.shape() == target && b.shape() == target && mask.shape() == target) {
+        ::photara::tensor::StreamScope scope(mask.stream());
+        auto out = empty(target, device(), a.dtype());
+        ::photara::tensor::select_values_cuda(mask, a, b, out);
+        return out;
+    }
 #endif
     if (device() != Device::CPU)
         return where(mask.cpu(), a.cpu(), b.cpu()).to(device());

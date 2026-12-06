@@ -56,7 +56,42 @@ std::vector<int> sample(const std::vector<float>& w, std::size_t k, std::uint64_
         "Result must be CUDA Int32");
     return result.to_vector_int();
 }
+void tensor_selection_correctness() {
+    using photara_tensor::DataType;
+    const auto inf = std::numeric_limits<float>::infinity();
+    const auto nan = std::numeric_limits<float>::quiet_NaN();
+    auto mask = Tensor::zeros_bool({5}, cuda);
+    const auto ids = Tensor::from_vector(std::vector<int>{4, 1, 1, -1, 8}, {5}, cuda);
+    mask.index_fill_(0, ids, 1.F);
+    require(mask.count_nonzero() == 2, "CUDA mask fill and count disagree");
+    require(mask.nonzero().to_vector_int64() == std::vector<int64_t>{1, 4},
+            "CUDA mask compaction changes order");
+    mask.index_fill_(0, ids.to(DataType::Int64), 0.F);
+    const auto empty = mask.nonzero();
+    require(empty.shape() == photara_tensor::TensorShape{0, 1} && mask.count_nonzero() == 0,
+            "CUDA empty compaction changed its shape");
+
+    const auto input = Tensor::from_vector({1.F, 2.F, 3.F, 4.F, 5.F, 6.F}, {3, 2}, cuda);
+    const auto rows = Tensor::from_vector(std::vector<int>{-1, 0, 5}, {3}, cuda);
+    require(input.index_select(0, rows).to_vector() ==
+                std::vector<float>{5, 6, 1, 2, 0, 0},
+            "CUDA row gather changed negative or invalid indices");
+    require(input.index_select(1, rows.to(DataType::Int64).to(DataType::Int32)).to_vector() ==
+                std::vector<float>{2, 1, 0, 4, 3, 0, 6, 5, 0},
+            "CUDA multi-group gather differs from row-major indexing");
+    const auto chosen = Tensor::where(input.gt(2.F), input, Tensor::full_like(input, -1.F));
+    require(chosen.to_vector() == std::vector<float>{-1, -1, 3, 4, 5, 6},
+            "CUDA masked selection changed values");
+    for (const auto& values : {std::vector<float>{-inf, -inf, -inf},
+                               std::vector<float>{1.F, nan, 3.F, 3.F},
+                               std::vector<float>{nan, 4.F, inf}}) {
+        const auto cpu = Tensor::from_vector(values, {values.size()});
+        require(cpu.to(cuda).argmax().item<int64_t>() == cpu.argmax().item<int64_t>(),
+                "CUDA argmax differs for ties or nonfinite inputs");
+    }
+}
 void correctness() {
+    tensor_selection_correctness();
     const auto nan = std::numeric_limits<float>::quiet_NaN();
     const auto inf = std::numeric_limits<float>::infinity();
     for (std::size_t n : {1U, 31U, 255U, 256U, 257U, 2049U}) {

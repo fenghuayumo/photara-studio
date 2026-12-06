@@ -1,6 +1,9 @@
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/selection.hpp"
+#include "photara_tensor/stream.hpp"
+#include "cuda_selection.hpp"
 #include <algorithm>
+#include <climits>
 #include <cstring>
 #include <numeric>
 
@@ -49,7 +52,11 @@ Tensor read_indices(const Tensor& src, int dim, const Tensor& idx, BoundaryMode 
         shape[axis] = idx.numel();
     else if (idx.ndim() != src.ndim())
         throw std::invalid_argument("gather rank mismatch");
-    auto out = Tensor::zeros(TensorShape(shape), src.device(), src.dtype());
+    ::photara::tensor::StreamScope scope(src.stream());
+    // The CUDA gather writes every output element, including invalid indices.
+    const bool device_gather = src.device() == Device::CUDA && vector;
+    auto out = device_gather ? Tensor::empty(TensorShape(shape), src.device(), src.dtype())
+                             : Tensor::zeros(TensorShape(shape), src.device(), src.dtype());
     if (!out.numel())
         return out;
     Tensor ids = on(idx, src.device()).contiguous();
@@ -66,11 +73,14 @@ Tensor read_indices(const Tensor& src, int dim, const Tensor& idx, BoundaryMode 
 #ifndef PHOTARA_TENSOR_NO_CUDA
     if (vector && src.device() == Device::CUDA) {
         auto input = src.contiguous();
-        auto indices = ids.to(DataType::Int64);
-        ::photara::tensor::select_axis_cuda(
-            input.data_ptr(), out.data_ptr(), indices.ptr<int64_t>(), out.numel(), src.size(axis),
-            ids.numel(), strides[axis], dtype_size(src.dtype()), int(mode), out.stream());
-        return out;
+        auto indices = ids.dtype() == DataType::Int32 ? ids : ids.to(DataType::Int64);
+        if (indices.stream() == out.stream()) {
+            ::photara::tensor::select_axis_cuda(
+                input.data_ptr(), out.data_ptr(), indices.data_ptr(),
+                indices.dtype() == DataType::Int64, out.numel(), src.size(axis), ids.numel(),
+                strides[axis], dtype_size(src.dtype()), int(mode), out.stream());
+            return out;
+        }
     }
 #endif
     if (src.device() != Device::CPU)
@@ -131,6 +141,12 @@ size_t Tensor::count_nonzero() const {
     if (device() == Device::Vulkan)
         return vulkan::count_nonzero(*this);
 #endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA && numel() <= INT_MAX) {
+        const auto flags = is_bool_like(dtype()) ? contiguous() : ne(0.F);
+        return ::photara::tensor::count_mask_cuda(flags);
+    }
+#endif
     auto bits = host(ne(0.f));
     return std::count_if(
         bits.ptr<uint8_t>(), bits.ptr<uint8_t>() + numel(), [](auto x) { return x != 0; });
@@ -141,6 +157,12 @@ Tensor Tensor::nonzero() const {
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::nonzero(contiguous());
+#endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA && ndim() == 1 && numel() <= INT_MAX) {
+        const auto flags = is_bool_like(dtype()) ? contiguous() : ne(0.F);
+        return ::photara::tensor::compact_mask_cuda(flags);
+    }
 #endif
     auto flags = host(ne(0.f));
     std::vector<size_t> offsets;
@@ -299,6 +321,15 @@ Tensor& Tensor::index_fill_(int d, const Tensor& idx, float v) {
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan && is_contiguous()) {
         vulkan::index_fill(*this, on(idx, device()), v, axis_of(*this, d));
+        return *this;
+    }
+#endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA && ndim() == 1 && is_contiguous() && is_bool_like(dtype()) &&
+        axis_of(*this, d) == 0 && idx.device() == device() && idx.ndim() == 1 &&
+        idx.stream() == stream() &&
+        (idx.dtype() == DataType::Int32 || idx.dtype() == DataType::Int64)) {
+        ::photara::tensor::fill_mask_indices_cuda(*this, idx.contiguous(), static_cast<uint8_t>(v));
         return *this;
     }
 #endif
