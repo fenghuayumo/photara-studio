@@ -1,3 +1,4 @@
+#include "photara_tensor/cuda/ops.hpp"
 #include "photara_tensor/kernels.hpp"
 #include <cublas_v2.h>
 
@@ -107,3 +108,30 @@ void launch_extract_diag(const float* matrix, float* out, size_t n, cudaStream_t
     for_elements(n, stream, [=] __device__(size_t i) { out[i] = matrix[i * n + i]; });
 }
 } // namespace photara_tensor::tensor_ops
+
+namespace photara_tensor::cuda {
+
+Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_b, std::size_t batch) {
+    const Tensor left = a.contiguous();
+    const Tensor right = b.contiguous();
+    const auto m = left.size(left.ndim() - 2);
+    const auto k = left.size(left.ndim() - 1);
+    const auto n = right.size(right.ndim() - (transpose_b ? 2 : 1));
+    const bool batched_left = left.ndim() == 3;
+    const bool batched_right = right.ndim() == 3;
+    auto shape = batched_left || batched_right ? TensorShape{batch, m, n} : TensorShape{m, n};
+    Tensor out = Tensor::empty(shape, Device::CUDA, DataType::Float32);
+    if (batched_left && batched_right) {
+        tensor_ops::multiply(left.ptr<float>(), right.ptr<float>(), out.ptr<float>(), m, n, k,
+                             batch, transpose_b, out.stream());
+    } else {
+        for (std::size_t i = 0; i < batch; ++i) {
+            tensor_ops::multiply(left.ptr<float>() + (batched_left ? i * m * k : 0),
+                                 right.ptr<float>() + (batched_right ? i * k * n : 0),
+                                 out.ptr<float>() + i * m * n, m, n, k, 1, transpose_b, out.stream());
+        }
+    }
+    return out;
+}
+
+} // namespace photara_tensor::cuda

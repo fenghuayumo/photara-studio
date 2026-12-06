@@ -1,4 +1,5 @@
 #include "core/logging.hpp"
+#include "photara_tensor/cuda/ops.hpp"
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/kernels.hpp"
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
@@ -87,7 +88,7 @@ Tensor Tensor::diag(const Tensor& input) {
         return result;
     switch (source.device()) {
     case Device::CUDA:
-        tensor_ops::launch_diag(source.ptr<float>(), result.ptr<float>(), n, result.stream());
+        cuda::diag(result, source);
         break;
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     case Device::Vulkan:

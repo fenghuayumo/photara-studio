@@ -1,9 +1,42 @@
+#include "photara_tensor/cuda/ops.hpp"
 #include "core/logging.hpp"
 #include "photara_tensor/tensor.hpp"
 #include <cmath>
 #include <fstream>
 #include <sstream>
 namespace photara_tensor {
+namespace {
+Tensor cumsum_host(const Tensor& input, int d) {
+    if (input.dtype() == DataType::Float16)
+        return input.to(DataType::Float32).cumsum(d).to(input.dtype());
+    auto out = input.clone();
+    if (!input.numel())
+        return out;
+    size_t step = out.stride(d);
+    auto scan = [&]<class T>() {
+        auto* p = out.ptr<T>();
+        for (size_t i = 0; i < input.numel(); ++i)
+            if (i / step % input.size(d))
+                p[i] += p[i - step];
+    };
+    switch (input.dtype()) {
+    case DataType::Int64:
+        scan.template operator()<int64_t>();
+        break;
+    case DataType::Int32:
+        scan.template operator()<int>();
+        break;
+    case DataType::Float32:
+        scan.template operator()<float>();
+        break;
+    default:
+        scan.template operator()<uint8_t>();
+        break;
+    }
+    return out;
+}
+} // namespace
+
 namespace {
 template <class T> std::vector<T> read(const Tensor& tensor, DataType type) {
     if (!tensor.numel())
@@ -43,16 +76,6 @@ std::vector<float> Tensor::debug_values(size_t n) const {
 Tensor Tensor::cat(const Tensor& rhs, int axis) const {
     return cat({*this, rhs}, axis);
 }
-Tensor Tensor::normalize(int dim, float eps) const {
-    std::vector<int> axes;
-    if (dim != -1)
-        axes.push_back(dim);
-    return (*this - mean(axes, true)) / (std(axes, true, false) + eps);
-}
-Tensor Tensor::logit(float eps) const {
-    auto p = clamp(eps, 1.f - eps);
-    return (p / (p.neg() + 1.f)).log();
-}
 Tensor Tensor::operator~() const {
     return logical_not();
 }
@@ -76,35 +99,13 @@ Tensor Tensor::cumsum(int d) const {
     if (device() == Device::Vulkan)
         return vulkan::cumsum(*this, d);
 #endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA)
+        return cuda::cumsum(*this, d);
+#endif
     if (device() != Device::CPU)
-        return cpu().cumsum(d).to(device());
-    if (dtype() == DataType::Float16)
-        return to(DataType::Float32).cumsum(d).to(dtype());
-    auto out = clone();
-    if (!numel())
-        return out;
-    size_t step = out.stride(d);
-    auto scan = [&]<class T>() {
-        auto* p = out.ptr<T>();
-        for (size_t i = 0; i < numel(); ++i)
-            if (i / step % size(d))
-                p[i] += p[i - step];
-    };
-    switch (dtype()) {
-    case DataType::Int64:
-        scan.template operator()<int64_t>();
-        break;
-    case DataType::Int32:
-        scan.template operator()<int>();
-        break;
-    case DataType::Float32:
-        scan.template operator()<float>();
-        break;
-    default:
-        scan.template operator()<uint8_t>();
-        break;
-    }
-    return out;
+        throw TensorError("Tensor backend unavailable");
+    return cumsum_host(*this, d);
 }
 std::string TensorShape::str() const {
     std::string text = "[";

@@ -1,7 +1,7 @@
 #include "photara_tensor/selection.hpp"
 #include "photara_tensor/device_scratch.hpp"
 #include "photara_tensor/stream.hpp"
-#include "cuda_selection.hpp"
+#include "selection.hpp"
 #include <cub/device/device_reduce.cuh>
 #include <cub/device/device_select.cuh>
 #include <cub/iterator/counting_input_iterator.cuh>

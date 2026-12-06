@@ -1,3 +1,5 @@
+#include "cuda/transfer.hpp"
+#include "photara_tensor/cuda/ops.hpp"
 #include "core/logging.hpp"
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/kernels.hpp"
@@ -5,8 +7,8 @@
 #include "photara_tensor/device_scratch.hpp"
 #include "photara_tensor/profile.hpp"
 #include "photara_tensor/stream.hpp"
-#include "cuda_fill.hpp"
-#include "cuda_selection.hpp"
+#include "cuda/fill.hpp"
+#include "cuda/selection.hpp"
 #include <array>
 #include <cmath>
 #include <fstream>
@@ -31,27 +33,6 @@ size_t offset_at(size_t i, const Tensor& t) {
         i /= t.size(d);
     }
     return offset;
-}
-void cuda_layout(const Tensor& layout, const void* src, void* dst, bool scatter) {
-    const auto& dims = layout.shape().dims();
-    const auto& strides = layout.strides();
-    const auto stream = layout.stream();
-    if (dims.size() <= 4) {
-        auto launch = scatter ? tensor_ops::launch_strided_scatter_immediate
-                              : tensor_ops::launch_strided_copy_immediate;
-        launch(src, dst, dims, strides, layout.numel(), layout.dtype(), stream);
-    } else {
-        ::photara::tensor::DeviceScratch<size_t> shape(dims.size(), stream),
-            steps(dims.size(), stream);
-        auto bytes = dims.size() * sizeof(size_t);
-        check(cudaMemcpyAsync(shape.get(), dims.data(), bytes, cudaMemcpyHostToDevice, stream));
-        check(cudaMemcpyAsync(steps.get(), strides.data(), bytes, cudaMemcpyHostToDevice, stream));
-        auto launch =
-            scatter ? tensor_ops::launch_strided_scatter : tensor_ops::launch_strided_copy;
-        launch(
-            src, dst, shape.get(), steps.get(), dims.size(), layout.numel(), layout.dtype(),
-            stream);
-    }
 }
 template <class Callback> void numeric_type(DataType type, Callback&& fn) {
     switch (type) {
@@ -178,15 +159,15 @@ Tensor Tensor::contiguous() const {
     if (device() == Device::Vulkan)
         return vulkan::make_contiguous(*this);
 #endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA)
+        return cuda::make_contiguous(*this);
+#endif
     ::photara::tensor::StreamScope scope(stream());
     auto out = empty(shape(), device(), dtype());
-    if (device() == Device::CUDA)
-        cuda_layout(*this, data_ptr(), out.data_ptr(), false);
-    else {
-        const size_t unit = dtype_size(dtype());
-        for (size_t i = 0; i < numel(); ++i)
-            std::memcpy(out.ptr<char>() + i * unit, ptr<char>() + offset_at(i, *this) * unit, unit);
-    }
+    const size_t unit = dtype_size(dtype());
+    for (size_t i = 0; i < numel(); ++i)
+        std::memcpy(out.ptr<char>() + i * unit, ptr<char>() + offset_at(i, *this) * unit, unit);
     return out;
 }
 Tensor Tensor::clone() const {
@@ -209,24 +190,22 @@ Tensor Tensor::to(Device target, cudaStream_t selected) const {
     if (!selected)
         selected = stream();
     ::photara::tensor::StreamScope scope(selected);
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (device() == Device::Vulkan || target == Device::Vulkan)
+        return vulkan::transfer(*this, target);
+#endif
     auto out = empty(shape(), target, dtype());
     if (!numel())
         return out;
-#ifdef PHOTARA_TENSOR_HAS_VULKAN
-    if (device() == Device::Vulkan || target == Device::Vulkan) {
-        if (target == Device::CPU)
-            vulkan::download(*this, out.data_ptr(), bytes());
-        else if (device() == Device::CPU)
-            vulkan::upload(out, data_ptr(), bytes());
-        else
-            return cpu().to(target, selected);
-        return out;
-    }
-#endif
     ::photara::tensor::wait_for_producer(selected, stream());
-    auto direction = target == Device::CPU ? cudaMemcpyDeviceToHost : cudaMemcpyHostToDevice;
-    check(cudaMemcpyAsync(out.data_ptr(), data_ptr(), bytes(), direction, selected));
-    check(cudaStreamSynchronize(selected));
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (target == Device::CPU)
+        cuda::download(*this, out.data_ptr(), bytes());
+    else
+        cuda::upload(out, data_ptr(), bytes());
+#else
+    throw TensorError("CUDA backend unavailable");
+#endif
     return out;
 }
 Tensor Tensor::to(DataType target) const {
@@ -237,18 +216,11 @@ Tensor Tensor::to(DataType target) const {
         return vulkan::convert(*this, target);
 #endif
 #ifndef PHOTARA_TENSOR_NO_CUDA
-    if (device() == Device::CUDA &&
-        ((dtype() == DataType::Int32 && target == DataType::Int64) ||
-         (dtype() == DataType::Int64 && target == DataType::Int32))) {
-        auto in = contiguous();
-        ::photara::tensor::StreamScope scope(in.stream());
-        auto out = empty(shape(), device(), target);
-        ::photara::tensor::convert_indices_cuda(in, out);
-        return out;
-    }
+    if (device() == Device::CUDA)
+        return cuda::convert(*this, target);
 #endif
     if (device() != Device::CPU)
-        return cpu().to(target).to(device(), stream());
+        throw TensorError("Tensor backend unavailable");
     auto in = contiguous();
     auto out = empty(shape(), device(), target);
     numeric_type(dtype(), [&]<class Src>() {
@@ -287,31 +259,17 @@ Tensor& Tensor::copy_from(const Tensor& rhs) {
     auto src = rhs.contiguous();
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan) {
-        if (is_contiguous())
-            vulkan::copy_same_layout(*this, src);
-        else {
-            size_t span = 1;
-            for (size_t d = 0; d < ndim(); ++d)
-                span += (size(d) - 1) * stride(d);
-            auto storage = strided_view(TensorShape{span}, {1}, 0);
-            auto host = storage.cpu();
-            auto view = host.strided_view(shape(), strides(), 0);
-            view.copy_from(src.cpu());
-            vulkan::upload(storage, host.data_ptr(), host.bytes());
-        }
+        vulkan::copy_same_layout(*this, src);
         return *this;
     }
 #endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
     if (device() == Device::CUDA) {
-        ::photara::tensor::wait_for_producer(stream(), src.stream());
-        if (is_contiguous())
-            check(cudaMemcpyAsync(
-                data_ptr(), src.data_ptr(), bytes(), cudaMemcpyDeviceToDevice, stream()));
-        else
-            cuda_layout(*this, src.data_ptr(), data_ptr(), true);
-        // src may be a temporary allocated on another stream.
-        ::photara::tensor::wait_for_producer(src.stream(), stream());
-    } else if (is_contiguous())
+        cuda::copy_same_layout(*this, src);
+        return *this;
+    }
+#endif
+    if (is_contiguous())
         std::memmove(data_ptr(), src.data_ptr(), bytes());
     else {
         const size_t unit = dtype_size(dtype());
@@ -329,23 +287,12 @@ Tensor& Tensor::fill_(float value, cudaStream_t selected) {
         return *this;
     }
 #endif
-    if (device() == Device::CUDA) {
-        if (!value && is_contiguous()) {
-            check(cudaMemsetAsync(data_ptr(), 0, bytes(), selected));
-            return *this;
-        }
 #ifndef PHOTARA_TENSOR_NO_CUDA
-        if (is_contiguous()) {
-            ::photara::tensor::fill_contiguous_cuda(*this, value, stream());
-            return *this;
-        }
-        ::photara::tensor::StreamScope scope(stream());
-        auto dense = full(shape(), value, device(), dtype());
-        return copy_from(dense);
-#else
-        throw TensorError("CUDA backend unavailable");
-#endif
+    if (device() == Device::CUDA) {
+        cuda::fill(*this, value, selected);
+        return *this;
     }
+#endif
     numeric_type(dtype(), [&]<class T>() {
         const T x = static_cast<T>(dtype() == DataType::Bool ? value != 0 : value);
         if (is_contiguous())

@@ -17,7 +17,21 @@ if(NOT PHOTARA_TENSOR_BUILD_VULKAN_RUNTIME_ONLY)
     find_package(Eigen3 CONFIG REQUIRED)
     add_library(photara_tensor STATIC
         aggregate.cpp
+        composite/cdist.cpp
+        composite/conv1x1.cpp
+        composite/extrema.cpp
+        composite/index_put.cpp
+        composite/linear.cpp
+        composite/logit.cpp
+        composite/norm.cpp
+        composite/normalize.cpp
+        composite/stack.cpp
+        composite/standard_deviation.cpp
+        composite/variance.cpp
         creation.cpp
+        cuda/creation_ops.cpp
+        cuda/random_ops.cpp
+        cuda/sort.cpp
         device_storage.cpp
         factory.cpp
         host_storage.cpp
@@ -48,14 +62,18 @@ if(NOT PHOTARA_TENSOR_BUILD_VULKAN_RUNTIME_ONLY)
         enable_language(CUDA)
         find_package(CUDAToolkit REQUIRED)
         target_sources(photara_tensor PRIVATE
-            cuda_storage.cu
-            matrix_product.cu
-            pointwise.cu
-            pooling.cu
-            random.cu
-            scalar_reduce.cu
-            selection.cu
-            strided.cu)
+            cuda/storage.cu
+            cuda/matrix_product.cu
+            cuda/storage_ops.cpp
+            cuda/aggregate.cpp
+            cuda/index.cpp
+            cuda/pointwise_ops.cpp
+            cuda/pointwise.cu
+            cuda/pooling.cu
+            cuda/random.cu
+            cuda/scalar_reduce.cu
+            cuda/selection.cu
+            cuda/strided.cu)
         target_link_libraries(photara_tensor PUBLIC CUDA::cudart PRIVATE CUDA::cublas)
         target_compile_options(photara_tensor PRIVATE
             $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda;--expt-relaxed-constexpr>)
@@ -149,7 +167,18 @@ if(PHOTARA_TENSOR_ENABLE_VULKAN)
     set_target_properties(photara_tensor_vulkan_runtime PROPERTIES
         EXPORT_NAME vulkan_runtime POSITION_INDEPENDENT_CODE ON)
     if(TARGET photara_tensor)
-        target_sources(photara_tensor PRIVATE vulkan/ops.cpp)
+        target_sources(photara_tensor PRIVATE
+            vulkan/aggregate.cpp
+            vulkan/dispatch.cpp
+            vulkan/index.cpp
+            vulkan/matrix_product.cpp
+            vulkan/pointwise.cpp
+            vulkan/pooling.cpp
+            vulkan/random.cpp
+            vulkan/selection.cpp
+            vulkan/storage.cpp
+            vulkan/training.cpp
+            vulkan/views.cpp)
         target_link_libraries(photara_tensor PUBLIC photara_tensor::vulkan_runtime)
     endif()
     message(STATUS "Photara Tensor Vulkan backend: ON (dxc=${PHOTARA_TENSOR_DXC_EXECUTABLE})")

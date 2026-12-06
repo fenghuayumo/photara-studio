@@ -1,3 +1,4 @@
+#include "photara_tensor/cuda/ops.hpp"
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/pooling.hpp"
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
@@ -28,15 +29,19 @@ Tensor pool(const Tensor& input, int kernel, int stride, int pad, int rows, int 
         return result;
     }
 #endif
-    ::photara::tensor::PoolWindow window{height, width, rows, cols, kernel, stride, pad};
-    const float* src = source.ptr<float>();
-    float* dst = result.ptr<float>();
 #ifndef PHOTARA_TENSOR_NO_CUDA
     if (source.device() == Device::CUDA) {
-        ::photara::tensor::pool_cuda(src, dst, result.numel(), window, result.stream());
+        if (kernel)
+            cuda::max_pool2d(source, result, kernel, stride, pad, rows, cols);
+        else
+            cuda::adaptive_avg_pool2d(source, result, rows, cols);
         return result;
     }
 #endif
+    ::photara::tensor::PoolWindow window{int(source.size(2)), int(source.size(3)),  rows, cols, kernel, stride, pad};
+    const float* src = source.ptr<float>();
+    float* dst = result.ptr<float>();
+
     for (size_t i = 0; i < result.numel(); ++i)
         dst[i] = window.evaluate(src, i);
     return result;
@@ -52,32 +57,6 @@ Tensor Tensor::adaptive_avg_pool2d(int rows, int cols) const {
     if (rows <= 0 || cols <= 0)
         throw std::invalid_argument("Invalid adaptive pooling output shape");
     return pool(*this, 0, 0, 0, rows, cols);
-}
-Tensor Tensor::linear(const Tensor& w) const {
-    return linear(w, {});
-}
-Tensor Tensor::linear(const Tensor& w, const Tensor& bias) const {
-    if (!ndim() || w.ndim() != 2 || size(ndim()-1) != w.size(1))
-        throw std::invalid_argument("Linear layer feature dimensions do not match");
-    auto dims = shape().dims();
-    auto rows = std::accumulate(dims.begin(), dims.end()-1, size_t{1}, std::multiplies<>{});
-    auto product = reshape(TensorShape{rows, dims.back()}).mm(w.t());
-    dims.back() = w.size(0);
-    return (bias.is_valid() ? product.add(bias) : product).reshape(TensorShape(dims));
-}
-Tensor Tensor::conv1x1(const Tensor& w) const {
-    return conv1x1(w, {});
-}
-Tensor Tensor::conv1x1(const Tensor& w, const Tensor& bias) const {
-    if (ndim() != 4)
-        throw std::invalid_argument("Pointwise convolution requires NCHW input");
-    return permute({0, 2, 3, 1}).linear(w, bias).permute({0, 3, 1, 2}).contiguous();
-}
-Tensor Tensor::linear_bias_relu(const Tensor& w, const Tensor& bias) const {
-    return linear(w, bias).relu();
-}
-Tensor Tensor::conv1x1_bias_relu(const Tensor& w, const Tensor& bias) const {
-    return conv1x1(w, bias).relu();
 }
 void Tensor::linear_out(const Tensor& w, const Tensor& bias, Tensor& out) const {
     out.copy_(linear(w, bias));

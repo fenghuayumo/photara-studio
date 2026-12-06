@@ -1,6 +1,6 @@
 #include "photara_tensor/cuda/ops.hpp"
 #include "photara_tensor/stream.hpp"
-#include "cuda_fill.hpp"
+#include "fill.hpp"
 
 #include <algorithm>
 #include <cstdint>

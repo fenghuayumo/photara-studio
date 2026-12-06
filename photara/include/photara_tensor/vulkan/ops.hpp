@@ -12,6 +12,7 @@ namespace photara_tensor {
 
 class Tensor;
 class TensorShape;
+enum class ScatterMode : std::uint8_t;
 
 namespace vulkan {
 
@@ -112,6 +113,7 @@ void apply_shape_regularizers(
     float max_axis_ratio);
 
 bool is_vulkan_tensor(const Tensor& tensor);
+Tensor transfer(const Tensor& src, Device target);
 void fill(Tensor& tensor, float value);
 // Expands a packed [H, W] Int32 RGBA image (r | g << 8 | b << 16 | a << 24)
 // into a planar [3, H, W] Float32 RGB tensor scaled to [0, 1]. `gray` receives
@@ -140,6 +142,9 @@ void scatter(
     int dim,
     bool accumulate,
     bool wrap_negative = true);
+void scatter(
+    Tensor& dst, const Tensor& indices, const Tensor& src, int dim, ScatterMode mode,
+    bool wrap_negative);
 // indices has the same rank as src. Each output element copies src at the
 // output coordinate with axis `dim` replaced by indices[element].
 void gather(const Tensor& src, const Tensor& indices, Tensor& out, int dim, int mode);
@@ -186,14 +191,15 @@ Tensor fused_pointwise(
     std::span<const float> scalars);
 Tensor clamp(const Tensor& src, float lo, float hi);
 Tensor reduce(const Tensor& src, const std::vector<int>& axes, bool keepdim, ReduceKind kind);
+Tensor pointwise(const Tensor& a, const Tensor* rhs, vulkan::ElementwiseOp op, float scalar);
 Tensor matmul(const Tensor& a, const Tensor& b, bool transpose_b, std::size_t batch);
 Tensor cumsum(const Tensor& src, int dim);
-void random_uniform(Tensor& dst, float low, float high, std::uint32_t seed);
-void random_normal(Tensor& dst, float mean, float stddev, std::uint32_t seed);
-void random_bernoulli(Tensor& dst, float p, std::uint32_t seed);
-void random_randint(Tensor& dst, int low, int high, std::uint32_t seed);
+void random_uniform(Tensor& dst, float low, float high, std::uint64_t seed);
+void random_normal(Tensor& dst, float mean, float stddev, std::uint64_t seed);
+void random_bernoulli(Tensor& dst, float p, std::uint64_t seed);
+void random_randint(Tensor& dst, int low, int high, std::uint64_t seed);
 void arange(Tensor& dst, float start, float step);
-void eye(Tensor& dst, std::uint32_t rows, std::uint32_t cols);
+void eye(Tensor& dst, std::size_t rows, std::size_t cols);
 void diag(Tensor& dst, const Tensor& diagonal);
 void max_pool2d(
     const Tensor& src,
@@ -206,6 +212,7 @@ void max_pool2d(
 void adaptive_avg_pool2d(const Tensor& src, Tensor& dst, int h_out, int w_out);
 Tensor multinomial(const Tensor& weights, int num_samples, bool replacement);
 std::pair<Tensor, Tensor> sort_1d_f32(const Tensor& values, bool descending);
+std::pair<Tensor, Tensor> sort(const Tensor& values, int dim, bool descending);
 
 // Exact finite per-axis quantiles of float32 [N,3], returned as min.xyz/max.xyz.
 // All six ranks are resolved on the GPU; only six floats are downloaded.

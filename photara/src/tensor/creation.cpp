@@ -1,3 +1,4 @@
+#include "photara_tensor/cuda/ops.hpp"
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/kernels.hpp"
 #include "photara_tensor/device_storage.hpp"
@@ -82,6 +83,15 @@ Tensor Tensor::arange(float first, float end, float step, Device device) {
         return result;
     }
 #endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device == Device::CUDA) {
+        auto result = empty({count}, device);
+        cuda::arange(result, first, step);
+        return result;
+    }
+#endif
+    if (device != Device::CPU)
+        throw TensorError("Requested tensor backend unavailable");
     std::vector<float> values(count);
     for (size_t i = 0; i < count; ++i)
         values[i] = first + i * step;
@@ -99,7 +109,7 @@ Tensor Tensor::eye(size_t rows, size_t columns, Device device) {
     }
 #endif
     if (device == Device::CUDA) {
-        tensor_ops::launch_eye(result.ptr<float>(), rows, columns, result.stream());
+        cuda::eye(result, rows, columns);
     } else {
         float* data = result.ptr<float>();
         for (size_t i = 0; i < std::min(rows, columns); ++i)
@@ -118,8 +128,7 @@ Tensor Tensor::uniform(TensorShape shape, float low, float high, Device device, 
                 return;
             }
 #endif
-            tensor_ops::launch_uniform(
-                out.ptr<float>(), out.numel(), low, high, seed, out.stream());
+            cuda::random_uniform(out, low, high, seed);
         });
 }
 
@@ -133,8 +142,7 @@ Tensor Tensor::normal(TensorShape shape, float mean, float sigma, Device device,
                 return;
             }
 #endif
-            tensor_ops::launch_normal(
-                out.ptr<float>(), out.numel(), mean, sigma, seed, out.stream());
+            cuda::random_normal(out, mean, sigma, seed);
         });
 }
 
@@ -150,7 +158,7 @@ Tensor Tensor::randint(TensorShape shape, int low, int high, Device device, Data
                 return;
             }
 #endif
-            tensor_ops::launch_randint(out.ptr<int>(), out.numel(), low, high, seed, out.stream());
+            cuda::random_randint(out, low, high, seed);
         });
 }
 
@@ -164,8 +172,7 @@ Tensor Tensor::bernoulli(TensorShape shape, float probability, Device device, Da
                 return;
             }
 #endif
-            tensor_ops::launch_bernoulli(
-                out.ptr<float>(), out.numel(), probability, seed, out.stream());
+            cuda::random_bernoulli(out, probability, seed);
         });
 }
 
@@ -177,14 +184,10 @@ Tensor Tensor::multinomial(const Tensor& weights, int samples, bool replacement)
     if (weights.device() == Device::Vulkan)
         return vulkan::multinomial(probabilities, samples, replacement);
 #endif
-    auto out = empty({size_t(samples)}, weights.device(), DataType::Int64);
-    if (!samples)
-        return out;
     if (weights.device() == Device::CUDA)
-        tensor_ops::launch_multinomial(
-            probabilities.ptr<float>(), out.ptr<int64_t>(), weights.numel(), samples, replacement,
-            ::photara::tensor::next_device_seed(), out.stream());
-    else {
+        return cuda::multinomial(probabilities, samples, replacement);
+    auto out = Tensor::empty({size_t(samples)}, Device::CPU, DataType::Int64);
+    if (samples) {
         auto values = probabilities.to_vector();
         auto random = ::photara::tensor::host_random();
         std::discrete_distribution<size_t> draw(values.begin(), values.end());

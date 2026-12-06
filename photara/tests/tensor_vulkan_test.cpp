@@ -115,36 +115,36 @@ void test_factory_and_roundtrip() {
     require(back.to_vector() == host, "cpu->vulkan");
 }
 
-void test_cat_index_squeeze() {
+void check_cat_index_squeeze(photara_tensor::Device device) {
     using namespace photara_tensor;
-    auto a = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F}, {1, 3}, Device::Vulkan);
-    auto b = Tensor::from_vector(std::vector<float>{4.F, 5.F, 6.F}, {1, 3}, Device::Vulkan);
+    auto a = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F}, {1, 3}, device);
+    auto b = Tensor::from_vector(std::vector<float>{4.F, 5.F, 6.F}, {1, 3}, device);
     auto cat = Tensor::cat({a, b}, 0);
     require(cat.shape() == TensorShape({2, 3}), "cat shape");
     const auto cat_values = cat.to_vector();
     require(cat_values == std::vector<float>({1.F, 2.F, 3.F, 4.F, 5.F, 6.F}), "cat values");
 
-    auto indices = Tensor::from_vector(std::vector<int>{1, 0}, {2}, Device::Vulkan);
+    auto indices = Tensor::from_vector(std::vector<int>{1, 0}, {2}, device);
     auto selected = cat.index_select(0, indices);
     require(selected.to_vector() == std::vector<float>({4.F, 5.F, 6.F, 1.F, 2.F, 3.F}),
             "index_select");
 
-    auto row = Tensor::from_vector(std::vector<float>{7.F, 8.F, 9.F}, {1, 3}, Device::Vulkan);
+    auto row = Tensor::from_vector(std::vector<float>{7.F, 8.F, 9.F}, {1, 3}, device);
     auto squeezed = row.squeeze(0);
     require(squeezed.ndim() == 1, "squeeze rank");
     require(squeezed.to_vector() == std::vector<float>({7.F, 8.F, 9.F}), "squeeze values");
 }
 
-void test_mask_and_convert() {
+void check_mask_and_convert(photara_tensor::Device device) {
     using namespace photara_tensor;
     auto mask = Tensor::from_vector(
-        std::vector<bool>{true, false, true, false, true}, {5}, Device::Vulkan);
+        std::vector<bool>{true, false, true, false, true}, {5}, device);
     auto inverted = !mask;
     require(inverted.to_vector_bool() == std::vector<bool>({false, true, false, true, false}),
             "logical_not");
 
     auto other = Tensor::from_vector(
-        std::vector<bool>{true, true, false, false, true}, {5}, Device::Vulkan);
+        std::vector<bool>{true, true, false, false, true}, {5}, device);
     auto both = mask.logical_and(other);
     require(both.to_vector_bool() == std::vector<bool>({true, false, false, false, true}),
             "logical_and");
@@ -152,7 +152,7 @@ void test_mask_and_convert() {
     auto nz = mask.nonzero().squeeze(1).to(DataType::Int32);
     require(nz.to_vector_int() == std::vector<int>({0, 2, 4}), "nonzero");
 
-    auto values = Tensor::from_vector(std::vector<float>{0.F, 1.F, 2.F, 0.F, 4.F}, {5}, Device::Vulkan);
+    auto values = Tensor::from_vector(std::vector<float>{0.F, 1.F, 2.F, 0.F, 4.F}, {5}, device);
     require(values.gt(0.F).to_vector_bool() ==
                 std::vector<bool>({false, true, true, false, true}),
             "gt scalar");
@@ -299,9 +299,9 @@ void test_compute_pool_pressure() {
     require(pool.free_bytes <= pool.budget_bytes, "retired compute slots retained excess cache");
 }
 
-void test_multinomial() {
+void check_multinomial(photara_tensor::Device device) {
     using namespace photara_tensor;
-    auto weights = Tensor::from_vector(std::vector<float>{0.F, 1.F, 0.F, 0.F}, {4}, Device::Vulkan);
+    auto weights = Tensor::from_vector(std::vector<float>{0.F, 1.F, 0.F, 0.F}, {4}, device);
     auto samples = Tensor::multinomial(weights, 8, true);
     require(samples.dtype() == DataType::Int64, "multinomial dtype");
     require(samples.numel() == 8, "multinomial count");
@@ -310,7 +310,7 @@ void test_multinomial() {
     }
 
     auto unique = Tensor::multinomial(
-        Tensor::from_vector(std::vector<float>{1.F, 1.F, 1.F}, {3}, Device::Vulkan), 3, false);
+        Tensor::from_vector(std::vector<float>{1.F, 1.F, 1.F}, {3}, device), 3, false);
     auto picked = unique.to_vector_int64();
     require(picked.size() == 3, "without-replacement size");
     std::vector<int> seen(3, 0);
@@ -321,24 +321,24 @@ void test_multinomial() {
     require(seen[0] == 1 && seen[1] == 1 && seen[2] == 1, "without-replacement unique");
 }
 
-void test_elementwise_and_where() {
+void check_elementwise_and_where(photara_tensor::Device device) {
     using namespace photara_tensor;
-    auto a = Tensor::from_vector(std::vector<float>{-1.F, 0.F, 1.F, 2.F}, {2, 2}, Device::Vulkan);
-    auto b = Tensor::from_vector(std::vector<float>{2.F, 3.F}, {1, 2}, Device::Vulkan);
+    auto a = Tensor::from_vector(std::vector<float>{-1.F, 0.F, 1.F, 2.F}, {2, 2}, device);
+    auto b = Tensor::from_vector(std::vector<float>{2.F, 3.F}, {1, 2}, device);
     require_vector_near((a + b).to_vector(), {1.F, 3.F, 3.F, 5.F}, 1e-5F, "broadcast add");
     require_vector_near(a.abs().to_vector(), {1.F, 0.F, 1.F, 2.F}, 1e-5F, "abs");
     require_vector_near(a.exp().log().to_vector(), a.to_vector(), 2e-5F, "exp/log");
     require_vector_near(a.clamp(0.F, 1.F).to_vector(), {0.F, 0.F, 1.F, 1.F}, 1e-5F,
                         "clamp");
     auto condition = a.gt(0.F);
-    auto selected = Tensor::where(condition, a, Tensor::zeros(a.shape(), Device::Vulkan));
+    auto selected = Tensor::where(condition, a, Tensor::zeros(a.shape(), device));
     require_vector_near(selected.to_vector(), {0.F, 0.F, 1.F, 2.F}, 1e-5F, "where");
 }
 
-void test_reduce_and_cumsum() {
+void check_reduce_and_cumsum(photara_tensor::Device device) {
     using namespace photara_tensor;
     auto a = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F, 4.F, 5.F, 6.F},
-                                 {2, 3}, Device::Vulkan);
+                                 {2, 3}, device);
     require_vector_near(a.sum(1).to_vector(), {6.F, 15.F}, 1e-5F, "sum dim1");
     require_vector_near(a.mean(0).to_vector(), {2.5F, 3.5F, 4.5F}, 1e-5F, "mean dim0");
     require_vector_near(a.max(1).to_vector(), {3.F, 6.F}, 1e-5F, "max dim1");
@@ -349,14 +349,14 @@ void test_reduce_and_cumsum() {
     constexpr std::array<int, 1> axis{1};
     require(a.argmax(axis).to_vector_int64() == std::vector<std::int64_t>({2, 2}), "argmax");
 
-    auto empty = Tensor::empty({0, 3}, Device::Vulkan);
+    auto empty = Tensor::empty({0, 3}, device);
     require_vector_near(empty.sum(0).to_vector(), {0.F, 0.F, 0.F}, 1e-5F, "empty sum");
-    auto scalar = Tensor::from_vector(std::vector<float>{7.F}, {}, Device::Vulkan);
+    auto scalar = Tensor::from_vector(std::vector<float>{7.F}, {}, device);
     require_vector_near(scalar.sum().to_vector(), {7.F}, 1e-5F, "scalar sum");
 
     constexpr std::size_t large_count = 1U << 20;
     auto large = Tensor::from_vector(std::vector<float>(large_count, 1.F), {large_count},
-                                     Device::Vulkan);
+                                     device);
     require_near(large.sum().to_vector()[0], static_cast<float>(large_count), 1e-3F,
                  "hierarchical full sum");
     require_near(large.mean().to_vector()[0], 1.F, 1e-6F, "hierarchical full mean");
@@ -457,7 +457,13 @@ void test_matmul_cat_and_indexing() {
                                  {3, 2}, Device::Vulkan);
     require_vector_near(a.mm(b).to_vector(), {58.F, 64.F, 139.F, 154.F}, 1e-4F, "mm");
 
-    for (const auto device : {Device::CPU, Device::Vulkan}) {
+    std::vector<Device> devices{Device::CPU, Device::Vulkan};
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    int cuda_devices = 0;
+    if (cudaGetDeviceCount(&cuda_devices) == cudaSuccess && cuda_devices > 0)
+        devices.push_back(Device::CUDA);
+#endif
+    for (const auto device : devices) {
         auto vector = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F}, {3}, device);
         auto dot = vector.dot(vector);
         require(dot.ndim() == 0, "dot returns a scalar");
@@ -488,30 +494,129 @@ void test_matmul_cat_and_indexing() {
     require_vector_near(filled.to_vector(), {2.F, 0.F, 1.F, 4.F, 0.F, 3.F}, 1e-5F, "scatter");
 }
 
-void test_mask_factory_and_pool() {
+void check_mask_factory_and_pool(photara_tensor::Device device) {
     using namespace photara_tensor;
-    auto values = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F, 4.F}, {4}, Device::Vulkan);
-    auto mask = Tensor::from_vector(std::vector<bool>{true, false, true, false}, {4}, Device::Vulkan);
+    auto values = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F, 4.F}, {4}, device);
+    auto mask = Tensor::from_vector(std::vector<bool>{true, false, true, false}, {4}, device);
     require_vector_near(values.masked_select(mask).to_vector(), {1.F, 3.F}, 1e-5F,
                         "masked_select");
     values.masked_fill_(mask, -2.F);
     require_vector_near(values.to_vector(), {-2.F, 2.F, -2.F, 4.F}, 1e-5F, "masked_fill");
 
-    auto random = Tensor::uniform({128}, -2.F, 3.F, Device::Vulkan);
+    auto random = Tensor::uniform({128}, -2.F, 3.F, device);
     for (float value : random.to_vector()) require(value >= -2.F && value < 3.F, "uniform range");
-    require_vector_near(Tensor::eye(3, Device::Vulkan).to_vector(),
+    require_vector_near(Tensor::eye(3, device).to_vector(),
                         {1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F, 1.F}, 1e-5F, "eye");
-    auto diagonal = Tensor::from_vector(std::vector<float>{2.F, 3.F}, {2}, Device::Vulkan);
+    auto diagonal = Tensor::from_vector(std::vector<float>{2.F, 3.F}, {2}, device);
     require_vector_near(Tensor::diag(diagonal).to_vector(), {2.F, 0.F, 0.F, 3.F}, 1e-5F,
                         "diag");
 
     auto image = Tensor::from_vector(
         std::vector<float>{1.F, 2.F, 3.F, 4.F, 5.F, 6.F, 7.F, 8.F, 9.F},
-        {1, 1, 3, 3}, Device::Vulkan);
+        {1, 1, 3, 3}, device);
     require_vector_near(image.max_pool2d(2, 1).to_vector(), {5.F, 6.F, 8.F, 9.F}, 1e-5F,
                         "max_pool2d");
     require_vector_near(image.adaptive_avg_pool2d(1, 1).to_vector(), {5.F}, 1e-5F,
                         "adaptive_avg_pool2d");
+}
+
+void check_backend_fallbacks(photara_tensor::Device device) {
+    using namespace photara_tensor;
+    auto values = Tensor::from_vector<int>({4, 1, 4, 3, 2, 1}, {2, 3}, device);
+    auto [sorted, order] = values.sort(1);
+    require(sorted.device() == device && order.device() == device, "sort stays on its backend");
+    require(sorted.to_vector_int() == std::vector<int>({1, 4, 4, 1, 2, 3}), "axis sort values");
+    require(order.to_vector_int64() == std::vector<int64_t>({1, 0, 2, 2, 1, 0}), "stable axis sort");
+
+    auto sparse = Tensor::from_vector<int>({0, 1, 2, 0}, {2, 2}, device);
+    require(sparse.nonzero().to_vector_int64() == std::vector<int64_t>({0, 1, 1, 0}),
+            "multidimensional nonzero");
+    auto keys = Tensor::from_vector<int>({1, 0, 0, 1}, {2, 2}, device);
+    require(values.gather(1, keys).to_vector_int() == std::vector<int>({1, 4, 3, 2}),
+            "multidimensional gather");
+    sparse.scatter_(0, keys, Tensor::full_like(sparse, 3), ScatterMode::Multiply);
+    require(sparse.to_vector_int() == std::vector<int>({0, 3, 6, 0}), "scatter multiply");
+
+    auto wide = Tensor::from_vector<int>({10, 20, 30}, {3}, device).to(DataType::Int64);
+    auto ids = Tensor::from_vector<int>({1, 1}, {2}, device);
+    auto increments = Tensor::from_vector<int>({2, 3}, {2}, device).to(DataType::Int64);
+    wide.index_add_(0, ids, increments);
+    require(wide.to_vector_int64() == std::vector<int64_t>({10, 25, 30}), "int64 scatter add");
+
+    auto base = Tensor::from_vector<float>(
+        {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, {3, 2, 2, 1, 1, 1, 1, 1, 1}, device);
+    auto view = base.slice(0, 1, 3).transpose(1, 2);
+    require_vector_near(view.to_vector(), {4, 6, 5, 7, 8, 10, 9, 11}, 0.F, "rank-nine pack");
+    view.copy_from(Tensor::from_vector<float>({12, 13, 14, 15, 16, 17, 18, 19}, view.shape(), device));
+    require_vector_near(base.to_vector(), {0, 1, 2, 3, 12, 14, 13, 15, 16, 18, 17, 19}, 0.F,
+                        "rank-nine strided copy with offset");
+    view.slice(1, 1, 2).fill_(7.F);
+    require_vector_near(base.to_vector(), {0, 1, 2, 3, 12, 7, 13, 7, 16, 7, 17, 7}, 0.F,
+                        "rank-nine strided fill");
+
+    auto matrix = Tensor::zeros({3, 3}, device);
+    auto column = matrix.slice(1, 1, 2);
+    auto source = values.to(DataType::Float32).slice(0, 1, 2).reshape({3, 1});
+    column.copy_from(source);
+    require_vector_near(matrix.to_vector(), {0, 3, 0, 0, 2, 0, 0, 1, 0}, 0.F,
+                        "strided copy with source and destination offsets");
+
+    auto mask = Tensor::zeros_bool({2, 3}, device);
+    mask.transpose(0, 1).set_bool({1, 0}, true);
+    require(mask.to_vector_bool() == std::vector<bool>({false, true, false, false, false, false}),
+            "single boolean write on a view");
+}
+
+#ifndef PHOTARA_TENSOR_NO_CUDA
+void check_cuda_cross_stream_fallbacks() {
+    using namespace photara_tensor;
+    struct Stream {
+        cudaStream_t value{};
+        Stream() { require(cudaStreamCreateWithFlags(&value, cudaStreamNonBlocking) == cudaSuccess,
+                           "create CUDA test stream"); }
+        ~Stream() { cudaStreamDestroy(value); }
+    } producer;
+    Tensor indices, selection;
+    {
+        ::photara::tensor::StreamScope scope(producer.value);
+        indices = Tensor::from_vector<int>({2, 0}, {2}, Device::CUDA);
+        selection = Tensor::from_vector<bool>({true, false, true}, {3}, Device::CUDA);
+    }
+    auto values = Tensor::from_vector<float>({3.F, 5.F, 7.F}, {3}, Device::CUDA);
+    auto zeros = Tensor::zeros_like(values);
+    require(indices.stream() != values.stream() && selection.stream() != values.stream(),
+            "test operands use distinct CUDA streams");
+    require_vector_near(values.index_select(0, indices).to_vector(), {7.F, 3.F}, 0.F,
+                        "cross-stream index select");
+    require_vector_near(Tensor::where(selection, values, zeros).to_vector(),
+                        {3.F, 0.F, 7.F}, 0.F, "cross-stream where");
+}
+#endif
+
+void test_shared_backend_ops() {
+    auto check = [](photara_tensor::Device device) {
+        check_cat_index_squeeze(device);
+        check_mask_and_convert(device);
+        check_multinomial(device);
+        check_elementwise_and_where(device);
+        check_reduce_and_cumsum(device);
+        check_mask_factory_and_pool(device);
+        check_backend_fallbacks(device);
+    };
+    check(photara_tensor::Device::Vulkan);
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    int count = 0;
+    if (cudaGetDeviceCount(&count) == cudaSuccess && count > 0) {
+        check(photara_tensor::Device::CUDA);
+        check_cuda_cross_stream_fallbacks();
+        using namespace photara_tensor;
+        auto cuda_values = Tensor::from_vector<float>({2.F, 7.F}, {2}, Device::CUDA);
+        auto vulkan_values = cuda_values.to(Device::Vulkan);
+        require_vector_near(vulkan_values.to(Device::CUDA).to_vector(), {2.F, 7.F}, 0.F,
+                            "CUDA/Vulkan transfer through host storage");
+        std::cout << "  shared CUDA operator checks passed\n";
+    }
+#endif
 }
 
 void test_sort_1d() {
@@ -717,19 +822,14 @@ int main() {
             test();
         };
         run("factory_and_roundtrip", test_factory_and_roundtrip);
-        run("cat_index_squeeze", test_cat_index_squeeze);
-        run("mask_and_convert", test_mask_and_convert);
         run("unpack_training_pixels", test_unpack_training_pixels);
         run("async_upload_ring", test_async_upload_ring);
         run("compute_submission_ring", test_compute_submission_ring);
         run("compute_pool_pressure", test_compute_pool_pressure);
-        run("multinomial", test_multinomial);
-        run("elementwise_and_where", test_elementwise_and_where);
-        run("reduce_and_cumsum", test_reduce_and_cumsum);
         run("fused_pointwise", test_fused_pointwise);
         run("fused_adam", test_fused_adam);
         run("matmul_cat_and_indexing", test_matmul_cat_and_indexing);
-        run("mask_factory_and_pool", test_mask_factory_and_pool);
+        run("shared_backend_ops", test_shared_backend_ops);
         run("sort_1d", test_sort_1d);
         run("radix_selection_and_remap", test_radix_selection_and_remap);
         run("panorama_sizes", test_panorama_sizes);

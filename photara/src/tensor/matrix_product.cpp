@@ -1,10 +1,10 @@
+#include <Eigen/Core>
 #include "photara_tensor/tensor.hpp"
-#include "photara_tensor/kernels.hpp"
+#include "photara_tensor/cuda/ops.hpp"
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
 #include "photara_tensor/vulkan/ops.hpp"
 #endif
 
-#include <Eigen/Core>
 
 namespace photara_tensor {
 namespace {
@@ -30,26 +30,21 @@ Tensor multiply_matrices(const Tensor& left, const Tensor& right) {
     if (left.device() == Device::Vulkan)
         return vulkan::matmul(left, right, false, batches);
 #endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (left.device() == Device::CUDA)
+        return cuda::matmul(left, right, false, batches);
+#endif
     Tensor a = left.contiguous();
     Tensor b = right.contiguous();
     Tensor output = Tensor::empty(shape, left.device(), DataType::Float32);
-    if (left.device() == Device::CUDA && left_batch && right_batch) {
-        tensor_ops::launch_sgemm_batched(a.ptr<float>(), b.ptr<float>(), output.ptr<float>(),
-                                         batches, rows, columns, inner, output.stream());
-        return output;
-    }
     using Matrix = Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
     for (size_t i = 0; i < batches; ++i) {
         const float* lhs = a.ptr<float>() + (left_batch ? i * rows * inner : 0);
         const float* rhs = b.ptr<float>() + (right_batch ? i * inner * columns : 0);
         float* dst = output.ptr<float>() + i * rows * columns;
-        if (left.device() == Device::CUDA) {
-            tensor_ops::launch_sgemm(lhs, rhs, dst, rows, columns, inner, output.stream());
-        } else {
-            Eigen::Map<Matrix> result(dst, rows, columns);
-            result.noalias() = Eigen::Map<const Matrix>(lhs, rows, inner) *
+        Eigen::Map<Matrix> result(dst, rows, columns);
+        result.noalias() = Eigen::Map<const Matrix>(lhs, rows, inner) *
                                Eigen::Map<const Matrix>(rhs, inner, columns);
-        }
     }
     return output;
 }

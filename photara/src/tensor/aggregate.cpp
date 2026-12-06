@@ -1,77 +1,27 @@
+#include "composite/ops.hpp"
+#include "photara_tensor/cuda/ops.hpp"
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/kernels.hpp"
 #include "photara_tensor/stream.hpp"
-#include "cuda_selection.hpp"
+#include "cuda/selection.hpp"
 #include <algorithm>
 #include <climits>
 #include <cmath>
 #include <numeric>
 
 namespace photara_tensor {
-Tensor Tensor::reduce(ReduceOp op, std::span<const int> requested_axes, bool keep_dims,
-                      bool unbiased) const {
-    if (!is_valid())
-        return {};
-    std::vector<int> axes(requested_axes.begin(), requested_axes.end());
-    if (axes.empty()) {
-        axes.resize(ndim());
-        std::iota(axes.begin(), axes.end(), 0);
-    }
-    std::vector<bool> reduced(ndim());
-    for (int& axis : axes) {
-        axis = resolve_dim(axis);
-        if (axis < 0 || size_t(axis) >= ndim() || reduced[axis])
-            throw std::invalid_argument("invalid reduction axes");
-        reduced[axis] = true;
-    }
-    size_t count = 1;
-    std::vector<size_t> dims;
-    for (size_t d = 0; d < ndim(); ++d) {
-        if (!reduced[d])
-            dims.push_back(size(d));
-        else {
-            count *= size(d);
-            if (keep_dims)
-                dims.push_back(1);
-        }
-    }
-    if (op == ReduceOp::Var || op == ReduceOp::Std) {
-        auto centered = *this - mean(axes, true);
-        auto var = centered.square().sum(axes, keep_dims).div(float(count) - int(unbiased));
-        return op == ReduceOp::Std ? var.sqrt() : var;
-    }
-    auto source = contiguous();
-#ifdef PHOTARA_TENSOR_HAS_VULKAN
-    if (device() == Device::Vulkan)
-        return vulkan::reduce(source, axes, keep_dims, static_cast<vulkan::ReduceKind>(op));
-#endif
+namespace {
+Tensor reduce_host(
+    const Tensor& source, ReduceOp op, const std::vector<bool>& reduced,
+    const std::vector<size_t>& dims, size_t count) {
     const bool predicate = op == ReduceOp::Any || op == ReduceOp::All;
     const bool index = op == ReduceOp::Argmin || op == ReduceOp::Argmax;
     const DataType type = predicate                            ? DataType::Bool
-                          : index || dtype() == DataType::Bool ? DataType::Int64
-                                                               : dtype();
-#ifndef PHOTARA_TENSOR_NO_CUDA
-    if (device() == Device::CUDA && dtype() == DataType::Float32 && op == ReduceOp::Argmax &&
-        axes.size() == ndim() && numel() && numel() <= INT_MAX) {
-        ::photara::tensor::StreamScope scope(source.stream());
-        auto index_result = empty(TensorShape(dims), device(), type);
-        ::photara::tensor::argmax_f32_cuda(source, index_result);
-        return index_result;
-    }
-#endif
-    auto result = empty(TensorShape(dims), device(), type);
-    if (device() == Device::CUDA && numel() && dtype() == DataType::Float32 &&
-        op <= ReduceOp::Prod && (axes.size() == 1 || axes.size() == ndim())) {
-        size_t inner = axes.size() == 1 ? source.stride(axes.front()) : 1;
-        tensor_ops::launch_warp_strided_reduce(
-            source.ptr<float>(), result.ptr<float>(), result.numel() / inner, count, inner, op,
-            result.stream());
-        return result;
-    }
-    if (device() != Device::CPU)
-        return cpu().reduce(op, axes, keep_dims, unbiased).to(device());
-    if (dtype() == DataType::Float16) {
-        auto r = to(DataType::Float32).reduce(op, axes, keep_dims, unbiased);
+                          : index || source.dtype() == DataType::Bool ? DataType::Int64
+                                                               : source.dtype();
+    auto result = Tensor::empty(TensorShape(dims), source.device(), type);
+    if (source.dtype() == DataType::Float16) {
+        auto r = reduce_host(source.to(DataType::Float32), op, reduced, dims, count);
         return r.to(type);
     }
     std::vector<long double> accum(
@@ -79,17 +29,17 @@ Tensor Tensor::reduce(ReduceOp op, std::span<const int> requested_axes, bool kee
     std::vector<int64_t> positions(result.numel());
     auto accumulate = [&]<class T>() {
         const T* data = source.ptr<T>();
-        for (size_t i = 0; i < numel(); ++i) {
+        for (size_t i = 0; i < source.numel(); ++i) {
             size_t in = i, out = 0, out_stride = 1, k = 0, k_stride = 1;
-            for (size_t d = ndim(); d-- > 0;) {
-                const size_t coordinate = in % size(d);
-                in /= size(d);
+            for (size_t d = source.ndim(); d-- > 0;) {
+                const size_t coordinate = in % source.size(d);
+                in /= source.size(d);
                 if (reduced[d]) {
                     k += coordinate * k_stride;
-                    k_stride *= size(d);
+                    k_stride *= source.size(d);
                 } else {
                     out += coordinate * out_stride;
-                    out_stride *= size(d);
+                    out_stride *= source.size(d);
                 }
             }
             auto& v = accum[out];
@@ -127,7 +77,7 @@ Tensor Tensor::reduce(ReduceOp op, std::span<const int> requested_axes, bool kee
             }
         }
     };
-    switch (dtype()) {
+    switch (source.dtype()) {
     case DataType::Int32:
         accumulate.template operator()<int>();
         break;
@@ -162,19 +112,61 @@ Tensor Tensor::reduce(ReduceOp op, std::span<const int> requested_axes, bool kee
     }
     return result;
 }
-float Tensor::norm(float p) const {
-    return is_valid() ? norm(p, std::span<const int>{}, false).item() : 0.f;
+} // namespace
+
+namespace {
+Tensor where_host(const Tensor& mask, const Tensor& a, const Tensor& b) {
+    auto out = Tensor::empty(mask.shape(), Device::CPU, a.dtype());
+    const size_t unit = dtype_size(a.dtype());
+    for (size_t i = 0; i < out.numel(); ++i) {
+        auto& src = mask.ptr<uint8_t>()[i] ? a : b;
+        std::memcpy(out.ptr<char>() + i * unit, src.ptr<char>() + i * unit, unit);
+    }
+    return out;
 }
-Tensor Tensor::norm(float p, std::span<const int> axes, bool keep) const {
-    if (p == 0)
-        return ne(0.f).to(DataType::Float32).sum(axes, keep);
-    if (std::isinf(p))
-        return p > 0 ? abs().max(axes, keep) : abs().min(axes, keep);
-    if (p == 2)
-        return square().sum(axes, keep).sqrt();
-    if (p == 1)
-        return abs().sum(axes, keep);
-    return abs().pow(p).sum(axes, keep).pow(1.f / p);
+} // namespace
+
+Tensor Tensor::reduce(ReduceOp op, std::span<const int> requested_axes, bool keep_dims,
+                      bool unbiased) const {
+    if (!is_valid())
+        return {};
+    std::vector<int> axes(requested_axes.begin(), requested_axes.end());
+    if (axes.empty()) {
+        axes.resize(ndim());
+        std::iota(axes.begin(), axes.end(), 0);
+    }
+    std::vector<bool> reduced(ndim());
+    for (int& axis : axes) {
+        axis = resolve_dim(axis);
+        if (axis < 0 || size_t(axis) >= ndim() || reduced[axis])
+            throw std::invalid_argument("invalid reduction axes");
+        reduced[axis] = true;
+    }
+    size_t count = 1;
+    std::vector<size_t> dims;
+    for (size_t d = 0; d < ndim(); ++d) {
+        if (!reduced[d])
+            dims.push_back(size(d));
+        else {
+            count *= size(d);
+            if (keep_dims)
+                dims.push_back(1);
+        }
+    }
+    if (op == ReduceOp::Var)
+        return composite::variance(*this, axes, keep_dims, unbiased, count);
+    if (op == ReduceOp::Std)
+        return composite::standard_deviation(*this, axes, keep_dims, unbiased, count);
+    auto source = contiguous();
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (device() == Device::Vulkan)
+        return vulkan::reduce(source, axes, keep_dims, static_cast<vulkan::ReduceKind>(op));
+#endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA)
+        return cuda::reduce(source, axes, keep_dims, static_cast<vulkan::ReduceKind>(op));
+#endif
+    return reduce_host(source, op, reduced, dims, count);
 }
 std::pair<Tensor, Tensor> Tensor::_broadcasted(const Tensor& rhs, bool cast) const {
     const auto target = broadcast_shape(rhs.shape());
@@ -201,24 +193,12 @@ Tensor Tensor::ternary(const Tensor& yes, const Tensor& no) const {
         return vulkan::where(mask, a, b);
 #endif
 #ifndef PHOTARA_TENSOR_NO_CUDA
-    if (device() == Device::CUDA && a.device() == Device::CUDA && b.device() == Device::CUDA &&
-        a.stream() == mask.stream() && b.stream() == mask.stream() &&
-        a.shape() == target && b.shape() == target && mask.shape() == target) {
-        ::photara::tensor::StreamScope scope(mask.stream());
-        auto out = empty(target, device(), a.dtype());
-        ::photara::tensor::select_values_cuda(mask, a, b, out);
-        return out;
-    }
+    if (device() == Device::CUDA)
+        return cuda::where(mask, a, b);
 #endif
     if (device() != Device::CPU)
-        return where(mask.cpu(), a.cpu(), b.cpu()).to(device());
-    auto out = empty(target, device(), a.dtype());
-    const size_t unit = dtype_size(a.dtype());
-    for (size_t i = 0; i < out.numel(); ++i) {
-        auto& src = mask.ptr<uint8_t>()[i] ? a : b;
-        std::memcpy(out.ptr<char>() + i * unit, src.ptr<char>() + i * unit, unit);
-    }
-    return out;
+        throw TensorError("Tensor backend unavailable");
+    return where_host(mask, a, b);
 }
 Tensor Tensor::cat(const std::vector<Tensor>& inputs, int axis) {
     if (inputs.empty())
@@ -257,6 +237,15 @@ Tensor Tensor::cat(const std::vector<Tensor>& inputs, int axis) {
         return out;
     }
 #endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (out.device() == Device::CUDA) {
+        if (axis == 0)
+            cuda::cat_dim0_into(out, inputs, reuse ? first.size(0) : 0);
+        else
+            cuda::cat_along(out, inputs, axis);
+        return out;
+    }
+#endif
     size_t offset = 0;
     for (size_t i = 0; i < inputs.size(); ++i) {
         const size_t next = offset + inputs[i].size(axis);
@@ -266,16 +255,14 @@ Tensor Tensor::cat(const std::vector<Tensor>& inputs, int axis) {
     }
     return out;
 }
-Tensor Tensor::stack(const std::vector<Tensor>& inputs, int axis) {
-    std::vector<Tensor> expanded;
-    for (auto& t : inputs)
-        expanded.push_back(t.unsqueeze(axis));
-    return cat(expanded, axis);
-}
 Tensor Tensor::clamp(float lo, float hi) const {
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::clamp(*this, lo, hi);
+#endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA)
+        return cuda::clamp(*this, lo, hi);
 #endif
     return pointwise(vulkan::ElementwiseOp::Maximum, nullptr, lo)
         .pointwise(vulkan::ElementwiseOp::Minimum, nullptr, hi);
