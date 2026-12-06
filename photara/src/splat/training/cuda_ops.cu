@@ -1,7 +1,7 @@
 #include "cuda_backend.hpp"
 #include "ops.hpp"
 #include "splat/drender/camera.h"
-#include "adc_backends.hpp"
+#include "densification/adc_backends.hpp"
 #include "fused_ssim.hpp"
 #include "optimizer_backends.hpp"
 #include "photara_tensor/profile.hpp"

@@ -51,7 +51,7 @@ terms do not fit the intended distribution.
 |---|---|---|---|
 | cxxopts | `photara/third_party/cxxopts` | MIT | Jarryd Beck, 2014–2022 |
 | Open3D marching-cubes tables | `photara/src/mvs/marching_cubes_const.hpp` | MIT | Open3D, 2018–2024 |
-| fused-ssim | `photara/src/splat/fused_ssim.cu` | MIT | Rahul Goel, 2024 (ported from fused-ssim) |
+| fused-ssim | `photara/src/splat/training/fused_ssim.cu` | MIT | Rahul Goel, 2024 (ported from fused-ssim) |
 | sam3.cpp | `third_party/sam3` | MIT | Pierre-Antoine Bannier, 2025–2026 |
 | ggml | `third_party/sam3/ggml` | MIT | The ggml authors, 2023–2026 |
 | stb_image / stb_image_write | `third_party/sam3/stb` | Public domain / MIT | Sean Barrett |

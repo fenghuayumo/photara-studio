@@ -1,6 +1,6 @@
-#include "cuda_backend.hpp"
+#include "training/cuda_backend.hpp"
 #include "bilateral_grid.hpp"
-#include "cuda_common.hpp"
+#include "training/cuda_common.hpp"
 
 #include <algorithm>
 #include <cstdint>

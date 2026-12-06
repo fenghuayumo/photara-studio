@@ -1,8 +1,8 @@
 #include "splat/trainer.hpp"
 #include "splat/formats.hpp"
 #include "formats/sog/formats_sog_xt.hpp"
-#include "bilateral_grid.hpp"
-#include "ppisp.hpp"
+#include "appearance/bilateral_grid.hpp"
+#include "appearance/ppisp.hpp"
 #include "dataset/training_data_loader.hpp"
 #include "core/logging.hpp"
 #include <algorithm>

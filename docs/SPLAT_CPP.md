@@ -31,21 +31,24 @@ sorting, blending, losses, backward, and optimizer updates execute on CUDA.
 ## 2. Source layout
 
 - `photara/include/splat/`: public model, camera, training, and mesh APIs.
-- `src/splat/rasterizer.cu`: Photara Tensor to `splat_drender` bridge.
-- `src/splat/cuda_ops.cu`: parameter activation, chain-rule gradients,
+- `src/splat/render/rasterizer.cu`: Photara Tensor to `splat_drender` bridge.
+- `src/splat/training/cuda_ops.cu`: parameter activation, chain-rule gradients,
   fused supervised losses, and fused Adam.
-- `src/splat/fused_ssim.cu`: 11×11 valid-window SSIM forward/backward.
-- `src/splat/bilateral_grid.cu`: spatially varying affine color correction.
-- `src/splat/ppisp.cu`: exposure, white balance, vignetting, and CRF models.
-- `src/splat/trainer.cpp`: initialization, topology changes, training, and
-  model I/O.
-- `src/splat/training_dispatch.*`: shared C++ execution boundary for training
+- `src/splat/training/fused_ssim.cu`: 11×11 valid-window SSIM forward/backward.
+- `src/splat/training/appearance/bilateral_grid.cu`: spatially varying affine
+  color correction.
+- `src/splat/training/appearance/ppisp.cu`: exposure, white balance, vignetting,
+  and CRF models.
+- `src/splat/training/trainer.cpp`: initialization, topology changes, training,
+  and model I/O.
+- `src/splat/training/training_dispatch.*`: shared C++ execution boundary for training
   loss, raster attachment policy, auxiliary normal renders, reference gradients,
   normal initialization, and SH updates. The trainer calls these common entry
   points; Vulkan's fused device loss is implemented in `training_dispatch_vulkan.cpp`.
-- `src/splat/ppisp.cpp`, `bilateral_grid.cpp`, and `focus_mask.cpp`: shared
-  dispatch for appearance correction and region masks. State creation uses the
-  requested backend; subsequent operations follow the state's device.
+- `src/splat/training/appearance/` (`ppisp.cpp` and `bilateral_grid.cpp`) and
+  `src/splat/training/focus_mask.cpp`: shared dispatch for appearance correction
+  and region masks. State creation uses the requested backend; subsequent
+  operations follow the state's device.
 - `src/splat/dataset/training_data_loader.cpp`: bounded decode, host/device caches,
   masks, alpha, depth, and neighbor data.
 - `src/splat/dataset/colmap.cpp`: imported camera and sparse-model loading.

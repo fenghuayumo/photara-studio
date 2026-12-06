@@ -1,7 +1,7 @@
 #include "ppisp.hpp"
 #include "bilateral_grid.hpp"
-#include "optimizer.hpp"
-#include "rasterizer_vulkan.hpp"
+#include "training/optimizer.hpp"
+#include "render/rasterizer_vulkan.hpp"
 
 #include "splat/drender/vulkan_api.h"
 #include "photara_tensor/vulkan/backend.hpp"

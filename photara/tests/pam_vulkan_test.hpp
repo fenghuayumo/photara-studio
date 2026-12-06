@@ -1,6 +1,6 @@
 #pragma once
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
-#include "../src/splat/rasterizer_vulkan.hpp"
+#include "../src/splat/render/rasterizer_vulkan.hpp"
 void test_pam_vulkan() {
     using namespace photara::splat;
     using photara_tensor::Device;

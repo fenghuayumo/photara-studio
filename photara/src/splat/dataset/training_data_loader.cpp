@@ -4,7 +4,7 @@
 
 #include "core/camera_projection.hpp"
 #include "io/image.hpp"
-#include "ops.hpp"
+#include "training/ops.hpp"
 #include "core/logging.hpp"
 #include "splat/trainer.hpp"
 

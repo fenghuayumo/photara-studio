@@ -2,8 +2,8 @@
 #include "splat/trainer.hpp"
 #include "core/camera_projection.hpp"
 #include "io/image.hpp"
-#include "../src/splat/adc_backends.hpp"
-#include "../src/splat/geometry_vulkan.hpp"
+#include "../src/splat/training/densification/adc_backends.hpp"
+#include "../src/splat/render/geometry_vulkan.hpp"
 #include "photara_tensor/vulkan/backend.hpp"
 #include <algorithm>
 #include <array>

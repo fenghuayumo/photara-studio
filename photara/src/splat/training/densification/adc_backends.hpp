@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ops.hpp"
+#include "../ops.hpp"
 
 namespace photara::splat::detail {
 

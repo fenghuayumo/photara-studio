@@ -1,6 +1,6 @@
 #include "vulkan_backend.hpp"
-#include "geometry_vulkan.hpp"
-#include "rasterizer_vulkan.hpp"
+#include "render/geometry_vulkan.hpp"
+#include "render/rasterizer_vulkan.hpp"
 #include "photara_tensor/vulkan/ops.hpp"
 #include "photara_tensor/vulkan/backend.hpp"
 

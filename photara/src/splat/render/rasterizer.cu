@@ -1,6 +1,6 @@
 #include "rasterizer_cuda.hpp"
 
-#include "ops.hpp"
+#include "training/ops.hpp"
 #include "photara_tensor/profile.hpp"
 
 #include "splat/drender/api.h"

@@ -2,10 +2,10 @@
 #include "dataset/priors/native_prior.hpp"
 #include "splat/trainer.hpp"
 #include "dataset/training_data_loader.hpp"
-#include "ops.hpp"
+#include "training/ops.hpp"
 #include "checkpoint.hpp"
 #if defined(PHOTARA_TENSOR_HAS_VULKAN)
-#include "geometry_vulkan.hpp"
+#include "render/geometry_vulkan.hpp"
 #include "photara_tensor/vulkan/ops.hpp"
 #endif
 #include "io/image.hpp"

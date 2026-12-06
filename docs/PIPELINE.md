@@ -86,7 +86,7 @@ optional MVS capabilities.
 | Depth fusion | `mvs.fuse` | `src/mvs/fuse.cpp` | dense cloud |
 | MVS mesh | `mvs.mesh_global_cgal` or `mvs.mesh.tsdf` | `mesh_cgal.cpp`, `mesh_tsdf.cpp` | mesh |
 | Mesh cleanup | `mvs.mesh_clean*` | `mesh_clean.cpp` | cleaned mesh |
-| 3DGS training | `splat iteration=...` logs | `src/splat/trainer.cpp`, CUDA kernels | Splat model |
+| 3DGS training | `splat iteration=...` logs | `src/splat/training/trainer.cpp`, CUDA kernels | Splat model |
 | Splat mesh | `mvs.mesh.tsdf` or `splat.pam` | `src/splat/mesh/mesh.cpp`, `src/splat/mesh/pam_mesh.cpp` | TSDF/PAM mesh |
 | Texture | `texture.*` | `src/texture/*`, `photara_drender` | OBJ/MTL/albedo |
 

@@ -1,6 +1,6 @@
-#include "../src/splat/igs_selection_cuda.hpp"
-#include "../src/splat/densification_igs.hpp"
-#include "../src/splat/densification_internal.hpp"
+#include "../src/splat/training/densification/igs_selection_cuda.hpp"
+#include "../src/splat/training/densification/densification_igs.hpp"
+#include "../src/splat/training/densification/densification_internal.hpp"
 #include "photara_tensor/cuda/ops.hpp"
 #include <cuda_runtime_api.h>
 #include <algorithm>

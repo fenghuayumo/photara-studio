@@ -1,7 +1,7 @@
 #include "splat/visualize.hpp"
 
 #include "core/camera_projection.hpp"
-#include "ops.hpp"
+#include "training/ops.hpp"
 #include "splat/rasterizer.hpp"
 #include "visualize_diagnostics.hpp"
 

@@ -1,5 +1,5 @@
-#include "cuda_backend.hpp"
-#include "vulkan_backend.hpp"
+#include "training/cuda_backend.hpp"
+#include "training/vulkan_backend.hpp"
 #include "photara_tensor/profile.hpp"
 
 #include <algorithm>

@@ -4,7 +4,7 @@
 #include "../src/splat/formats/sog/sog_vulkan.hpp"
 #include "../src/splat/formats/sog/sog_palette.hpp"
 #include "../src/splat/formats/sog/formats_sog_xt.hpp"
-#include "../src/splat/optimizer.hpp"
+#include "../src/splat/training/optimizer.hpp"
 #include "splat/rasterizer.hpp"
 #include "splat/trainer.hpp"
 #include "sfm/asfm.hpp"

@@ -1,10 +1,10 @@
 #include "splat/trainer.hpp"
 
 #include "core/logging.hpp"
-#include "ops.hpp"
+#include "training/ops.hpp"
 #include "pam_ops.hpp"
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
-#include "rasterizer_vulkan.hpp"
+#include "render/rasterizer_vulkan.hpp"
 #endif
 
 #include <Eigen/Geometry>

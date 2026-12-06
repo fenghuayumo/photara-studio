@@ -1,7 +1,7 @@
 #include "splat/rasterizer.hpp"
-#include "../src/splat/sh_adam_quant.hpp"
-#include "../src/splat/ops.hpp"
-#include "../src/splat/optimizer.hpp"
+#include "../src/splat/training/sh_adam_quant.hpp"
+#include "../src/splat/training/ops.hpp"
+#include "../src/splat/training/optimizer.hpp"
 #include <cuda_runtime_api.h>
 #include "photara_tensor/vulkan/backend.hpp"
 #include <algorithm>

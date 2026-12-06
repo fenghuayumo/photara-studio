@@ -2,7 +2,7 @@
 
 #include "core/logging.hpp"
 #include "densification_internal.hpp"
-#include "sh_adam_quant.hpp"
+#include "training/sh_adam_quant.hpp"
 #ifdef PHOTARA_HAS_CUDA_SPLAT
 #include "photara_tensor/cuda/ops.hpp"
 #endif

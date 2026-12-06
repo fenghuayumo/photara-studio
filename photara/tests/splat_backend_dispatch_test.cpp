@@ -1,7 +1,7 @@
-#include "../src/splat/ops.hpp"
-#include "../src/splat/bilateral_grid.hpp"
-#include "../src/splat/ppisp.hpp"
-#include "../src/splat/sh_adam_quant.hpp"
+#include "../src/splat/training/ops.hpp"
+#include "../src/splat/training/appearance/bilateral_grid.hpp"
+#include "../src/splat/training/appearance/ppisp.hpp"
+#include "../src/splat/training/sh_adam_quant.hpp"
 
 #include <cmath>
 #include <iostream>

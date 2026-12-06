@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ops.hpp"
+#include "../ops.hpp"
 #include "splat/options.hpp"
 
 #include "photara_tensor/tensor.hpp"

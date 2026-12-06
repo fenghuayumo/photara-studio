@@ -3,7 +3,7 @@
 #include "sfm/asfm.hpp"
 #include "splat/formats.hpp"
 #include "splat/trainer.hpp"
-#include "../photara/src/splat/densification_internal.hpp"
+#include "../photara/src/splat/training/densification/densification_internal.hpp"
 #include "../photara/src/splat/dataset/training_data_loader.hpp"
 
 #include <nlohmann/json.hpp>

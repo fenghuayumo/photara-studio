@@ -1,7 +1,7 @@
 #pragma once
 
-#include "ops.hpp"
-#include "sh_adam_quant.hpp"
+#include "../ops.hpp"
+#include "../sh_adam_quant.hpp"
 #include "mvs/types.hpp"
 #include "splat/options.hpp"
 #include "splat/types.hpp"

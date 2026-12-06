@@ -1,4 +1,4 @@
-#include "cuda_backend.hpp"
+#include "training/cuda_backend.hpp"
 #include "igs_selection_cuda.hpp"
 #include <cuda_runtime.h>
 #include <cub/device/device_radix_sort.cuh>

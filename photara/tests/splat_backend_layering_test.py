@@ -18,7 +18,7 @@ for path in source.rglob("*.cu"):
         if "vulkan" in include and include != "splat/cuda_vulkan_preview.hpp":
             errors.append(f"{path.name}: Vulkan implementation include {include}")
 
-trainer = (source / "trainer.cpp").read_text()
+trainer = (source / "training" / "trainer.cpp").read_text()
 if re.search(r"detail::\w+_(?:vulkan|cuda)\s*\(", trainer):
     errors.append("trainer.cpp: scheduler calls a concrete training backend")
 assert not errors, "\n".join(errors)

@@ -639,19 +639,19 @@ if(PHOTARA_ENABLE_FEATURES)
         # Shared C++ entry points are always compiled. Each optional backend
         # contributes implementations only; disabling CUDA never requires nvcc.
         add_library(photara_splat_backends STATIC
-            src/splat/focus_mask.cpp
-            src/splat/visualize.cpp
-            src/splat/training_dispatch.cpp
-            src/splat/ops.cpp
-            src/splat/sh_adam_quant.cpp
-            src/splat/ppisp.cpp
-            src/splat/bilateral_grid.cpp
-            src/splat/fused_ssim.cpp
+            src/splat/training/focus_mask.cpp
+            src/splat/render/visualize.cpp
+            src/splat/training/training_dispatch.cpp
+            src/splat/training/ops.cpp
+            src/splat/training/sh_adam_quant.cpp
+            src/splat/training/appearance/ppisp.cpp
+            src/splat/training/appearance/bilateral_grid.cpp
+            src/splat/training/fused_ssim.cpp
             src/splat/mesh/pam_ops.cpp
-            src/splat/sog_xt_training.cpp
-            src/splat/igs_selection.cpp
-            src/splat/adc_ops.cpp
-            src/splat/optimizer.cpp)
+            src/splat/training/sog_xt_training.cpp
+            src/splat/training/densification/igs_selection.cpp
+            src/splat/training/densification/adc_ops.cpp
+            src/splat/training/optimizer.cpp)
         target_include_directories(photara_splat_backends PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
             $<INSTALL_INTERFACE:include>
@@ -661,18 +661,18 @@ if(PHOTARA_ENABLE_FEATURES)
         set_target_properties(photara_splat_backends PROPERTIES POSITION_INDEPENDENT_CODE ON)
         if(PHOTARA_ENABLE_CUDA)
             target_sources(photara_splat_backends PRIVATE
-                src/splat/sog_xt_training.cu
-                src/splat/rasterizer.cu
+                src/splat/training/sog_xt_training.cu
+                src/splat/render/rasterizer.cu
                 src/splat/mesh/pam_cuda.cu
-                src/splat/sh_adam_quant.cu
-                src/splat/cuda_ops.cu
-                src/splat/igs_selection_cuda.cu
-                src/splat/bilateral_grid.cu
-                src/splat/ppisp.cu
-                src/splat/cuda_vulkan_preview.cu
-                src/splat/fused_ssim.cu
-                src/splat/focus_mask.cu
-                src/splat/visualize.cu)
+                src/splat/training/sh_adam_quant.cu
+                src/splat/training/cuda_ops.cu
+                src/splat/training/densification/igs_selection_cuda.cu
+                src/splat/training/appearance/bilateral_grid.cu
+                src/splat/training/appearance/ppisp.cu
+                src/splat/render/cuda_vulkan_preview.cu
+                src/splat/training/fused_ssim.cu
+                src/splat/training/focus_mask.cu
+                src/splat/render/visualize.cu)
             target_link_libraries(photara_splat_backends PUBLIC
                 splat_drender::splat_drender
                 CUDA::cudart)
@@ -689,26 +689,26 @@ if(PHOTARA_ENABLE_FEATURES)
 
         else()
             target_sources(photara_splat_backends PRIVATE
-                src/splat/cuda_vulkan_preview_unavailable.cpp)
+                src/splat/render/cuda_vulkan_preview_unavailable.cpp)
         endif()
 
         find_package(nlohmann_json CONFIG REQUIRED)
         find_package(yaml-cpp CONFIG REQUIRED)
         add_library(photara_splat
-            src/splat/rasterizer.cpp
+            src/splat/render/rasterizer.cpp
             src/splat/dataset/colmap.cpp
             src/splat/dataset/dataset.cpp
             src/splat/dataset/dataset_nerfstudio.cpp
             src/splat/dataset/dataset_colmap.cpp
             src/splat/dataset/dataset_openmvs.cpp
             src/splat/dataset/dataset_reality_capture.cpp
-            src/splat/densification.cpp
-            src/splat/densification_igs.cpp
-            src/splat/densification_adc_plus.cpp
-            src/splat/densification_strategies.cpp
+            src/splat/training/densification/densification.cpp
+            src/splat/training/densification/densification_igs.cpp
+            src/splat/training/densification/densification_adc_plus.cpp
+            src/splat/training/densification/densification_strategies.cpp
             src/splat/formats/formats.cpp
             src/splat/formats/sog/formats_sog_xt.cpp
-            src/splat/sog_xt_finetune.cpp
+            src/splat/training/sog_xt_finetune.cpp
             src/splat/formats/formats_glb.cpp
             src/splat/formats/formats_usdc.cpp
             src/splat/simplify.cpp
@@ -719,7 +719,7 @@ if(PHOTARA_ENABLE_FEATURES)
             src/splat/dataset/priors/prior.cpp
             src/splat/checkpoint.cpp
             src/splat/model_handoff.cpp
-            src/splat/trainer.cpp)
+            src/splat/training/trainer.cpp)
         add_library(Photara::Splat ALIAS photara_splat)
         if(PHOTARA_ENABLE_USDC)
             include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/PhotaraUsd.cmake")
@@ -762,40 +762,40 @@ if(PHOTARA_ENABLE_FEATURES)
         endif()
         if(TARGET splat_drender::vulkan)
             target_sources(photara_splat_backends PRIVATE
-                src/splat/training_dispatch_vulkan.cpp
-                src/splat/ops_vulkan.cpp
+                src/splat/training/training_dispatch_vulkan.cpp
+                src/splat/training/ops_vulkan.cpp
                 src/splat/mesh/pam_ops_vulkan.cpp
-                src/splat/sh_adam_quant_vulkan.cpp
-                src/splat/optimizer_vulkan.cpp
-                src/splat/colour_correction_vulkan.cpp
-                src/splat/rasterizer_vulkan.cpp
-                src/splat/geometry_vulkan.cpp
+                src/splat/training/sh_adam_quant_vulkan.cpp
+                src/splat/training/optimizer_vulkan.cpp
+                src/splat/training/appearance/colour_correction_vulkan.cpp
+                src/splat/render/rasterizer_vulkan.cpp
+                src/splat/render/geometry_vulkan.cpp
                 src/splat/mesh/pam_vulkan.cpp
                 src/splat/deployment_vulkan.cpp
-                src/splat/sog_xt_training_vulkan.cpp
-                src/splat/sog_xt_dispatch_vulkan.cpp
+                src/splat/training/sog_xt_training_vulkan.cpp
+                src/splat/training/sog_xt_dispatch_vulkan.cpp
                 src/splat/formats/sog/sog_vulkan.cpp
-                src/splat/adc_vulkan.cpp
-                src/splat/visualize_points_vulkan.cpp
-                src/splat/visualize_vulkan.cpp
-                src/splat/focus_mask_vulkan.cpp)
+                src/splat/training/densification/adc_vulkan.cpp
+                src/splat/render/visualize_points_vulkan.cpp
+                src/splat/render/visualize_vulkan.cpp
+                src/splat/training/focus_mask_vulkan.cpp)
             target_link_libraries(photara_splat_backends PUBLIC
                 splat_drender::vulkan)
             if(PHOTARA_VK_DXC AND PHOTARA_VK_CMAKE_DIR)
                 include("${PHOTARA_VK_CMAKE_DIR}/PhotaraVkShaders.cmake")
                 photara_vk_embed_hlsl(
                     TARGET photara_splat_backends
-                    SHADERS "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/adc_revised_noise.hlsl"
-                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/visualize_points.hlsl"
-                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/sog_xt_training.hlsl"
-                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/focus_mask.hlsl"
-                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/visualize_diagnostics.hlsl"
-                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/splat_geometry.hlsl"
+                    SHADERS "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/densification/adc_revised_noise.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/render/visualize_points.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/sog_xt_training.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/focus_mask.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/render/visualize_diagnostics.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/render/splat_geometry.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/mesh/pam_field.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/deployment.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/formats/sog/sog_cluster.hlsl"
-                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/adc_stats.hlsl"
-                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/adc_noise.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/densification/adc_stats.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/densification/adc_noise.hlsl"
                     PROFILE cs_6_0
                     ENV vulkan1.2
                     INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/splat"
@@ -812,7 +812,7 @@ if(PHOTARA_ENABLE_FEATURES)
                 add_test(NAME photara.splat.sog_xt_vulkan_adaptation
                     COMMAND photara_sog_xt_vulkan_test --sog-xt-vulkan-training-only)
             endif()
-            target_sources(photara_splat PRIVATE src/splat/photometric_loss.cpp)
+            target_sources(photara_splat PRIVATE src/splat/training/photometric_loss.cpp)
             target_link_libraries(photara_splat PUBLIC splat_drender::vulkan)
         endif()
         if(OpenMP_CXX_FOUND)

@@ -1,5 +1,5 @@
 #include "training_dispatch.hpp"
-#include "geometry_vulkan.hpp"
+#include "render/geometry_vulkan.hpp"
 #include "training_dispatch_backends.hpp"
 #include <Eigen/Geometry>
 #include "sh_adam_quant.hpp"

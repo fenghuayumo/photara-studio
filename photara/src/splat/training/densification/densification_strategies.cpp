@@ -2,7 +2,7 @@
 
 #include "densification_adc_plus.hpp"
 #include "densification_igs.hpp"
-#include "sh_adam_quant.hpp"
+#include "training/sh_adam_quant.hpp"
 #include "core/logging.hpp"
 
 #include "photara_tensor/cuda_runtime.hpp"

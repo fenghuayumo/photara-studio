@@ -1,6 +1,6 @@
 #pragma once
 #include "splat/rasterizer.hpp"
-#include "../src/splat/photometric_loss.hpp"
+#include "../src/splat/training/photometric_loss.hpp"
 #include "photara_tensor/vulkan/backend.hpp"
 #include <algorithm>
 #include <numeric>

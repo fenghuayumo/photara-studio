@@ -1,5 +1,5 @@
 #include "training_dispatch_backends.hpp"
-#include "geometry_vulkan.hpp"
+#include "render/geometry_vulkan.hpp"
 
 namespace photara::splat::detail {
 LossGradients compute_step_loss_vulkan(

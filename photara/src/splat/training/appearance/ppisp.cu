@@ -1,6 +1,6 @@
-#include "cuda_backend.hpp"
+#include "training/cuda_backend.hpp"
 #include "ppisp.hpp"
-#include "cuda_common.hpp"
+#include "training/cuda_common.hpp"
 
 #include <algorithm>
 #include <cmath>
