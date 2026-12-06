@@ -1,7 +1,7 @@
 #include "rasterizer_vulkan.hpp"
 
 #include "photara_tensor/vulkan/backend.hpp"
-#include "splat_drender/vulkan_api.h"
+#include "splat/drender/vulkan_api.h"
 
 #include <algorithm>
 #include <array>

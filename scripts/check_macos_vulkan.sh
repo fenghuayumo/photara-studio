@@ -2,20 +2,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${VULKAN_SDK:?Set VULKAN_SDK to the macOS SDK directory}"
-export PATH="$VULKAN_SDK/bin:$PATH"
-cmake -S third_party/splat_drender -B build/checks/splat-vulkan -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DSPLAT_DRENDER_ENABLE_CUDA=OFF -DSPLAT_DRENDER_ENABLE_VULKAN=ON
-cmake --build build/checks/splat-vulkan --parallel 8
-cmake -S photara/src/tensor -B build/checks/photara-tensor-vulkan -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DPHOTARA_TENSOR_BUILD_VULKAN_RUNTIME_ONLY=ON
-cmake --build build/checks/photara-tensor-vulkan --parallel 8
-c++ -std=c++20 photara/tests/vulkan_runtime_smoke.cpp \
-  -Iphotara/include -Ithird_party/splat_drender/include \
-  -Ithird_party/photara_vk/include -I"$VULKAN_SDK/include" \
-  build/checks/photara-tensor-vulkan/libphotara_tensor_vulkan_runtime.a \
-  build/checks/splat-vulkan/libsplat_drender_vulkan.a \
-  build/checks/splat-vulkan/photara_vk/libphotara_vk.a \
-  -L"$VULKAN_SDK/lib" -lvulkan -Wl,-rpath,"$VULKAN_SDK/lib" \
-  -o build/checks/splat-vulkan/vulkan-smoke
+export PATH="$VULKAN_SDK/bin${PHOTARA_DEPS_PREFIX:+:$PHOTARA_DEPS_PREFIX/bin}:$PATH"
+build_dir="${PHOTARA_VULKAN_CHECK_BUILD_DIR:-build/checks/photara-vulkan}"
+cmake -S . -B "$build_dir" -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${PHOTARA_DEPS_PREFIX:-}" \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-27.0}" \
+  -DPHOTARA_HNSWLIB_INCLUDE="${PHOTARA_HNSWLIB_INCLUDE:-}" \
+  -DPHOTARA_ENABLE_CUDA=OFF -DPHOTARA_ENABLE_SPLAT=ON \
+  -DPHOTARA_ENABLE_VULKAN_COMPUTE=ON -DPHOTARA_BUILD_STUDIO=OFF \
+  -DPHOTARA_ENABLE_TEXTURE=OFF -DPHOTARA_ENABLE_USDC=OFF \
+  -DPHOTARA_INFERENCE_VULKAN=OFF -DPHOTARA_BUILD_TESTS=ON -DBUILD_TESTING=ON "$@"
+cmake --build "$build_dir" --target photara_vulkan_runtime_smoke --parallel 8
 export VK_ICD_FILENAMES="$VULKAN_SDK/share/vulkan/icd.d/MoltenVK_icd.json"
-build/checks/splat-vulkan/vulkan-smoke
+ctest --test-dir "$build_dir" -R '^photara[.]splat[.]vulkan_runtime_smoke$' --output-on-failure

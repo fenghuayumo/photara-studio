@@ -13,7 +13,7 @@
 #include "../splat/densification.hpp"
 #include "sfm/asfm.hpp"
 
-#include "splat_drender/vulkan_api.h"
+#include "splat/drender/vulkan_api.h"
 #include "photara_tensor/vulkan/backend.hpp"
 
 #include <cuda_runtime.h>

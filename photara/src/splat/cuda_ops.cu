@@ -1,6 +1,6 @@
 #include "cuda_backend.hpp"
 #include "ops.hpp"
-#include "splat_drender/camera.h"
+#include "splat/drender/camera.h"
 #include "adc_backends.hpp"
 #include "fused_ssim.hpp"
 #include "optimizer_backends.hpp"

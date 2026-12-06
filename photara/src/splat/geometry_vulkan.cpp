@@ -2,7 +2,7 @@
 #include "rasterizer_vulkan.hpp"
 #include "splat_geometry.hlsl.embedded.hpp"
 #include "photara_vk/photara_vk.hpp"
-#include "splat_drender/vulkan_api.h"
+#include "splat/drender/vulkan_api.h"
 #include "photara_tensor/vulkan/backend.hpp"
 
 #include <algorithm>

@@ -3,9 +3,9 @@
 #include "ops.hpp"
 #include "photara_tensor/profile.hpp"
 
-#include "splat_drender/api.h"
-#include "splat_drender/buffers.h"
-#include "splat_drender/config.h"
+#include "splat/drender/api.h"
+#include "splat/drender/buffers.h"
+#include "splat/drender/config.h"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>

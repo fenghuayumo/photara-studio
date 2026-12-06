@@ -1,6 +1,6 @@
 """Format C++/CUDA with clang-format; normalize basic HLSL whitespace only.
 
-Usage: python scripts/format_code.py third_party/splat_drender
+Usage: python scripts/format_code.py photara/src/splat/drender photara/include/splat/drender
 """
 
 import argparse

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "fused_ssim.hpp"
-#include "splat_drender/vulkan_api.h"
+#include "splat/drender/vulkan_api.h"
 
 #include <cstdint>
 

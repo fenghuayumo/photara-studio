@@ -11,7 +11,7 @@
 #include <string>
 
 #if SPLAT_DRENDER_HAS_VULKAN
-#include "splat_drender/vulkan_api.h"
+#include "splat/drender/vulkan_api.h"
 #endif
 
 namespace splat_render {

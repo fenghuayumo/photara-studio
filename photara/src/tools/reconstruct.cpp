@@ -35,7 +35,7 @@
 #endif
 #endif
 #if defined(PHOTARA_HAS_SPLAT) && defined(PHOTARA_TENSOR_HAS_VULKAN)
-#include "splat_drender/vulkan_api.h"
+#include "splat/drender/vulkan_api.h"
 #include "photara_tensor/vulkan/backend.hpp"
 #endif
 #if defined(PHOTARA_HAS_TEXTURE)

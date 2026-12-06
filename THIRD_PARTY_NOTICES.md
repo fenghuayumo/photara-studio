@@ -41,7 +41,7 @@ terms do not fit the intended distribution.
 | Path | License | Copyright |
 |---|---|---|
 | Photara core, CLI, Photara Studio (`photara/`, `apps/`, `python/` except vendored code) | Apache-2.0 | Bingyang Hu |
-| `third_party/splat_drender` | Apache-2.0 (Photara rasterizer written for this project) | Bingyang Hu |
+| `photara/src/splat/drender` | Apache-2.0 (Photara rasterizer written for this project) | Bingyang Hu |
 | `third_party/photara_drender` | MIT | photara_drender contributors; see that tree's [LICENSE](third_party/photara_drender/LICENSE) |
 
 ## Vendored source

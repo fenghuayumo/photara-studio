@@ -1,4 +1,4 @@
-#include "splat_drender/vulkan_api.h"
+#include "splat/drender/vulkan_api.h"
 #include "splat_render/renderer.hpp"
 
 #include <algorithm>

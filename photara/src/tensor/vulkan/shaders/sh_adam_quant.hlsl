@@ -1,6 +1,6 @@
 #include "common.hlsli"
 
-// Same codec and row semantics as splat_drender/sh_adam_quant.cuh.
+// Same codec and row semantics as splat/drender/sh_adam_quant.cuh.
 // A fixed 32-thread workgroup owns a row, independent of subgroup width.
 struct PushConstants {
     uint rows, stride, active;

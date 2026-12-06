@@ -127,9 +127,9 @@ It builds Release only and creates a local
 `apps/icons/icon.png` and a local ad-hoc signature. Keep it alongside the build
 folder: dependencies are not bundled for distribution.
 
-All generated files live under `build/`. The main project builds its modules
-through CMake targets in that directory. Independent runtime checks use
-`build/checks/photara-tensor-vulkan` and `build/checks/splat-vulkan`.
+All generated files live under `build/`. With the same SDK and dependency
+paths, `scripts/check_macos_vulkan.sh` builds and runs the in-tree Vulkan
+runtime smoke test in `build/checks/photara-vulkan`.
 
 The macOS release script disables texture baking and USDC export and uses CPU
 inference. Launch Studio with:
@@ -691,14 +691,16 @@ formats, and the core geometry code uses Eigen, PoseLib, and Ceres.
 ├── docs/                        Architecture and implementation notes
 ├── photara/
 │   ├── include/                 Public C++ headers
+│   │   └── splat/drender/        Public rasterizer headers
 │   ├── src/                     BA, features, SfM, MVS, splat, texture, and tools
+│   │   └── splat/drender/        Differentiable Gaussian rasterizer
 │   ├── tests/                   Correctness and regression tests
 │   └── third_party/             Small source dependencies
 ├── python/                      nanobind module, utilities, and experiments
 ├── third_party/
 │   ├── photara_drender/         Texture and mesh-processing submodule
-│   ├── sam3/                    Native SAM implementation
-│   └── splat_drender/           Differentiable Gaussian rasterizer
+│   ├── photara_vk/              Vulkan runtime submodule
+│   └── sam3/                    Native SAM implementation
 ├── CMakeLists.txt
 ├── LICENSE
 ├── NOTICE
@@ -710,7 +712,7 @@ The public CMake targets are `Photara::BA`, `Photara::Features`,
 `Photara::Inference`, `Photara::SAM`, and `Photara::SAMCache` when
 their corresponding components are enabled.
 
-### Standalone C++ libraries
+### Standalone C++ tensor library
 
 Photara Tensor is defined in `photara/src/tensor` and exports
 `photara_tensor::photara_tensor`. Its public headers use the
@@ -734,9 +736,9 @@ find_package(photara_tensor CONFIG REQUIRED)
 target_link_libraries(my_tool PRIVATE photara_tensor::photara_tensor)
 ```
 
-The differentiable Gaussian rasterizer has its own CUDA and Vulkan targets,
-public device-buffer APIs and a standalone training example. See the
-[splat_drender build and integration guide](../third_party/splat_drender/README.md).
+Photara builds the differentiable Gaussian rasterizer as part of its splat
+training module. See the [rasterizer integration guide](../photara/src/splat/drender/README.md)
+for the CUDA and Vulkan code paths.
 
 Shared Vulkan/ggml inference and geometry-prior contracts are documented in
 [`docs/INFERENCE_ARCHITECTURE.md`](INFERENCE_ARCHITECTURE.md).

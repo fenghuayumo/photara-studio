@@ -3,7 +3,7 @@
 
 #include "cuda_common.hpp"
 #include "photara_tensor/profile.hpp"
-#include "splat_drender/sh_adam_quant.cuh"
+#include "splat/drender/sh_adam_quant.cuh"
 
 #include <stdexcept>
 

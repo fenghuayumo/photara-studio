@@ -628,13 +628,12 @@ if(PHOTARA_ENABLE_FEATURES)
         endif()
         set(PHOTARA_TENSOR_ENABLE_VULKAN ${PHOTARA_ENABLE_VULKAN_COMPUTE})
         set(PHOTARA_TENSOR_ENABLE_CUDA ${PHOTARA_ENABLE_CUDA})
-        set(SPLAT_DRENDER_ENABLE_CUDA ${PHOTARA_ENABLE_CUDA} CACHE BOOL "" FORCE)
         add_subdirectory(src/tensor)
         if(NOT TARGET photara_tensor::vulkan_runtime)
             set(SPLAT_DRENDER_ENABLE_VULKAN OFF)
         endif()
         add_subdirectory(
-            "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/splat_drender"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/drender"
             "${CMAKE_CURRENT_BINARY_DIR}/splat_drender")
 
         # Shared C++ entry points are always compiled. Each optional backend
@@ -1813,6 +1812,10 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
         add_test(NAME photara.splat.pruning_camera COMMAND photara_splat_test --speedy-camera-only)
         add_test(NAME photara.splat.popspa COMMAND photara_splat_test --popspa-only)
         if(TARGET splat_drender::vulkan)
+            add_executable(photara_vulkan_runtime_smoke tests/vulkan_runtime_smoke.cpp)
+            target_link_libraries(photara_vulkan_runtime_smoke PRIVATE
+                photara_tensor::vulkan_runtime splat_drender::vulkan)
+            add_test(NAME photara.splat.vulkan_runtime_smoke COMMAND photara_vulkan_runtime_smoke)
             # These tests require Vulkan only. CUDA reference comparisons are
             # registered separately, only when the CUDA backend is built.
             add_test(NAME photara.splat.vulkan_geometry
@@ -1839,7 +1842,7 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
         if(PHOTARA_ENABLE_CUDA AND TARGET splat_drender::vulkan)
             # Vulkan backend of splat_drender against the CUDA backend it mirrors.
             add_executable(photara_splat_vulkan_forward_test
-                "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/splat_drender/tests/vulkan_forward_compare.cpp")
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/drender/tests/vulkan_forward_compare.cpp")
             target_link_libraries(photara_splat_vulkan_forward_test PRIVATE Photara::Splat splat_drender::vulkan)
             if(WIN32)
                 add_custom_command(TARGET photara_splat_vulkan_forward_test POST_BUILD
@@ -2025,6 +2028,7 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
         photara_splat_deployment_test
         photara_splat_merge_test
         photara_splat_vulkan_forward_test
+        photara_vulkan_runtime_smoke
         photara_tensor_vulkan_test
         photara_features_test
         photara_video_frames_test
