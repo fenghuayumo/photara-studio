@@ -1,7 +1,7 @@
 <h1 align="center">Photara</h1>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg"></a>
   <a href="https://github.com/fenghuayumo/photara-studio/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/fenghuayumo/photara-studio?display_name=tag&sort=semver"></a>
   <img alt="Platform: Windows, Linux, macOS (Apple Silicon)" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%28Apple%20Silicon%29-informational">
 </p>
@@ -103,6 +103,12 @@ Contributions are welcome!
 
 ## License
 
-Photara is licensed under [Apache-2.0](LICENSE); see also [NOTICE](NOTICE).
-Third-party components and model weights have their own terms, including the
-[intrinsic/delight model license](docs/LICENSE-Intrinsic.md).
+Photara Studio is distributed as a whole under [GPL-3.0-or-later](LICENSE).
+This applies to the combined source code and binaries, including the integrated
+TinyTensor library derived from LichtFeld Studio.
+
+Existing [Apache-2.0](licenses/Apache-2.0.txt) grants for independently authored
+Photara code remain available. See [NOTICE](NOTICE) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and component
+licenses, including the [Intrinsic/Delight model license](docs/LICENSE-Intrinsic.md).
+See the [release license notice](LICENSE-RELEASES.md) for v0.3.0 through v0.9.0.

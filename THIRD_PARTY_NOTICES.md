@@ -1,7 +1,9 @@
 # Third-party notices
 
-Photara itself is copyright Bingyang Hu and is licensed under Apache-2.0.
-See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Photara Studio is distributed as a whole under [GPL-3.0-or-later](LICENSE).
+Photara's independently authored code is copyright Bingyang Hu, and existing
+[Apache-2.0](licenses/Apache-2.0.txt) grants for that code remain available.
+See [NOTICE](NOTICE) for attribution.
 
 This file lists third-party code, SDKs, and model weights that a Photara
 build can pull in. Licenses below are the upstream terms as of this writing.
@@ -36,7 +38,7 @@ default SIFT extractor is Photara's own CUDA implementation and does not link
 Changchang Wu's SiftGPU. Turn the remaining options off if the corresponding
 terms do not fit the intended distribution.
 
-## Photara-owned trees in this repository
+## Original licenses for Photara-owned trees
 
 | Path | License | Copyright |
 |---|---|---|
