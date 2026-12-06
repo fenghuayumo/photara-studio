@@ -160,7 +160,12 @@ OpacityProgressStats summarize_opacity_progress(
     const photara_tensor::Tensor& opacity_logits,
     const photara_tensor::Tensor& opacity_gradients);
 
-photara_tensor::Tensor unproject_depth_to_world(const photara_tensor::Tensor& depth, const Camera& camera);
+// The multi-view loss discards pixels outside the mask. Backends may mark
+// their coordinates invalid to skip the neighbour depth queries.
+photara_tensor::Tensor unproject_depth_to_world(
+    const photara_tensor::Tensor& depth,
+    const Camera& camera,
+    const photara_tensor::Tensor& reference_mask = {});
 
 void add_sample_depth_point_gradients(
     const Camera& reference_camera,

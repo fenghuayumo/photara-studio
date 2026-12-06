@@ -43,7 +43,8 @@ photara_tensor::Tensor compute_3d_filter_vulkan(
     float minimum_scale_factor);
 photara_tensor::Tensor unproject_depth_to_world_vulkan(
     const photara_tensor::Tensor& depth,
-    const Camera& camera);
+    const Camera& camera,
+    const photara_tensor::Tensor& reference_mask);
 void add_sample_depth_point_gradients_vulkan(
     const Camera& camera,
     const photara_tensor::Tensor& points,

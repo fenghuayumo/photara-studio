@@ -66,10 +66,9 @@ constexpr std::uint32_t kMaxCommandsPerBatch = 4096;
 // somewhat larger allowance: vkAllocateMemory churn is paid on the host, so
 // the hot per-step intermediates deserve more headroom than CUDA needs.
 constexpr std::size_t kDefaultPoolBudgetBytes = 64ULL << 20;
-// Upper bound for the adaptive budget. The previous heap/8 policy (up to
-// 8 GiB) held ~3 GiB of freed device buffers in steady state on a 24 GiB card
-// and showed up as Vulkan using 1-3 GiB more VRAM than the CUDA backend.
-constexpr std::size_t kMaxPoolBudgetBytes = 1ULL << 30;
+// Cap idle storage even on large heaps so the pool leaves room for the
+// renderer's live buffers as the training model grows.
+constexpr std::size_t kMaxPoolBudgetBytes = 512ULL << 20;
 
 // Pool key for a request. Snapping to 1/16 of the request's magnitude - a
 // constant within each power-of-two band - is what makes the pool reusable at

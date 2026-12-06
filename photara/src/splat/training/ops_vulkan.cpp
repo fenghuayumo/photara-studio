@@ -99,9 +99,9 @@ GeometryDistributionSummary vulkan_backend::summarize_geometry_distribution(
 
 photara_tensor::Tensor vulkan_backend::unproject_depth_to_world(
     const photara_tensor::Tensor& depth,
-    const Camera& camera) {
-
-    return unproject_depth_to_world_vulkan(depth, camera);
+    const Camera& camera,
+    const photara_tensor::Tensor& reference_mask) {
+    return unproject_depth_to_world_vulkan(depth, camera, reference_mask);
 }
 
 void vulkan_backend::add_sample_depth_point_gradients(

@@ -2057,9 +2057,12 @@ class SplatRasterizer::Impl {
         const std::scoped_lock lock(context_.dispatch_mutex);
         Buffer& transform_buffer = grow(multi_transform_, sizeof(transform));
         context_.write_buffer(transform_buffer, transform, sizeof(transform));
-        const auto output_count = multi_view_output_count(pixels);
-        Buffer& output = grow(multi_output_, output_count * sizeof(float));
-        zero_buffer(output, output_count * sizeof(float));
+        const VkDeviceSize output_bytes = multi_view_output_count(pixels) * sizeof(float);
+        // The gradients and terms are copied to the caller before the next phase.
+        phase_begin(phase_aligned(output_bytes));
+        Buffer output;
+        phase_slot(output, output_bytes);
+        zero_buffer(output, output_bytes);
         Push push{};
         push.u[0] = reference.width;
         push.u[1] = reference.height;
@@ -3100,7 +3103,8 @@ class SplatRasterizer::Impl {
     //   forward  — radix-sort scratch (five of the six lo/hi/val ping-pong
     //              buffers, histogram, compact scratch); the surviving value
     //              buffer that backward re-reads stays standalone,
-    //   loss     — the fused SSIM workspace,
+    //   queries  — depth-sample grouping scratch,
+    //   loss     — the fused SSIM workspace or packed multi-view output,
     //   backward — the per-Gaussian blend gradient and geometry loss scratch.
     // Phases never carry data between each other, every dispatch is separated
     // by a global memory barrier, and all work shares one queue, so binding
@@ -3118,6 +3122,11 @@ class SplatRasterizer::Impl {
     std::vector<std::pair<Buffer, std::uint32_t>> retired_arenas_;
     VkDeviceSize phase_offset_{};
     VkDeviceSize phase_alignment_{256};
+
+    VkDeviceSize phase_aligned(const VkDeviceSize bytes) const {
+        return (bytes + phase_alignment_ - 1) & ~(phase_alignment_ - 1);
+    }
+
     void phase_begin(const VkDeviceSize bytes) {
         phase_offset_ = 0;
         if (phase_arena_.size >= bytes)
@@ -3136,7 +3145,7 @@ class SplatRasterizer::Impl {
             drain_before_replace(view);
             view.destroy_owned();
         }
-        const VkDeviceSize aligned = (bytes + phase_alignment_ - 1) & ~(phase_alignment_ - 1);
+        const VkDeviceSize aligned = phase_aligned(bytes);
         require(phase_offset_ + aligned <= phase_arena_.size,
                 "Vulkan splat phase arena layout overflow");
         view.bind_view(phase_arena_, phase_offset_, bytes);
@@ -3339,15 +3348,24 @@ class SplatRasterizer::Impl {
                            push, div_up(count, k_depth_query_threads));
             return;
         }
-        Buffer& pixels = grow(sample_pixels_, count * 8ull);
-        Buffer& tiles = grow(sample_tiles_, count * 4ull);
+        // Only the counts and order must survive into depth-sample backward.
+        const VkDeviceSize pixel_bytes = count * 8ull;
+        const VkDeviceSize tile_bytes = count * 4ull;
+        const VkDeviceSize cursor_bytes = last_tiles_ * 4ull;
+        phase_begin(phase_aligned(pixel_bytes) + phase_aligned(tile_bytes) +
+                    phase_aligned(cursor_bytes));
+        Buffer pixels;
+        Buffer tiles;
+        Buffer cursors;
+        phase_slot(pixels, pixel_bytes);
+        phase_slot(tiles, tile_bytes);
+        phase_slot(cursors, cursor_bytes);
         Buffer& counts =
             grow(sample_counts_,
                  static_cast<std::uint64_t>(last_tiles_ + scan_scratch_uints(last_tiles_)) * 4ull);
         Buffer& order = grow(sample_order_, count * 4ull);
-        Buffer& cursors = grow(sample_cursors_, last_tiles_ * 4ull);
         zero_buffer(counts, last_tiles_ * 4ull);
-        zero_buffer(cursors, last_tiles_ * 4ull);
+        zero_buffer(cursors, cursor_bytes);
         const std::vector<VkDescriptorBufferInfo> group_buffers{
             descriptor(*frame_camera_), descriptor(points, count * 12ull),
             descriptor(pixels),         descriptor(tiles),
@@ -3703,11 +3721,8 @@ class SplatRasterizer::Impl {
     Buffer model_grad_;
     SplatBufferView sample_world_points_;
     Buffer sample_points_;
-    Buffer sample_pixels_;
-    Buffer sample_tiles_;
     Buffer sample_counts_;
     Buffer sample_order_;
-    Buffer sample_cursors_;
     Buffer sample_f_;
     Buffer sample_u_;
     Buffer sample_loss_;

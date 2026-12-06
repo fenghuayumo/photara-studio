@@ -29,6 +29,21 @@ Camera camera() {
     c.world_to_camera = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     return c;
 }
+
+void masked_depth_query_test() {
+    auto c = camera();
+    c.width = 4;
+    c.height = 1;
+    const auto depth = Tensor::from_vector({2.F, 2.F, 2.F, 2.F}, {1, 4}, gpu);
+    const auto mask = Tensor::from_vector({0.F, .5F, .75F, 1.F}, {1, 4}, gpu);
+    const auto baseline = detail::unproject_depth_to_world_vulkan(depth, c, {}).to_vector();
+    const auto masked = detail::unproject_depth_to_world_vulkan(depth, c, mask).to_vector();
+    for (std::size_t i = 0; i < masked.size(); ++i) {
+        require(i < 6 ? std::isnan(masked[i]) : masked[i] == baseline[i],
+                "Masked depth unprojection changed a foreground query or retained a background query");
+    }
+}
+
 GaussianModel model(unsigned n) {
     GaussianModel m;
     m.sh_degree = 0;
@@ -53,6 +68,30 @@ GaussianModel model(unsigned n) {
     m.opacity_logits = Tensor::full({n, 1}, -4.F, gpu);
     return m;
 }
+
+void zero_depth_query_gradient_test() {
+    using photara_tensor::TensorShape;
+    auto m = model(1);
+    m.means = Tensor::from_vector({0.F, 0.F, 2.F}, {1, 3}, gpu);
+    m.opacity_logits = Tensor::full({1, 1}, 4.F, gpu);
+    const auto points = Tensor::from_vector(
+        {0.F, 0.F, 2.F, .02F, .01F, 2.F}, {2, 3}, gpu);
+    Rasterizer rasterizer;
+    RasterizeOptions options;
+    options.point_depth_bracket = .8F;
+    const auto sampled = rasterizer.sample_depth(m, points, camera(), options);
+    require(sampled.inside.to_vector_int() == std::vector<int>{1, 1},
+            "Zero gradient test requires valid depth queries");
+    const auto upstream = Tensor::from_vector({.2F, -.1F, .3F, 0.F, 0.F, 0.F}, {2, 3}, gpu);
+    const auto gradients = rasterizer.sample_depth_backward(m, sampled, upstream);
+    const auto point_gradients = gradients.points.to_vector();
+    require(gradients.points.shape() == TensorShape{2, 3} &&
+                point_gradients[3] == 0.F && point_gradients[4] == 0.F && point_gradients[5] == 0.F,
+            "Zero upstream depth gradient must leave the point gradient zero");
+    require(std::isfinite(point_gradients[0]) && std::abs(point_gradients[0]) > 1e-6F,
+            "The neighbouring nonzero gradient must survive");
+}
+
 void points_test() {
     auto m = model(1025);
     auto positions = m.means.to_vector();
@@ -376,6 +415,8 @@ int main() {
     int status = 0;
     std::thread worker([&] {
         try {
+            masked_depth_query_test();
+            zero_depth_query_gradient_test();
             points_test();
             noise_test();
             supervision_test();

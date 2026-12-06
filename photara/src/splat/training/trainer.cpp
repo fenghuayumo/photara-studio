@@ -1715,8 +1715,9 @@ GaussianModel Trainer::train_impl(
                                                             ? adaptive_multi_view_options
                                                         : multi_view_tail ? tail_multi_view_options
                                                                           : options_;
-            const auto world_points =
-                detail::unproject_depth_to_world(rendered.median_depth, geometry_target.camera);
+            const auto world_points = detail::unproject_depth_to_world(
+                rendered.median_depth, geometry_target.camera,
+                geometry_target.has_mask ? geometry_target.mask : photara_tensor::Tensor{});
             cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_unproject);
             const DepthSampleResult sampled =
                 rasterizer.sample_depth(model, world_points, neighbour.camera, raster_options);

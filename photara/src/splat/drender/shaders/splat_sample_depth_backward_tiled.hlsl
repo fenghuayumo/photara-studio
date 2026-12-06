@@ -80,22 +80,31 @@ void main(uint3 group_id : SV_GroupID, uint lane : SV_GroupIndex) {
         bool owned = batch + lane < point_end;
         uint i = owned ? order[batch + lane] : 0u;
         uint last = owned && sample_u[point_count + i] != 0u ? min(sample_u[i], end - begin) : 0u;
-        float3 world = float3(points[3u * i], points[3u * i + 1u], points[3u * i + 2u]);
-        float3 t =
-            xform_point(world, camera[0], camera[1], camera[2], camera[4], camera[5], camera[6],
-                        camera[8], camera[9], camera[10], camera[12], camera[13], camera[14]);
-        Projection pr =
-            project_camera(t, mode, int(width), int(height), fx, fy, cx, cy, k1, k2, k3, k4);
-        if (!pr.valid)
-            last = 0u;
+        float3 dl = 0.0f;
+        Projection pr = (Projection)0;
+        if (last != 0u) {
+            dl = float3(loss_points[3u * i], loss_points[3u * i + 1u], loss_points[3u * i + 2u]);
+            if (all(dl == 0.0f)) {
+                last = 0u;
+            } else {
+                float3 world = float3(points[3u * i], points[3u * i + 1u], points[3u * i + 2u]);
+                float3 t = xform_point(
+                    world, camera[0], camera[1], camera[2], camera[4], camera[5], camera[6],
+                    camera[8], camera[9], camera[10], camera[12], camera[13], camera[14]);
+                pr = project_camera(t, mode, int(width), int(height), fx, fy, cx, cy, k1, k2, k3, k4);
+                if (!pr.valid)
+                    last = 0u;
+            }
+        }
         if (lane == 0u)
             gs_last = 0u;
         GroupMemoryBarrierWithGroupSync();
-        InterlockedMax(gs_last, last);
+        const uint wave_last = WaveActiveMax(last);
+        if (WaveIsFirstLane())
+            InterlockedMax(gs_last, wave_last);
         GroupMemoryBarrierWithGroupSync();
         uint limit = gs_last;
         float median = sample_f[3u * point_count + i];
-        float3 dl = float3(loss_points[3u * i], loss_points[3u * i + 1u], loss_points[3u * i + 2u]);
         float3 ray = pixel_unit_ray(pr.pixel_x, pr.pixel_y, mode, fx, fy, cx, cy, k1, k2, k3, k4);
         float d_depth = dot(ray, dl);
         float2 dxy = 0.0f;

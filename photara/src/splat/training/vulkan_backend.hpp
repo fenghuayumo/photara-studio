@@ -41,7 +41,10 @@ MultiViewLoss add_multi_view_loss(
 
 GeometryDistributionSummary summarize_geometry_distribution(const GaussianModel& model);
 
-photara_tensor::Tensor unproject_depth_to_world(const photara_tensor::Tensor& depth, const Camera& camera);
+photara_tensor::Tensor unproject_depth_to_world(
+    const photara_tensor::Tensor& depth,
+    const Camera& camera,
+    const photara_tensor::Tensor& reference_mask);
 
 void add_sample_depth_point_gradients(
     const Camera& reference_camera,

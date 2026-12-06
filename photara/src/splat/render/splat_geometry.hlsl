@@ -13,6 +13,7 @@ struct Push {
     uint camera_count, euclidean;
     uint camera_model;
     float k1, k2, k3, k4;
+    uint has_reference_mask;
 };
 [[vk::push_constant]] Push pc;
 
@@ -222,7 +223,10 @@ void main(uint3 tid : SV_DispatchThreadID) {
     } else if (pc.mode == 3u) {
         float d = input0[i];
         float3 p = float3(asfloat(0x7fc00000u), asfloat(0x7fc00000u), asfloat(0x7fc00000u));
-        if (d > 0.0f && !isinf(d))
+        // The multi-view loss discards these pixels. Mark them invalid before
+        // the neighbour rasterizer builds its depth query tile lists.
+        bool outside_mask = pc.has_reference_mask != 0u && input1[i] <= 0.5f;
+        if (!outside_mask && d > 0.0f && !isinf(d))
             p = camera_to_world(
                 ray(i % pc.width, i / pc.width) * d -
                 float3(camera_data[12], camera_data[13], camera_data[14]));

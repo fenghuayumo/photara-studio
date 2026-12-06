@@ -15,8 +15,9 @@ struct Push {
     std::uint32_t camera_count{}, euclidean{};
     std::uint32_t camera_model{};
     float k1{}, k2{}, k3{}, k4{};
+    std::uint32_t has_reference_mask{};
 };
-static_assert(sizeof(Push) == 68);
+static_assert(sizeof(Push) == 72);
 
 void launch(Push push, const std::array<photara_tensor::Tensor, 6>& tensors);
 Push camera_push(std::uint32_t mode, const Camera& camera);

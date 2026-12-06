@@ -200,10 +200,13 @@ OpacityProgressStats summarize_opacity_progress(
         "summarize_opacity_progress: this operation requires the CUDA backend");
 }
 
-photara_tensor::Tensor unproject_depth_to_world(const photara_tensor::Tensor& depth, const Camera& camera) {
+photara_tensor::Tensor unproject_depth_to_world(
+    const photara_tensor::Tensor& depth,
+    const Camera& camera,
+    const photara_tensor::Tensor& reference_mask) {
 #if defined(PHOTARA_TENSOR_HAS_VULKAN)
     if (depth.device() == photara_tensor::Device::Vulkan)
-        return vulkan_backend::unproject_depth_to_world(depth, camera);
+        return vulkan_backend::unproject_depth_to_world(depth, camera, reference_mask);
 #endif
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     if (depth.device() == photara_tensor::Device::CUDA)

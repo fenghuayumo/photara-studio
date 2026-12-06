@@ -213,12 +213,20 @@ Tensor compute_3d_filter_vulkan(
     return result;
 }
 
-Tensor unproject_depth_to_world_vulkan(const Tensor& depth, const Camera& camera) {
-    const auto push = camera_push(3, camera);
+Tensor unproject_depth_to_world_vulkan(
+    const Tensor& depth, const Camera& camera, const Tensor& reference_mask) {
+    auto push = camera_push(3, camera);
     if (depth.numel() != push.count)
         throw std::invalid_argument("Vulkan depth unprojection shape mismatch");
+    if (reference_mask.is_valid()) {
+        if (reference_mask.device() != device ||
+            reference_mask.dtype() != photara_tensor::DataType::Float32 ||
+            reference_mask.numel() != push.count || !reference_mask.is_contiguous())
+            throw std::invalid_argument("Vulkan depth unprojection requires a dense float32 mask");
+        push.has_reference_mask = 1;
+    }
     auto points = Tensor::empty({std::size_t{push.count}, std::size_t{3}}, device);
-    launch(push, {depth, {}, matrix(camera), points, {}, {}});
+    launch(push, {depth, reference_mask, matrix(camera), points, {}, {}});
     return points;
 }
 

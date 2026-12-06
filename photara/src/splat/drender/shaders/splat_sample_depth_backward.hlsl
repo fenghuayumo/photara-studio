@@ -65,6 +65,9 @@ void main(uint3 dispatch_id : SV_DispatchThreadID) {
     uint last = sample_u[i];
     if (last == 0u || sample_u[point_count + i] == 0u)
         return;
+    float3 dl = float3(loss_points[3u * i], loss_points[3u * i + 1u], loss_points[3u * i + 2u]);
+    if (all(dl == 0.0f))
+        return;
     float3 world = float3(points[3u * i], points[3u * i + 1u], points[3u * i + 2u]);
     float3 t = xform_point(world, camera[0], camera[1], camera[2], camera[4], camera[5], camera[6],
                            camera[8], camera[9], camera[10], camera[12], camera[13], camera[14]);
@@ -78,7 +81,6 @@ void main(uint3 dispatch_id : SV_DispatchThreadID) {
     uint end = ranges[2u * (ty * tiles_x + tx) + 1u];
     last = min(last, end - begin);
     float median = sample_f[3u * point_count + i];
-    float3 dl = float3(loss_points[3u * i], loss_points[3u * i + 1u], loss_points[3u * i + 2u]);
     float3 ray = pixel_unit_ray(pr.pixel_x, pr.pixel_y, mode, fx, fy, cx, cy, k1, k2, k3, k4);
     float d_depth = dot(ray, dl);
     float2 dxy = 0.0f;
