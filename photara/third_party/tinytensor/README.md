@@ -1,6 +1,8 @@
 # TinyTensor
 
-A lightweight tensor library extracted from a larger project, adapted for use as a standalone third-party library.
+TinyTensor is derived from the tensor library in [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio).
+The upstream tensor code is copyright © 2025 LichtFeld Studio Authors and is licensed under [GPL-3.0-or-later](../../../LICENSE).
+Photara adapted the library for standalone use.
 
 ## Overview
 
@@ -17,7 +19,7 @@ TinyTensor provides GPU-accelerated tensor operations with CUDA support, similar
 
 ## Namespace Migration
 
-This library was originally part of a larger codebase using the `lfs::core` namespace. All code has been migrated to use the `tinytensor` namespace:
+Photara renamed the original LichtFeld Studio namespaces as follows:
 
 - `lfs::core` → `tinytensor`
 - `lfs::core::tensor_ops` → `tinytensor::tensor_ops`

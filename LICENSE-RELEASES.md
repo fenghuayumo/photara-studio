@@ -11,8 +11,9 @@ combined work under [GPL-3.0-or-later](LICENSE), covering the combined source
 code and linked binaries. See [LICENSE](LICENSE) for the full GPLv3 text.
 
 Photara's independently authored code is copyright (c) 2026 Bingyang Hu.
-Existing [Apache-2.0](licenses/Apache-2.0.txt) grants for that code remain
-available. TinyTensor includes [OffsetAllocator](https://github.com/sebbbi/OffsetAllocator),
+
+
+TinyTensor includes [OffsetAllocator](https://github.com/sebbbi/OffsetAllocator),
 copyright (c) 2023 Sebastian Aaltonen, under the
 [MIT license](https://github.com/sebbbi/OffsetAllocator/blob/main/LICENSE).
 See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
