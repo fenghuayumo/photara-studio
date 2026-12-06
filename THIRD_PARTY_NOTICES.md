@@ -1,8 +1,9 @@
 # Third-party notices
 
-Photara's independently authored source is copyright Bingyang Hu. See
-[LICENSE](LICENSE) and [NOTICE](NOTICE) for this branch and the tensor source
-and release history below for earlier distributions.
+Photara Studio is distributed as a whole under [GPL-3.0-or-later](LICENSE).
+Photara's independently authored code is copyright Bingyang Hu, and existing
+[Apache-2.0](licenses/Apache-2.0.txt) grants for that code remain available.
+See [NOTICE](NOTICE) for attribution.
 
 This file lists third-party code, SDKs, and model weights that a Photara
 build can pull in. Licenses below are the upstream terms as of this writing.
@@ -36,7 +37,7 @@ default SIFT extractor is Photara's own CUDA implementation and does not link
 Changchang Wu's SiftGPU. Turn the remaining options off if the corresponding
 terms do not fit the intended distribution.
 
-## Photara-owned trees in this repository
+## Original licenses for Photara-owned trees
 
 | Path | License | Copyright |
 |---|---|---|
@@ -137,7 +138,7 @@ Full texts for some nested components live next to those trees:
 Photara Studio v0.3.0 through v0.9.0 bundled TinyTensor, which adapted
 GPL-3.0-or-later source from LichtFeld Studio. Copyright © 2025 LichtFeld Studio
 Authors. The old code also included MIT-licensed OffsetAllocator, copyright ©
-2023 Sebastian Aaltonen. The [historical release notice](https://github.com/fenghuayumo/photara-studio/blob/d782d6bdbd91f4da91b8aa60c1adfa166c38f5f9/LICENSE-RELEASES.md)
+2023 Sebastian Aaltonen. The [historical release notice](LICENSE-RELEASES.md)
 documents the combined distribution license and tagged source revisions.
 
 The current tensor build takes its sources from `photara/src/tensor` and
