@@ -98,21 +98,6 @@ void chain_parameter_gradients(
     const photara_tensor::Tensor& grad_opacities,
     ModelGradients& gradients);
 
-LossGradients compute_training_loss(
-    const RenderResult& rendered,
-    const TrainingView& target,
-    const TrainingOptions& options,
-    const bool collect_scalar_terms,
-    const bool depth_normal_active,
-    const bool need_geometry_gradients,
-    const bool ai_prior_active);
-
-LossGradients compute_normal_field_loss(
-    const RenderResult& rendered,
-    const Camera& camera,
-    const float weight,
-    const bool collect_scalar_terms);
-
 void add_sh_regularization(
     const photara_tensor::Tensor& sh,
     photara_tensor::Tensor& gradient,

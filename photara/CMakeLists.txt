@@ -642,6 +642,7 @@ if(PHOTARA_ENABLE_FEATURES)
             src/splat/training/focus_mask.cpp
             src/splat/render/visualize.cpp
             src/splat/training/training_dispatch.cpp
+            src/splat/training/training_loss.cpp
             src/splat/training/ops.cpp
             src/splat/training/sh_adam_quant.cpp
             src/splat/training/appearance/ppisp.cpp
@@ -666,6 +667,7 @@ if(PHOTARA_ENABLE_FEATURES)
                 src/splat/mesh/pam_cuda.cu
                 src/splat/training/sh_adam_quant.cu
                 src/splat/training/cuda_ops.cu
+                src/splat/training/training_loss_cuda.cu
                 src/splat/training/optimizer_cuda.cu
                 src/splat/training/densification/igs_selection_cuda.cu
                 src/splat/training/appearance/bilateral_grid.cu
@@ -763,7 +765,7 @@ if(PHOTARA_ENABLE_FEATURES)
         endif()
         if(TARGET splat_drender::vulkan)
             target_sources(photara_splat_backends PRIVATE
-                src/splat/training/training_dispatch_vulkan.cpp
+                src/splat/training/training_loss_vulkan.cpp
                 src/splat/training/ops_vulkan.cpp
                 src/splat/mesh/pam_ops_vulkan.cpp
                 src/splat/training/sh_adam_quant_vulkan.cpp

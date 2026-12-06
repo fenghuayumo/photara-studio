@@ -1,4 +1,5 @@
 #include "geometry_vulkan.hpp"
+#include "geometry_vulkan_dispatch.hpp"
 #include "rasterizer_vulkan.hpp"
 #include "splat_geometry.hlsl.embedded.hpp"
 #include "photara_vk/photara_vk.hpp"
@@ -13,18 +14,16 @@
 #include <stdexcept>
 
 namespace photara::splat::detail {
-namespace {
-using photara_tensor::Tensor;
-constexpr auto device = photara_tensor::Device::Vulkan;
-struct Push {
-    std::uint32_t mode{}, count{}, width{}, height{};
-    float fx{}, fy{}, cx{}, cy{}, weight{}, focal{};
-    std::uint32_t camera_count{}, euclidean{};
-    std::uint32_t camera_model{};
-    float k1{}, k2{}, k3{}, k4{};
-};
-static_assert(sizeof(Push) == 68);
 
+using photara_tensor::Tensor;
+using vulkan_geometry::Push;
+using vulkan_geometry::camera_push;
+using vulkan_geometry::device;
+using vulkan_geometry::geometry_gradients;
+using vulkan_geometry::launch;
+using vulkan_geometry::matrix;
+
+namespace {
 struct Backend {
     photara::vk::Device device;
     photara::vk::ComputePipeline pipeline;
@@ -58,7 +57,9 @@ Backend& backend() {
     return value;
 }
 
-void launch(Push push, const std::array<Tensor, 6>& tensors) {
+} // namespace
+
+void vulkan_geometry::launch(Push push, const std::array<Tensor, 6>& tensors) {
     if (push.count == 0)
         return;
     photara_tensor::vulkan::submit_async();
@@ -84,7 +85,7 @@ void launch(Push push, const std::array<Tensor, 6>& tensors) {
         (groups + 65534u) / 65535u);
     vk.ring.submit();
 }
-Push camera_push(std::uint32_t mode, const Camera& camera) {
+Push vulkan_geometry::camera_push(std::uint32_t mode, const Camera& camera) {
     if ((camera.model != CameraModel::pinhole &&
          !((mode == 0 || mode == 9 || mode == 11 || mode == 12) && uses_native_splat_projection(camera.model))) || camera.width == 0 || camera.height == 0 ||
         !(camera.fx > 0.F) || !(camera.fy > 0.F))
@@ -102,17 +103,18 @@ Push camera_push(std::uint32_t mode, const Camera& camera) {
     push.k1=camera.k1; push.k2=camera.k2; push.k3=camera.k3; push.k4=camera.k4;
     return push;
 }
-Tensor matrix(const Camera& camera) {
+Tensor vulkan_geometry::matrix(const Camera& camera) {
     return Tensor::from_vector(
         std::vector<float>(camera.world_to_camera.begin(), camera.world_to_camera.end()),
         {std::size_t{16}}, device);
 }
-void geometry_gradients(const RenderResult& rendered, LossGradients& gradients) {
+void vulkan_geometry::geometry_gradients(const RenderResult& rendered, LossGradients& gradients) {
     if (!gradients.depth.is_valid())
         gradients.depth = Tensor::zeros_like(rendered.median_depth);
     if (!gradients.normal.is_valid())
         gradients.normal = Tensor::zeros_like(rendered.normal);
 }
+namespace {
 splat_drender::vulkan::SplatBufferView buffer(const Tensor& tensor) {
     if (!tensor.is_valid())
         return {};
@@ -177,164 +179,6 @@ Tensor normal_features_backward_vulkan(const Tensor& features, const Tensor& gra
     push.count = static_cast<std::uint32_t>(features.shape()[0]);
     launch(push, {features, gradient, {}, result, {}, {}});
     return result;
-}
-
-LossGradients compute_normal_field_loss_vulkan(
-    const RenderResult& rendered,
-    const Camera& camera,
-    float weight,
-    bool collect_scalar_terms) {
-    auto push = camera_push(9, camera);
-    if (!rendered.median_depth.is_valid() || !rendered.normal.is_valid() ||
-        rendered.median_depth.numel() != push.count || rendered.color.numel() != 3u * push.count)
-        throw std::invalid_argument(
-            "Normal field loss requires matching color and depth attachments");
-    LossGradients result{
-        Tensor::zeros_like(rendered.color), Tensor::zeros_like(rendered.alpha),
-        Tensor::zeros_like(rendered.median_depth), Tensor::zeros_like(rendered.normal)};
-    if (!(weight > 0.F))
-        return result;
-    push.weight = weight;
-    push.camera_count = collect_scalar_terms;
-    auto terms = collect_scalar_terms ? Tensor::zeros({std::size_t{push.count}}, device) : Tensor{};
-    launch(
-        push,
-        {rendered.median_depth, rendered.color, matrix(camera), result.depth, result.color, terms});
-    if (collect_scalar_terms) {
-        result.normal_value = terms.sum().to_vector()[0];
-        result.total = result.normal_value;
-    }
-    return result;
-}
-
-void add_depth_normal_loss_vulkan(
-    const RenderResult& rendered,
-    const Camera& camera,
-    float weight,
-    LossGradients& gradients,
-    bool collect_scalar_terms) {
-    if (!rendered.median_depth.is_valid() || !rendered.normal.is_valid()) {
-        if (weight > 0.F)
-            throw std::invalid_argument("Vulkan depth-normal loss requires geometry attachments");
-        return;
-    }
-    geometry_gradients(rendered, gradients);
-    if (!(weight > 0.F))
-        return;
-    auto push = camera_push(0, camera);
-    push.weight = weight;
-    push.camera_count = collect_scalar_terms;
-    auto terms = collect_scalar_terms ? Tensor::zeros({std::size_t{push.count}}, device) : Tensor{};
-    launch(
-        push,
-        {rendered.median_depth, rendered.normal, {}, gradients.depth, gradients.normal, terms});
-    if (collect_scalar_terms) {
-        const float value = terms.sum().to_vector()[0];
-        gradients.normal_value += value;
-        gradients.total += value;
-    }
-}
-
-void add_alpha_mask_loss_vulkan(
-    const RenderResult& rendered,
-    const TrainingView& target,
-    const TrainingOptions& options,
-    LossGradients& gradients,
-    bool collect_scalar_terms) {
-    // Missing rays are not evidence of empty space; validity masks must never
-    // supervise opacity, even if transparent mode was selected for the dataset.
-    if (!options.use_mask || !target.has_mask || target.mask_is_validity ||
-        options.alpha_mode != AlphaMode::transparent || !(options.match_alpha_weight > 0.F))
-        return;
-    const std::size_t count = static_cast<std::size_t>(target.camera.width) * target.camera.height;
-    if (count == 0 || count > std::numeric_limits<std::uint32_t>::max())
-        throw std::invalid_argument("Invalid Vulkan transparent mask dimensions");
-    for (const auto* tensor : {&rendered.alpha, &target.mask})
-        if (!tensor->is_valid() || tensor->device() != device ||
-            tensor->dtype() != photara_tensor::DataType::Float32 || !tensor->is_contiguous() ||
-            tensor->numel() != count)
-            throw std::invalid_argument(
-                "Missing or mismatched Vulkan transparent alpha/mask tensors");
-    Push push;
-    push.mode = 13;
-    push.count = static_cast<std::uint32_t>(count);
-    push.weight = options.match_alpha_weight;
-    push.camera_count = collect_scalar_terms;
-    gradients.alpha = Tensor::empty(rendered.alpha.shape(), device);
-    const auto terms = collect_scalar_terms ? Tensor::empty({count}, device) : Tensor{};
-    launch(push, {rendered.alpha, target.mask, {}, gradients.alpha, {}, terms});
-    if (collect_scalar_terms) {
-        const float value = terms.sum().to_vector()[0];
-        gradients.alpha_value += value;
-        gradients.total += value;
-    }
-}
-
-static void add_supervision_loss_vulkan(
-    const RenderResult& rendered,
-    const TrainingView& target,
-    const TrainingOptions& options,
-    LossGradients& gradients,
-    bool collect_scalar_terms, bool mvs) {
-    if (!(options.lambda_d > 0.F || options.lambda_n > 0.F))
-        return;
-    auto push = camera_push(11, target.camera);
-    const auto check = [&](const Tensor& tensor, std::size_t count) {
-        if (!tensor.is_valid() || tensor.device() != device || !tensor.is_contiguous() ||
-            tensor.dtype() != photara_tensor::DataType::Float32 || tensor.numel() != count)
-            throw std::invalid_argument("Missing or mismatched Vulkan AI prior maps");
-    };
-    geometry_gradients(rendered, gradients);
-    const bool mask = target.has_mask && (options.use_mask || target.mask_is_validity);
-    if (mask)
-        check(target.mask, push.count);
-    push.euclidean = (mask ? 1u : 0u) | (mvs ? 2u : 0u);
-    push.camera_count = collect_scalar_terms;
-    push.focal = options.geometry_epsilon;
-    const auto terms =
-        collect_scalar_terms ? Tensor::zeros({std::size_t{push.count}}, device) : Tensor{};
-    if (options.lambda_d > 0.F) {
-        check(rendered.median_depth, push.count);
-        check(target.depth, push.count);
-        push.weight = options.lambda_d;
-        launch(
-            push, {rendered.median_depth, target.depth, target.mask, gradients.depth, {}, terms});
-        if (collect_scalar_terms) {
-            const float value = terms.sum().to_vector()[0];
-            gradients.depth_value += value;
-            gradients.total += value;
-        }
-    }
-    if (options.lambda_n > 0.F) {
-        check(rendered.normal, 3ull * push.count);
-        check(target.normal, 3ull * push.count);
-        push.mode = 12;
-        push.weight = options.lambda_n;
-        // A separate zeroed term image is necessary when the depth dispatch
-        // skipped pixels that are valid in the independent normal prior.
-        const auto normal_terms =
-            collect_scalar_terms ? Tensor::zeros({std::size_t{push.count}}, device) : Tensor{};
-        launch(
-            push,
-            {rendered.normal, target.normal, target.mask, gradients.normal, {}, normal_terms});
-        if (collect_scalar_terms) {
-            const float value = normal_terms.sum().to_vector()[0];
-            gradients.normal_value += value;
-            gradients.total += value;
-        }
-    }
-}
-
-void add_prior_loss_vulkan(const RenderResult& r,const TrainingView& t,const TrainingOptions& o,
-    LossGradients& g,bool collect) {
-    add_supervision_loss_vulkan(r,t,o,g,collect,false);
-}
-void add_mvs_loss_vulkan(const RenderResult& r,const TrainingView& t,const TrainingOptions& o,
-    LossGradients& g,bool collect) {
-    auto weights=o;
-    weights.lambda_d=o.use_mvs_depth?o.depth_weight:0.F;
-    weights.lambda_n=o.use_mvs_normals?o.normal_weight:0.F;
-    add_supervision_loss_vulkan(r,t,weights,g,collect,true);
 }
 
 Tensor compute_3d_filter_vulkan(

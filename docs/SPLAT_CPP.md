@@ -32,8 +32,10 @@ sorting, blending, losses, backward, and optimizer updates execute on CUDA.
 
 - `photara/include/splat/`: public model, camera, training, and mesh APIs.
 - `src/splat/render/rasterizer.cu`: Photara Tensor to `splat_drender` bridge.
-- `src/splat/training/cuda_ops.cu`: parameter activation, chain-rule gradients,
-  and fused supervised losses.
+- `src/splat/training/cuda_ops.cu`: parameter activation and chain-rule gradients.
+- `src/splat/training/training_loss.cpp`: shared training loss entry points,
+  with backend implementations in `training_loss_cuda.cu` and
+  `training_loss_vulkan.cpp`.
 - `src/splat/training/optimizer.cpp`: shared Adam entry points, with backend
   implementations in `optimizer_cuda.cu` and `optimizer_vulkan.cpp`.
 - `src/splat/training/fused_ssim.cu`: 11×11 valid-window SSIM forward/backward.
@@ -43,10 +45,9 @@ sorting, blending, losses, backward, and optimizer updates execute on CUDA.
   and CRF models.
 - `src/splat/training/trainer.cpp`: initialization, topology changes, training,
   and model I/O.
-- `src/splat/training/training_dispatch.*`: shared C++ execution boundary for training
-  loss, raster attachment policy, auxiliary normal renders, reference gradients,
-  normal initialization, and SH updates. The trainer calls these common entry
-  points; Vulkan's fused device loss is implemented in `training_dispatch_vulkan.cpp`.
+- `src/splat/training/training_dispatch.*`: shared C++ execution boundary for
+  raster attachment policy, auxiliary normal renders, reference gradients,
+  normal initialization, and SH updates.
 - `src/splat/training/appearance/` (`ppisp.cpp` and `bilateral_grid.cpp`) and
   `src/splat/training/focus_mask.cpp`: shared dispatch for appearance correction
   and region masks. State creation uses the requested backend; subsequent

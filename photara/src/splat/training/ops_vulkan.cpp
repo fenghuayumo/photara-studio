@@ -1,6 +1,5 @@
 #include "vulkan_backend.hpp"
 #include "render/geometry_vulkan.hpp"
-#include "render/rasterizer_vulkan.hpp"
 #include "photara_tensor/vulkan/ops.hpp"
 #include "photara_tensor/vulkan/backend.hpp"
 
@@ -129,47 +128,6 @@ void vulkan_backend::add_sample_depth_model_gradients(
     model_gradients.opacity_logits.copy_from(
         model_gradients.opacity_logits.add(sample_gradients.model.opacity_logits));
     return;
-}
-
-LossGradients vulkan_backend::compute_training_loss(
-    const RenderResult& rendered,
-    const TrainingView& target,
-    const TrainingOptions& options,
-    const bool collect_scalar_terms,
-    const bool depth_normal_active,
-    const bool need_geometry_gradients,
-    const bool ai_prior_active) {
-
-    LossGradients result;
-    result.alpha = photara_tensor::Tensor::zeros_like(rendered.alpha);
-    if (options.photometric_weight > 0.F) {
-        const bool mask = target.has_mask && (options.use_mask || target.mask_is_validity);
-        result.rgb = vulkan_photometric_loss(
-            rendered, target.rgb, target.mask, mask, options.ssim_weight,
-            options.photometric_weight, collect_scalar_terms, &result.color);
-        result.total = result.rgb;
-    } else {
-        result.color = photara_tensor::Tensor::zeros_like(rendered.color);
-    }
-    add_alpha_mask_loss_vulkan(rendered, target, options, result, collect_scalar_terms);
-    if (need_geometry_gradients)
-        add_depth_normal_loss_vulkan(
-            rendered, target.camera, depth_normal_active ? options.depth_normal_weight : 0.F,
-            result, collect_scalar_terms);
-    if (options.use_mvs_depth || options.use_mvs_normals)
-        add_mvs_loss_vulkan(rendered, target, options, result, collect_scalar_terms);
-    if (ai_prior_active && (options.lambda_d > 0.F || options.lambda_n > 0.F))
-        add_prior_loss_vulkan(rendered, target, options, result, collect_scalar_terms);
-    return result;
-}
-
-LossGradients vulkan_backend::compute_normal_field_loss(
-    const RenderResult& rendered,
-    const Camera& camera,
-    const float weight,
-    const bool collect_scalar_terms) {
-
-    return compute_normal_field_loss_vulkan(rendered, camera, weight, collect_scalar_terms);
 }
 
 void vulkan_backend::add_geometry_regularization(

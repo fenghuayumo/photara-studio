@@ -1,34 +1,10 @@
 #include "training_dispatch.hpp"
 #include "render/geometry_vulkan.hpp"
-#include "training_dispatch_backends.hpp"
 #include <Eigen/Geometry>
 #include "sh_adam_quant.hpp"
 #include <cmath>
 
 namespace photara::splat::detail {
-LossGradients compute_step_loss(
-    const Rasterizer& rasterizer,
-    const RenderResult& rendered,
-    const RenderResult& loss_render,
-    const TrainingView& target,
-    const TrainingView& geometry_target,
-    const TrainingOptions& options,
-    bool report_progress,
-    bool depth_normal_active,
-    bool allocate_geometry_gradients,
-    bool ai_prior_active,
-    bool owned_color_gradient) {
-#if defined(PHOTARA_TENSOR_HAS_VULKAN)
-    if (target.rgb.device() == photara_tensor::Device::Vulkan)
-        return compute_step_loss_vulkan(
-            rasterizer, rendered, loss_render, target, geometry_target, options, report_progress,
-            depth_normal_active, allocate_geometry_gradients, ai_prior_active,
-            owned_color_gradient);
-#endif
-    return compute_training_loss(
-        loss_render, geometry_target, options, report_progress, depth_normal_active,
-        allocate_geometry_gradients, ai_prior_active);
-}
 photara_tensor::Tensor normal_features_from_smallest_axis(const GaussianModel& model) {
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (model.means.device() == photara_tensor::Device::Vulkan)

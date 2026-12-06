@@ -52,21 +52,6 @@ void add_sample_depth_model_gradients(
     const DepthSampleGradients& sample_gradients,
     ModelGradients& model_gradients);
 
-LossGradients compute_training_loss(
-    const RenderResult& rendered,
-    const TrainingView& target,
-    const TrainingOptions& options,
-    const bool collect_scalar_terms,
-    const bool depth_normal_active,
-    const bool need_geometry_gradients,
-    const bool ai_prior_active);
-
-LossGradients compute_normal_field_loss(
-    const RenderResult& rendered,
-    const Camera& camera,
-    const float weight,
-    const bool collect_scalar_terms);
-
 void add_geometry_regularization(
     const GaussianModel& model,
     ModelGradients& gradients,

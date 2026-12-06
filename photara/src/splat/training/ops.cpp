@@ -189,6 +189,8 @@ GeometryDistributionSummary summarize_geometry_distribution(const GaussianModel&
 OpacityProgressStats summarize_opacity_progress(
     const photara_tensor::Tensor& opacity_logits,
     const photara_tensor::Tensor& opacity_gradients) {
+    if (opacity_logits.numel() == 0 && opacity_gradients.numel() == 0)
+        return {};
 
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     if (opacity_logits.device() == photara_tensor::Device::CUDA)
@@ -281,49 +283,6 @@ void chain_parameter_gradients(
             model, activated, grad_scales, grad_quaternions, grad_opacities, gradients);
 #endif
     throw std::runtime_error("chain_parameter_gradients: this operation requires the CUDA backend");
-}
-
-LossGradients compute_training_loss(
-    const RenderResult& rendered,
-    const TrainingView& target,
-    const TrainingOptions& options,
-    const bool collect_scalar_terms,
-    const bool depth_normal_active,
-    const bool need_geometry_gradients,
-    const bool ai_prior_active) {
-#if defined(PHOTARA_TENSOR_HAS_VULKAN)
-    if (rendered.median_depth.device() == photara_tensor::Device::Vulkan ||
-        rendered.color.device() == photara_tensor::Device::Vulkan)
-        return vulkan_backend::compute_training_loss(
-            rendered, target, options, collect_scalar_terms, depth_normal_active,
-            need_geometry_gradients, ai_prior_active);
-#endif
-#if defined(PHOTARA_HAS_CUDA_SPLAT)
-    if (rendered.median_depth.device() == photara_tensor::Device::CUDA ||
-        rendered.color.device() == photara_tensor::Device::CUDA)
-        return cuda_backend::compute_training_loss(
-            rendered, target, options, collect_scalar_terms, depth_normal_active,
-            need_geometry_gradients, ai_prior_active);
-#endif
-    throw std::runtime_error("compute_training_loss: requested backend is not enabled");
-}
-
-LossGradients compute_normal_field_loss(
-    const RenderResult& rendered,
-    const Camera& camera,
-    const float weight,
-    const bool collect_scalar_terms) {
-#if defined(PHOTARA_TENSOR_HAS_VULKAN)
-    if (rendered.color.device() == photara_tensor::Device::Vulkan)
-        return vulkan_backend::compute_normal_field_loss(
-            rendered, camera, weight, collect_scalar_terms);
-#endif
-#if defined(PHOTARA_HAS_CUDA_SPLAT)
-    if (rendered.color.device() == photara_tensor::Device::CUDA)
-        return cuda_backend::compute_normal_field_loss(
-            rendered, camera, weight, collect_scalar_terms);
-#endif
-    throw std::runtime_error("compute_normal_field_loss: requested backend is not enabled");
 }
 
 void add_sh_regularization(
