@@ -5,7 +5,7 @@
 #include "../../../photara/src/splat/ops.hpp"
 #include "../../../photara/src/splat/optimizer.hpp"
 #include "../../../photara/src/splat/photometric_loss.hpp"
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 #include "vulkan/backend.hpp"
 
 #include <algorithm>

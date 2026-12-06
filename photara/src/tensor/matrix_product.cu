@@ -1,4 +1,4 @@
-#include "internal/tensor_ops.hpp"
+#include "photara_tensor/kernels.hpp"
 #include <cublas_v2.h>
 
 #include <algorithm>

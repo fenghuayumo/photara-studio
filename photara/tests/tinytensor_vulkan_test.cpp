@@ -1,4 +1,4 @@
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 #include "vulkan/backend.hpp"
 #include "vulkan/ops.hpp"
 
@@ -619,6 +619,31 @@ void test_radix_selection_and_remap() {
     check(one_byte_rows, {5,1,0}, "unaligned packed rows");
 }
 
+void test_tensor_storage_and_indexing() {
+    using namespace tinytensor;
+    for (const auto device : {Device::CPU, Device::Vulkan}) {
+        auto data = Tensor::from_vector({0.f, 1.f, 2.f, 3.f, 4.f, 5.f}, {2, 3}, device);
+        auto column = data.slice(1, 1, 2);
+        column.copy_from(Tensor::from_vector({7.f, 8.f}, {2, 1}, device));
+        require_vector_near(data.to_vector(), {0, 7, 2, 3, 8, 5}, 0, "strided write preserves adjacent columns");
+        auto keys = Tensor::from_vector({1, 0, 1}, {3}, device);
+        auto rows = data.index_select(0, keys);
+        require_vector_near(rows.sum(1).to_vector(), {16, 9, 16}, 0, "index select with repeated Int32 rows");
+        auto extrema = data.max_with_indices(1, false);
+        require(extrema.second.to_vector_int64() == std::vector<int64_t>{1, 1}, "axis maximum indices");
+    }
+    auto reserved = Tensor::from_vector({2.f, 5.f}, {2, 1}, Device::CPU);
+    auto stale = reserved.slice(0, 0, 1);
+    reserved.reserve(4);
+    bool rejected = false;
+    try { (void)stale.ptr<float>(); } catch (const TensorError&) { rejected = true; }
+    require(rejected, "storage reallocation invalidates old views");
+    const void* allocation = reserved.storage_ptr();
+    reserved.append_gather(Tensor::from_vector({1, 0}, {2}, Device::CPU));
+    require(reserved.storage_ptr() == allocation, "appending reuses reserved memory");
+    require_vector_near(reserved.to_vector(), {2, 5, 5, 2}, 0, "append selected rows");
+}
+
 } // namespace
 
 int main() {
@@ -627,6 +652,7 @@ int main() {
             std::cout << "tinytensor vulkan backend unavailable; skipping\n";
             return 0;
         }
+        test_tensor_storage_and_indexing();
         const auto& info = tinytensor::vulkan::device_info();
         std::cout << "tinytensor vulkan device=" << info.name
                   << " subgroup=" << info.subgroup_size

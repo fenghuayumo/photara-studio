@@ -1,7 +1,7 @@
 #include "rasterizer_cuda.hpp"
 
 #include "ops.hpp"
-#include "core/vram_profiler.hpp"
+#include "photara_tensor/profile.hpp"
 
 #include "splat_drender/api.h"
 #include "splat_drender/buffers.h"

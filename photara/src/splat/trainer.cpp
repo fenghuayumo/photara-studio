@@ -22,7 +22,7 @@
 #include "multi_view_scheduler.hpp"
 #include "point_query_options.hpp"
 #include "training_data_loader.hpp"
-#include "core/vram_profiler.hpp"
+#include "photara_tensor/profile.hpp"
 #include "photara_tensor/device_storage.hpp"
 #include "vulkan/backend.hpp"
 
@@ -444,7 +444,6 @@ class CudaTrainingProfiler {
         }
         active_stage_ = 0;
         auto& allocation_profiler = tinytensor::VramProfiler::instance();
-        allocation_profiler.beginIteration(static_cast<int>(iteration));
         allocation_profiler.pushScope(k_cuda_training_stage_names[0]);
         allocation_scope_ = true;
         // Device bytes are sampled for the first iteration of each window
@@ -524,8 +523,7 @@ class CudaTrainingProfiler {
             " live_bytes=", memory.accounted_live_bytes,
             " peak_bytes=", memory.accounted_peak_bytes,
             " allocator_requested_live_bytes=", allocator_live,
-            " bucket_cache_bytes=", p.cuda_pool_bucket_cache_bytes,
-            " slab_reserved_bytes=", p.cuda_slab_reserved_bytes, " device_used_bytes=", p.cuda_used,
+            " device_used_bytes=", p.cuda_used,
             " cuda_pool_valid=", pool_valid,
             " cuda_pool_reserved_bytes=", pool_valid ? p.cuda_pool_reserved : 0,
             " cuda_pool_used_bytes=", pool_valid ? p.cuda_pool_used : 0,

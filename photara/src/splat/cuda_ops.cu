@@ -4,7 +4,7 @@
 #include "adc_backends.hpp"
 #include "fused_ssim.hpp"
 #include "optimizer_backends.hpp"
-#include "core/vram_profiler.hpp"
+#include "photara_tensor/profile.hpp"
 
 #include <cuda_runtime.h>
 #include <math_constants.h>

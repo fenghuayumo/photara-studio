@@ -1,6 +1,6 @@
 #include "cuda_backend.hpp"
 #include "vulkan_backend.hpp"
-#include "core/vram_profiler.hpp"
+#include "photara_tensor/profile.hpp"
 
 #include <algorithm>
 #include <cmath>

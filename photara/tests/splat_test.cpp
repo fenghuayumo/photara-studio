@@ -1,5 +1,5 @@
 #include "core/camera_projection.hpp"
-#include "core/vram_profiler.hpp"
+#include "photara_tensor/profile.hpp"
 #include "core/logging.hpp"
 #include "splat/trainer.hpp"
 #include "splat/visualize.hpp"

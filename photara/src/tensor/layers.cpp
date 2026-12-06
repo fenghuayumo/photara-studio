@@ -1,4 +1,4 @@
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 #include "photara_tensor/pooling.hpp"
 #ifdef TINYTENSOR_HAS_VULKAN
 #include "vulkan/ops.hpp"

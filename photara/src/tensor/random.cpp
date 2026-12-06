@@ -1,5 +1,5 @@
 #include "photara_tensor/random.hpp"
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 
 namespace photara::tensor {
 namespace {

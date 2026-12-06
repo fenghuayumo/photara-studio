@@ -1,4 +1,4 @@
-#include "internal/tensor_ops.hpp"
+#include "photara_tensor/kernels.hpp"
 #include "photara_tensor/device_scratch.hpp"
 #include <curand_kernel.h>
 #include <thrust/execution_policy.h>

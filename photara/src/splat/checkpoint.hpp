@@ -3,7 +3,7 @@
 #include "splat/checkpoint.hpp"
 #include "splat/options.hpp"
 #include "mvs/types.hpp"
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 
 #include <cstring>
 #include <string>

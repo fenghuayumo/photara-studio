@@ -16,7 +16,7 @@ is never bundled.
 
 | Component | License | How it enters a build | Notes |
 |---|---|---|---|
-| TinyTensor (`photara/third_party/tinytensor`) | GPL-3.0-or-later (LichtFeld Studio) | Linked when `PHOTARA_ENABLE_SPLAT=ON` | Extracted from LichtFeld Studio (`lfs::core`). `core/vram_profiler.*` still carry that SPDX header. OffsetAllocator inside TinyTensor is separately MIT (Sebastian Aaltonen, 2023). |
+| TinyTensor (`photara/third_party/tinytensor`) | GPL-3.0-or-later (LichtFeld Studio) | Linked when `PHOTARA_ENABLE_SPLAT=ON` | Earlier releases incorporated the LichtFeld Studio tensor implementation. The 58 source files identified in issue #2 have been replaced or removed. The existing Vulkan extension remains in this directory. |
 | CGAL | GPL-3.0-or-later, or a CGAL commercial license | Delaunay / PAM meshing, and `PHOTARA_ENABLE_MESH_TOOLS` | The MIT `photara_drender` library does not link CGAL. Mesh repair/decimation tools do. |
 | GNU MP (GMP) | LGPL-3.0-or-later or GPL-2.0-or-later | Copied beside Windows CGAL mesh tools | Only when those tools are enabled. |
 | FreeImage | GPL-2.0, GPL-3.0, or FreeImage Public License (FIPL) | Feature I/O fallback (`find_package(freeimage)`) | JPEG/PNG go through libjpeg and libpng. FreeImage covers the remaining formats. Redistribution must ship the chosen FreeImage license text and the upstream acknowledgement. |
@@ -50,7 +50,6 @@ terms do not fit the intended distribution.
 |---|---|---|---|
 | cxxopts | `photara/third_party/cxxopts` | MIT | Jarryd Beck, 2014–2022 |
 | TinyTensor | `photara/third_party/tinytensor` | GPL-3.0-or-later (see above) | LichtFeld Studio Authors |
-| OffsetAllocator | `photara/third_party/tinytensor/internal/offset_allocator.hpp` | MIT | Sebastian Aaltonen, 2023 |
 | Open3D marching-cubes tables | `photara/src/mvs/marching_cubes_const.hpp` | MIT | Open3D, 2018–2024 |
 | fused-ssim | `photara/src/splat/fused_ssim.cu` | MIT | Rahul Goel, 2024 (ported from fused-ssim) |
 | sam3.cpp | `third_party/sam3` | MIT | Pierre-Antoine Bannier, 2025–2026 |

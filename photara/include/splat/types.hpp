@@ -2,7 +2,7 @@
 
 #include "core/camera_projection.hpp"
 #include "splat/options.hpp"
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 
 #include <array>
 #include <cstddef>

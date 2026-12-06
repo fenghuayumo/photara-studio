@@ -1,5 +1,5 @@
 #include "photara_tensor/host_storage.hpp"
-#include "core/vram_profiler.hpp"
+#include "photara_tensor/profile.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <mutex>

@@ -1,5 +1,5 @@
 #include "photara_tensor/device_storage.hpp"
-#include "core/vram_profiler.hpp"
+#include "photara_tensor/profile.hpp"
 #include <algorithm>
 #include <mutex>
 #include <unordered_map>
@@ -48,9 +48,7 @@ void* allocate_device(std::size_t bytes, cudaStream_t stream) {
         throw;
     }
     try {
-        using tinytensor::VramAllocationMethod;
-        tinytensor::VramProfiler::instance().recordAllocation(
-            ptr, bytes, async ? VramAllocationMethod::Async : VramAllocationMethod::Direct);
+        tinytensor::VramProfiler::instance().recordAllocation(ptr, bytes);
     } catch (...) {
         release_device(ptr, stream);
         throw;

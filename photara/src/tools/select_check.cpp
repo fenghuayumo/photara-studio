@@ -9,7 +9,7 @@
 //
 // Usage: photara_select_check [ROWS]
 
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 #include "vulkan/backend.hpp"
 #include "vulkan/ops.hpp"
 

@@ -10,7 +10,7 @@
 
 #include "core/cuda_runtime_api.hpp"
 #include "photara_tensor/stream.hpp"
-#include "core/vram_profiler.hpp"
+#include "photara_tensor/profile.hpp"
 #include "vulkan/ops.hpp"
 #include "vulkan/backend.hpp"
 

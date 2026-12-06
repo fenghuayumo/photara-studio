@@ -1,4 +1,4 @@
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 
 #include <algorithm>
 #include <limits>

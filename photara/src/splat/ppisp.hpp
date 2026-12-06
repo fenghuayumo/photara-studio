@@ -4,7 +4,7 @@
 #include "splat/options.hpp"
 #include "splat/types.hpp"
 
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 
 #include <array>
 #include <cstddef>

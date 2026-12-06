@@ -1,6 +1,6 @@
 #pragma once
 
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 
 #include "core/cuda_runtime_api.hpp"
 

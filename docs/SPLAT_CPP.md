@@ -618,8 +618,9 @@ quality thresholds, and resumable warmup/mask/final-training stages.
 
 - Photara is developed by Bingyang Hu. This repository's own source is
   licensed under Apache-2.0. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE).
-- TinyTensor is derived from LichtFeld Studio and is GPL-3.0-or-later. It is
-  linked when splat training is enabled.
+- Splat training links the Photara tensor implementation and the selected compute backend.
+  Earlier releases used the LichtFeld Studio tensor implementation. The existing Vulkan
+  extension is retained. See the third-party inventory for provenance.
 - Delight/Intrinsic model weights are not distributed here and have a
   separate academic/non-commercial boundary; see
   [LICENSE-Intrinsic.md](LICENSE-Intrinsic.md).

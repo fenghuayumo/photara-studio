@@ -1,6 +1,6 @@
 #include "vulkan/ops.hpp"
 
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 #include "vulkan/backend.hpp"
 #include "vulkan/runtime/runtime.hpp"
 

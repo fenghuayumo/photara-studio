@@ -27,12 +27,10 @@ set(CMAKE_CUDA_SEPARABLE_COMPILATION OFF)
 
 # CUDA sources
 set(TINYTENSOR_CUDA_SOURCES
-    tensor_ops.cu
     ../../src/tensor/matrix_product.cu
-    ../../src/tensor/broadcast.cu
-    tensor_masking_ops.cu
+    ../../src/tensor/selection.cu
     ../../src/tensor/random.cu
-    tensor_strided_ops.cu
+    ../../src/tensor/strided.cu
     ../../src/tensor/scalar_reduce.cu
     ../../src/tensor/pooling.cu
     ../../src/tensor/pointwise.cu
@@ -40,20 +38,22 @@ set(TINYTENSOR_CUDA_SOURCES
 
 # C++ sources
 set(TINYTENSOR_CPP_SOURCES
-    tensor.cpp
-    tensor_advanced_ops.cpp
+    ../../src/tensor/storage.cpp
+    ../../src/tensor/inspect.cpp
+    ../../src/tensor/order.cpp
     ../../src/tensor/factory.cpp
     ../../src/tensor/pointwise.cpp
-    tensor_masking_ops.cpp
+    ../../src/tensor/index.cpp
     ../../src/tensor/matrix_product.cpp
     ../../src/tensor/layers.cpp
     ../../src/tensor/random.cpp
     ../../src/tensor/views.cpp
-    tensor_unified_ops.cpp
+    ../../src/tensor/creation.cpp
+    ../../src/tensor/aggregate.cpp
     ../../src/tensor/stream.cpp
     ../../src/tensor/device_storage.cpp
     ../../src/tensor/host_storage.cpp
-    core/vram_profiler.cpp
+    ../../src/tensor/profile.cpp
 )
 
 # Create CUDA static library directly

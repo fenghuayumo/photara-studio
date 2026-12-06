@@ -1,7 +1,7 @@
 #include "optimizer.hpp"
 #include "optimizer_backends.hpp"
 
-#include "core/vram_profiler.hpp"
+#include "photara_tensor/profile.hpp"
 
 #include <stdexcept>
 

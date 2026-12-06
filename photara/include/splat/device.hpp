@@ -1,7 +1,7 @@
 #pragma once
 
 #include "splat/options.hpp"
-#include "internal/tensor_impl.hpp"
+#include "photara_tensor/tensor.hpp"
 
 namespace photara::splat {
 

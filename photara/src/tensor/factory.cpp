@@ -1,6 +1,6 @@
 #include "core/logger.hpp"
-#include "internal/tensor_impl.hpp"
-#include "internal/tensor_ops.hpp"
+#include "photara_tensor/tensor.hpp"
+#include "photara_tensor/kernels.hpp"
 #ifdef TINYTENSOR_HAS_VULKAN
 #include "vulkan/ops.hpp"
 #endif
