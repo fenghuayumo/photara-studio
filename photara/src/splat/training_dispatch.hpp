@@ -16,7 +16,7 @@ LossGradients compute_step_loss(
     bool allocate_geometry_gradients,
     bool ai_prior_active,
     bool owned_color_gradient);
-tinytensor::Tensor normal_features_from_smallest_axis(const GaussianModel& model);
+photara_tensor::Tensor normal_features_from_smallest_axis(const GaussianModel& model);
 struct ShAdamQuant;
 void configure_training_raster(
     RasterizeOptions& raster,
@@ -29,7 +29,7 @@ RenderResult render_normal_field(
     RenderResult& primary,
     const Camera& camera,
     RasterizeOptions options);
-tinytensor::Tensor reference_color_gradient(
+photara_tensor::Tensor reference_color_gradient(
     const Rasterizer& rasterizer,
     const RenderResult& rendered,
     const RenderResult& teacher,

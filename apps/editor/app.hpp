@@ -558,7 +558,7 @@ void remove_gaussian_model(App& app, std::size_t index);
 void refresh_gaussian_composition(App& app);
 void refresh_gaussian_transform(App& app);
 void prepare_gaussian_editing(App& app);
-photara::splat::GaussianModel load_export_model(const App& app, tinytensor::Device device);
+photara::splat::GaussianModel load_export_model(const App& app, photara_tensor::Device device);
 void process_gaussian_composition_refresh(App& app);
 void start_gaussian_merge(App& app, const std::filesystem::path& output);
 void poll_gaussian_merge(App& app);

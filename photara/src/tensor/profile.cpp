@@ -1,9 +1,9 @@
 #include "photara_tensor/profile.hpp"
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 #include <algorithm>
 #include <cmath>
 
-namespace tinytensor {
+namespace photara_tensor {
 namespace {
 thread_local std::vector<std::string> scopes;
 std::string qualified(std::string_view name) {
@@ -104,7 +104,7 @@ void VramProfiler::relabelAllocation(void* ptr, std::string_view name) {
     key = destination;
 }
 void VramProfiler::sampleCudaMemory() {
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
     std::size_t available{}, total{};
     if (cudaMemGetInfo(&available, &total) != cudaSuccess)
         return;
@@ -143,4 +143,4 @@ TrainingProfile VramProfiler::snapshot() const {
     }
     return result;
 }
-} // namespace tinytensor
+} // namespace photara_tensor

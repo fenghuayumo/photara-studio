@@ -8,11 +8,11 @@
 #include "core/logging.hpp"
 #include "splat/trainer.hpp"
 
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 #include "photara_tensor/stream.hpp"
 #include "photara_tensor/profile.hpp"
-#include "vulkan/ops.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/ops.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 
 #include <Eigen/Geometry>
 #include <zstd.h>
@@ -504,7 +504,7 @@ struct DeviceMemoryLedger {
     struct Allocation { std::weak_ptr<void> owner; std::size_t bytes; };
     std::unordered_map<const void*, Allocation> allocations;
     std::size_t peak{};
-    void track(const tinytensor::Tensor& tensor) {
+    void track(const photara_tensor::Tensor& tensor) {
         if (tensor.is_valid())
             allocations[tensor.storage_ptr()] = {tensor.storage_lifetime(), tensor.bytes()};
     }
@@ -901,13 +901,13 @@ HostTrainingView load_host_training_view(
     const float resolution_scale = 1.F,
     const bool parallel_pack = true,
     HostStageTimes* times = nullptr) {
-    tinytensor::TraceScope load_scope("data.host_load_pack");
+    photara_tensor::TraceScope load_scope("data.host_load_pack");
     if (view.width == 0 || view.height == 0)
         throw std::invalid_argument("Cannot build a GGGS training view with empty dimensions");
     Camera camera = training_data::training_camera(view, options, resolution_scale);
     auto stage_started = LoadClock::now();
     const io::RgbImage source = [&] {
-        tinytensor::TraceScope scope("data.read_decode");
+        photara_tensor::TraceScope scope("data.read_decode");
         return io::load_rgb_with_minimum_size(view.path, camera.width, camera.height);
     }();
     if (times) times->read_decode += elapsed_ms(stage_started);
@@ -1061,27 +1061,27 @@ TrainingView upload_training_view(const HostTrainingView& host, const TrainingOp
         const std::size_t pixels = host.rgba.size();
         if (pixels != height * width)
             throw std::invalid_argument("GGGS packed training image size does not match camera");
-        tinytensor::Tensor packed;
+        photara_tensor::Tensor packed;
         if (options.training_async_upload) {
             packed =
-                tinytensor::Tensor::empty({height, width}, device, tinytensor::DataType::Int32);
-            tinytensor::vulkan::upload_async(
+                photara_tensor::Tensor::empty({height, width}, device, photara_tensor::DataType::Int32);
+            photara_tensor::vulkan::upload_async(
                 packed, host.rgba.data(), host.rgba.size() * sizeof(host.rgba.front()));
         } else {
-            packed = tinytensor::Tensor::from_vector(host.rgba, {height, width}, device);
+            packed = photara_tensor::Tensor::from_vector(host.rgba, {height, width}, device);
         }
         if (ledger) ledger->track(packed);
-        result.rgb = tinytensor::Tensor::empty({std::size_t{3}, height, width}, device);
-        result.gray = decode_gray ? tinytensor::Tensor::empty({height, width}, device)
-                                  : tinytensor::Tensor::zeros({std::size_t{1}}, device);
-        result.mask = host.has_mask ? tinytensor::Tensor::empty({height, width}, device)
-                                    : tinytensor::Tensor::zeros({std::size_t{1}}, device);
+        result.rgb = photara_tensor::Tensor::empty({std::size_t{3}, height, width}, device);
+        result.gray = decode_gray ? photara_tensor::Tensor::empty({height, width}, device)
+                                  : photara_tensor::Tensor::zeros({std::size_t{1}}, device);
+        result.mask = host.has_mask ? photara_tensor::Tensor::empty({height, width}, device)
+                                    : photara_tensor::Tensor::zeros({std::size_t{1}}, device);
         if (ledger) { ledger->track(result); ledger->sample(ring_bytes); }
-        tinytensor::vulkan::unpack_training_pixels(
+        photara_tensor::vulkan::unpack_training_pixels(
             packed, result.rgb, decode_gray ? &result.gray : nullptr,
             host.has_mask ? &result.mask : nullptr);
     } else {
-        const auto packed = tinytensor::Tensor::from_vector(
+        const auto packed = photara_tensor::Tensor::from_vector(
             host.rgba, {host.camera.height, host.camera.width}, device);
         auto decoded = detail::decode_packed_training_pixels(
             packed, host.camera.width, host.camera.height, host.has_mask, decode_gray);
@@ -1095,27 +1095,27 @@ TrainingView upload_training_view(const HostTrainingView& host, const TrainingOp
         result.mask = std::move(decoded.mask);
     }
     result.depth = host.depth.empty()
-                       ? tinytensor::Tensor::zeros({1}, device)
-                       : tinytensor::Tensor::from_vector(
+                       ? photara_tensor::Tensor::zeros({1}, device)
+                       : photara_tensor::Tensor::from_vector(
                              host.depth, {host.camera.height, host.camera.width}, device);
     result.normal = host.normal.empty()
-                        ? tinytensor::Tensor::zeros({1}, device)
-                        : tinytensor::Tensor::from_vector(
+                        ? photara_tensor::Tensor::zeros({1}, device)
+                        : photara_tensor::Tensor::from_vector(
                               host.normal, {3, host.camera.height, host.camera.width}, device);
     if (!host.packed_normal.empty()) {
         if (options.backend == TrainingBackend::vulkan) {
-            auto packed = tinytensor::Tensor::empty({host.camera.height, host.camera.width}, device,
-                tinytensor::DataType::Int32);
+            auto packed = photara_tensor::Tensor::empty({host.camera.height, host.camera.width}, device,
+                photara_tensor::DataType::Int32);
             if (options.training_async_upload)
-                tinytensor::vulkan::upload_async(packed, host.packed_normal.data(), packed.bytes());
+                photara_tensor::vulkan::upload_async(packed, host.packed_normal.data(), packed.bytes());
             else
-                tinytensor::vulkan::upload(packed, host.packed_normal.data(), packed.bytes());
-            result.normal = tinytensor::Tensor::empty(
+                photara_tensor::vulkan::upload(packed, host.packed_normal.data(), packed.bytes());
+            result.normal = photara_tensor::Tensor::empty(
                 {std::size_t{3}, host.camera.height, host.camera.width}, device);
-            tinytensor::vulkan::unpack_training_normals(packed, result.normal);
+            photara_tensor::vulkan::unpack_training_normals(packed, result.normal);
             if (ledger) { ledger->track(packed); ledger->track(result.normal); ledger->sample(ring_bytes); }
         } else {
-            auto packed = tinytensor::Tensor::from_vector(host.packed_normal,
+            auto packed = photara_tensor::Tensor::from_vector(host.packed_normal,
                 {host.camera.height, host.camera.width}, device);
             result.normal = detail::decode_packed_training_normals(packed, host.camera.width, host.camera.height);
         }
@@ -1230,7 +1230,7 @@ struct TrainingDataLoader::Impl {
     }
 
     TrainingView get_impl(const std::size_t index) {
-        tinytensor::TraceScope get_scope("data.get_wall");
+        photara_tensor::TraceScope get_scope("data.get_wall");
         struct Timer {
             double& total;
             std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
@@ -1240,7 +1240,7 @@ struct TrainingDataLoader::Impl {
                              .count();
             }
         } timer{get_wall_ms_};
-        tinytensor::VramScope scope("data.decode");
+        photara_tensor::VramScope scope("data.decode");
         ++requests_;
         note_request_cadence();
         collect_ready_host_prefetches();
@@ -1460,7 +1460,7 @@ struct TrainingDataLoader::Impl {
         device_cached_bytes_ = 0;
         device_capacity_bytes_ = 0;
         if (options_.backend == TrainingBackend::cuda)
-            tinytensor::Tensor::trim_memory_pool();
+            photara_tensor::Tensor::trim_memory_pool();
         device_memory_info(free_bytes, total_bytes);
         core::Logger::instance().warning(
             "splat_data_cache low_vram_headroom_bytes=", bytes, " free_before_bytes=", free_before,
@@ -1523,7 +1523,7 @@ struct TrainingDataLoader::Impl {
         std::size_t index{};
         std::size_t bytes{};
         Camera camera;
-        tinytensor::Tensor rgba, depth, normal;
+        photara_tensor::Tensor rgba, depth, normal;
         bool has_mask{};
         bool mask_is_validity{};
     };
@@ -1580,17 +1580,17 @@ struct TrainingDataLoader::Impl {
         entry.camera = camera;
         entry.has_mask = has_mask;
         entry.mask_is_validity = mask_is_validity;
-        entry.rgba = tinytensor::Tensor::empty(
-            {camera.height, camera.width}, training_device(options_), tinytensor::DataType::Int32);
+        entry.rgba = photara_tensor::Tensor::empty(
+            {camera.height, camera.width}, training_device(options_), photara_tensor::DataType::Int32);
         if (has_depth)
             entry.depth =
-                tinytensor::Tensor::empty({camera.height, camera.width}, training_device(options_));
+                photara_tensor::Tensor::empty({camera.height, camera.width}, training_device(options_));
         if (has_normal) {
             if (packed_normal)
-                entry.normal = tinytensor::Tensor::empty(
-                    {camera.height, camera.width}, training_device(options_), tinytensor::DataType::Int32);
+                entry.normal = photara_tensor::Tensor::empty(
+                    {camera.height, camera.width}, training_device(options_), photara_tensor::DataType::Int32);
             else
-                entry.normal = tinytensor::Tensor::empty(
+                entry.normal = photara_tensor::Tensor::empty(
                     {std::size_t{3}, camera.height, camera.width}, training_device(options_));
         }
         memory_.track(entry.rgba); memory_.track(entry.depth); memory_.track(entry.normal);
@@ -1625,14 +1625,14 @@ struct TrainingDataLoader::Impl {
         std::uint8_t* depth_source = rgba_source + rgba_bytes;
         std::uint8_t* normal_source = depth_source + depth_bytes;
         {
-            tinytensor::TraceScope scope("data.pinned_memcpy");
+            photara_tensor::TraceScope scope("data.pinned_memcpy");
             std::memcpy(rgba_source, host.rgba.data(), rgba_bytes);
             if (depth_bytes != 0)
                 std::memcpy(depth_source, host.depth.data(), depth_bytes);
             if (normal_bytes != 0)
                 std::memcpy(normal_source, host.normal_data(), normal_bytes);
         }
-        tinytensor::TraceScope copy_scope("data.h2d_copy");
+        photara_tensor::TraceScope copy_scope("data.h2d_copy");
 
         const auto check_copy = [](const cudaError_t error) {
             if (error != cudaSuccess)
@@ -1662,12 +1662,12 @@ struct TrainingDataLoader::Impl {
     }
 
     void copy_vulkan_entry(const HostTrainingView& host, DeviceEntry& entry) {
-        const auto copy = [this](tinytensor::Tensor& dst, const void* src) {
+        const auto copy = [this](photara_tensor::Tensor& dst, const void* src) {
             if (!dst.is_valid()) return;
             if (options_.training_async_upload)
-                tinytensor::vulkan::upload_async(dst, src, dst.bytes());
+                photara_tensor::vulkan::upload_async(dst, src, dst.bytes());
             else
-                tinytensor::vulkan::upload(dst, src, dst.bytes());
+                photara_tensor::vulkan::upload(dst, src, dst.bytes());
         };
         copy(entry.rgba, host.rgba.data());
         copy(entry.depth, host.depth.data());
@@ -1728,7 +1728,7 @@ struct TrainingDataLoader::Impl {
             // loader-owned slot rather than pool memory.
             upload.staging = staging_pool_.acquire(bytes);
             {
-                tinytensor::TraceScope scope("data.async_pinned_memcpy");
+                photara_tensor::TraceScope scope("data.async_pinned_memcpy");
                 pack_device_staging(host, *upload.staging);
             }
             if (verify_uploads())
@@ -1902,12 +1902,12 @@ struct TrainingDataLoader::Impl {
             const auto device = entry.rgba.device();
             const std::size_t h = entry.camera.height, w = entry.camera.width;
             const bool gray = options_.multi_view_ncc_weight > 0.F;
-            result.rgb = tinytensor::Tensor::empty({std::size_t{3}, h, w}, device);
-            result.gray = gray ? tinytensor::Tensor::empty({h, w}, device)
-                               : tinytensor::Tensor::zeros({1}, device);
-            result.mask = entry.has_mask ? tinytensor::Tensor::empty({h, w}, device)
-                                        : tinytensor::Tensor::zeros({1}, device);
-            tinytensor::vulkan::unpack_training_pixels(entry.rgba, result.rgb,
+            result.rgb = photara_tensor::Tensor::empty({std::size_t{3}, h, w}, device);
+            result.gray = gray ? photara_tensor::Tensor::empty({h, w}, device)
+                               : photara_tensor::Tensor::zeros({1}, device);
+            result.mask = entry.has_mask ? photara_tensor::Tensor::empty({h, w}, device)
+                                        : photara_tensor::Tensor::zeros({1}, device);
+            photara_tensor::vulkan::unpack_training_pixels(entry.rgba, result.rgb,
                 gray ? &result.gray : nullptr, entry.has_mask ? &result.mask : nullptr);
         } else {
             auto decoded = detail::decode_packed_training_pixels(
@@ -1921,14 +1921,14 @@ struct TrainingDataLoader::Impl {
         // callers may retain a reference view while loading a neighbour.
         const auto device = entry.rgba.device();
         result.depth =
-            entry.depth.is_valid() ? entry.depth : tinytensor::Tensor::zeros({1}, device);
+            entry.depth.is_valid() ? entry.depth : photara_tensor::Tensor::zeros({1}, device);
         result.normal =
-            entry.normal.is_valid() ? entry.normal : tinytensor::Tensor::zeros({1}, device);
-        if (entry.normal.is_valid() && entry.normal.dtype() == tinytensor::DataType::Int32) {
+            entry.normal.is_valid() ? entry.normal : photara_tensor::Tensor::zeros({1}, device);
+        if (entry.normal.is_valid() && entry.normal.dtype() == photara_tensor::DataType::Int32) {
             if (vulkan) {
-                result.normal = tinytensor::Tensor::empty(
+                result.normal = photara_tensor::Tensor::empty(
                     {std::size_t{3}, entry.camera.height, entry.camera.width}, entry.rgba.device());
-                tinytensor::vulkan::unpack_training_normals(entry.normal, result.normal);
+                photara_tensor::vulkan::unpack_training_normals(entry.normal, result.normal);
             } else
                 result.normal = detail::decode_packed_training_normals(
                     entry.normal, entry.camera.width, entry.camera.height);
@@ -2032,7 +2032,7 @@ struct TrainingDataLoader::Impl {
     }
 
     const HostTrainingView& host_view(const std::size_t index) {
-        tinytensor::TraceScope scope("data.host_get_wait");
+        photara_tensor::TraceScope scope("data.host_get_wait");
         if (index >= source_.size())
             throw std::out_of_range("GGGS training view index is out of range");
         if (const auto cached = cached_host_view(index))
@@ -2431,8 +2431,8 @@ struct TrainingDataLoader::Impl {
     bool device_memory_info(std::size_t& free_bytes, std::size_t& total_bytes) const {
         if (options_.backend == TrainingBackend::cuda)
             return cudaMemGetInfo(&free_bytes, &total_bytes) == cudaSuccess;
-#ifdef TINYTENSOR_HAS_VULKAN
-        const auto handles = tinytensor::vulkan::device_handles();
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+        const auto handles = photara_tensor::vulkan::device_handles();
         VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
         VkPhysicalDeviceMemoryProperties2 props{

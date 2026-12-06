@@ -1009,13 +1009,13 @@ bool save_project_to_path(App& app, const std::filesystem::path& path) {
         } else if (gaussian_models_managed(app)) {
             if (visible_gaussian_model_count(app)) {
                 archive.set_chunk(photara::project::ChunkType::gaussians,
-                    photara::splat::encode_gaussians(load_export_model(app, tinytensor::Device::CPU)));
+                    photara::splat::encode_gaussians(load_export_model(app, photara_tensor::Device::CPU)));
             } else archive.erase_chunk(photara::project::ChunkType::gaussians);
         } else if (!splat.empty()) {
             try {
                 const photara::splat::GaussianModel model =
                     gaussian_models_managed(app)
-                        ? load_export_model(app, tinytensor::Device::CUDA)
+                        ? load_export_model(app, photara_tensor::Device::CUDA)
                         : photara::splat::load_gaussians(splat);
                 archive.set_chunk(
                     photara::project::ChunkType::gaussians,
@@ -1745,7 +1745,7 @@ void prepare_gaussian_editing(App& app) {
     if (!app.gaussian_edit_placement_dirty || app.gaussian_preview_baked ||
         app.gaussian_models.empty() || !app.composed_model ||
         !app.splat_edit.bound_to(app.composed_model_key)) return;
-    const auto model = load_export_model(app, tinytensor::Device::CPU);
+    const auto model = load_export_model(app, photara_tensor::Device::CPU);
     app.splat_edit.sync_preview_world(model);
     app.gaussian_edit_placement_dirty = false;
 }
@@ -1770,8 +1770,8 @@ std::string gaussian_source_cache_key(const GaussianModelEntry& entry) {
 std::shared_ptr<const photara::splat::GaussianModel> gaussian_source_model(const GaussianModelEntry& entry) {
     if (entry.cached_model) return entry.cached_model;
     auto model = entry.embedded
-        ? photara::splat::decode_gaussians(*entry.embedded, tinytensor::Device::CPU)
-        : photara::splat::load_gaussians(entry.path, tinytensor::Device::CPU);
+        ? photara::splat::decode_gaussians(*entry.embedded, photara_tensor::Device::CPU)
+        : photara::splat::load_gaussians(entry.path, photara_tensor::Device::CPU);
     return std::make_shared<const photara::splat::GaussianModel>(std::move(model));
 }
 
@@ -2355,7 +2355,7 @@ void start_splat_simplify(App& app) {
          training, progress, cancel]() mutable {
             if (!popspa) return photara::splat::simplify_gaussians(model, options);
             const auto device = training.backend == photara::splat::TrainingBackend::vulkan
-                ? tinytensor::Device::Vulkan : tinytensor::Device::CUDA;
+                ? photara_tensor::Device::Vulkan : photara_tensor::Device::CUDA;
             model.means = model.means.to(device);
             model.log_scales = model.log_scales.to(device);
             model.quaternions = model.quaternions.to(device);
@@ -2561,7 +2561,7 @@ void poll_gaussian_merge(App& app) {
 void open_splat_export_panel(App& app) {
     if (app.job.running() || !can_export_model(app)) return;
     try {
-        const auto model = load_export_model(app, tinytensor::Device::CPU);
+        const auto model = load_export_model(app, photara_tensor::Device::CPU);
         app.splat_export.has_mip3d_filter =
             (model.filter_mode == photara::splat::SplatFilterMode::mip_3d ||
              model.filter_mode == photara::splat::SplatFilterMode::mip) &&
@@ -2681,7 +2681,7 @@ void poll_splat_export(App& app) {
 // Export source model. A multi-model session composes the same merged cloud
 // the viewport shows, so exported files always match the preview.
 photara::splat::GaussianModel load_export_model(
-    const App& app, const tinytensor::Device device) {
+    const App& app, const photara_tensor::Device device) {
     if (app.final_splat_ready && !gaussian_models_managed(app)) {
         photara::splat::GaussianModel model;
         if (app.splat_edit.copy_model(model)) return model;
@@ -2717,7 +2717,7 @@ bool export_trained_model_to_path(App& app, const std::filesystem::path& out) {
         // for a single untransformed model. Always export the loaded cloud.
         const bool composed_export = gaussian_models_managed(app);
         if (!from_edit) {
-            model = load_export_model(app, tinytensor::Device::CPU);
+            model = load_export_model(app, photara_tensor::Device::CPU);
         }
         if (app.splat_export.bake_mip3d)
             photara::splat::bake_gaussian_3d_filter(model);
@@ -4959,10 +4959,10 @@ void queue_splat_model_load(
             auto model = load();
             const auto loaded_at = std::chrono::steady_clock::now();
             check_cancel();
-            const auto cpu = [](const tinytensor::Tensor& t) {
-                if (!t.is_valid()) return tinytensor::Tensor{};
-                return (t.device() == tinytensor::Device::CPU
-                            ? t : t.to(tinytensor::Device::CPU)).contiguous();
+            const auto cpu = [](const photara_tensor::Tensor& t) {
+                if (!t.is_valid()) return photara_tensor::Tensor{};
+                return (t.device() == photara_tensor::Device::CPU
+                            ? t : t.to(photara_tensor::Device::CPU)).contiguous();
             };
             model.means = cpu(model.means);
             model.log_scales = cpu(model.log_scales);
@@ -5123,7 +5123,7 @@ bool ensure_splat_renderer(App& app) {
     } else if (const auto path = existing_splat_model(app); !path.empty()) {
         key = splat_disk_key(path);
         source = path;
-        load = [path] { return photara::splat::load_gaussians(path, tinytensor::Device::CPU); };
+        load = [path] { return photara::splat::load_gaussians(path, photara_tensor::Device::CPU); };
     } else if (!app.layout.project_file.empty()) {
         const auto path = app.layout.project_file;
         key = splat_disk_key(path) + ":gaussians";
@@ -5131,7 +5131,7 @@ bool ensure_splat_renderer(App& app) {
         load = [path] {
             const auto archive = photara::project::Archive::open(path);
             return photara::splat::decode_gaussians(
-                archive.chunk(photara::project::ChunkType::gaussians), tinytensor::Device::CPU);
+                archive.chunk(photara::project::ChunkType::gaussians), photara_tensor::Device::CPU);
         };
     } else return false;
     if (key == app.splat_load_failed_key) return false;

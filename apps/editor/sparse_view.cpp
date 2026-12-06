@@ -2137,10 +2137,10 @@ SceneLoad gaussian_scene_from_model(
         }
         // CPU imports already own contiguous arrays. Keep those tensors alive
         // while sampling instead of copying every SH coefficient for the preview.
-        const auto cpu = [](const tinytensor::Tensor& tensor) {
-            if (!tensor.is_valid()) return tinytensor::Tensor{};
-            return (tensor.device() == tinytensor::Device::CPU
-                        ? tensor : tensor.to(tinytensor::Device::CPU)).contiguous();
+        const auto cpu = [](const photara_tensor::Tensor& tensor) {
+            if (!tensor.is_valid()) return photara_tensor::Tensor{};
+            return (tensor.device() == photara_tensor::Device::CPU
+                        ? tensor : tensor.to(photara_tensor::Device::CPU)).contiguous();
         };
         const auto means_host = cpu(model.means);
         const auto sh_host = cpu(model.sh);

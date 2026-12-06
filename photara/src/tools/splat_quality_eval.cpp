@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
                         if (reject) { logits[g] = -30.F; ++excluded; }
                     }
                     if (variant != 0)
-                        altered.opacity_logits = tinytensor::Tensor::from_vector(logits, model.opacity_logits.shape(), model.opacity_logits.device());
+                        altered.opacity_logits = photara_tensor::Tensor::from_vector(logits, model.opacity_logits.shape(), model.opacity_logits.device());
                     const auto metrics = photara::splat::render_evaluation_png(altered, view,
                         output / ("haze_" + std::to_string(i) + "_variant_" + std::to_string(variant) + ".png"), options);
                     audit << i << ',' << variant << ',' << excluded << ',' << metrics.psnr << ',' << metrics.foreground_psnr << ',' << metrics.ssim << '\n';
@@ -149,8 +149,8 @@ int main(int argc, char** argv) {
                 for (std::size_t g = 0; g < observations.size(); ++g)
                     if (observations[g] != 0) retained.push_back(static_cast<int>(g));
                 if (retained.empty()) throw std::runtime_error("No observed Gaussians; refusing empty export");
-                const auto indices = tinytensor::Tensor::from_vector(
-                    retained, {retained.size()}, tinytensor::Device::CUDA);
+                const auto indices = photara_tensor::Tensor::from_vector(
+                    retained, {retained.size()}, photara_tensor::Device::CUDA);
                 for (auto* tensor : {&model.means, &model.log_scales, &model.quaternions,
                          &model.opacity_logits, &model.sh, &model.normal_features, &model.filter_3d})
                     if (tensor->is_valid()) *tensor = tensor->index_select(0, indices);

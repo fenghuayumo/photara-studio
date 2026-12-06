@@ -105,11 +105,11 @@ struct Host {
     }
     GaussianModel gather(const std::vector<unsigned>& ids) const {
         auto tensor = [&](const std::vector<float>& src, std::size_t stride,
-                          tinytensor::TensorShape shape) {
+                          photara_tensor::TensorShape shape) {
             std::vector<float> out(ids.size() * stride);
             for (std::size_t j = 0; j < ids.size(); ++j)
                 std::copy_n(src.data() + ids[j] * stride, stride, out.data() + j * stride);
-            return tinytensor::Tensor::from_vector(out, shape, tinytensor::Device::CPU);
+            return photara_tensor::Tensor::from_vector(out, shape, photara_tensor::Device::CPU);
         };
         GaussianModel m;
         m.sh_degree = degree;
@@ -589,7 +589,7 @@ CollisionGrid voxelize_gaussians(const GaussianModel& model, const CollisionOpti
     report(o, 0.15F);
     std::function<std::vector<float>(unsigned, unsigned)> gpu_query;
     if (o.vulkan) {
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
         gpu_query = detail::prepare_voxel_field_vulkan(
             values, offsets, indices, g.dimensions, g.origin, o.voxel_size, o.opacity);
 #else

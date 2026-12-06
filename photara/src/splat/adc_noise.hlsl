@@ -8,7 +8,7 @@ struct Push {
 };
 [[vk::push_constant]] Push pc;
 
-// Preserve TinyTensor's existing PCG/Box-Muller sequence for each flattened
+// Preserve Photara Tensor's existing PCG/Box-Muller sequence for each flattened
 // [N,3] element. Fusion does not replace the Vulkan noise distribution.
 uint pcg_hash(uint value) {
     uint state = value * 747796405u + 2891336453u;

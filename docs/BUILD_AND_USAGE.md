@@ -31,7 +31,7 @@ Optional or feature-specific requirements are:
 - CGAL for global Delaunay meshing, PAM extraction, and optional mesh tools;
 - ONNX Runtime for learned feature backends, LightGlue, and delighting;
 - FFmpeg on `PATH`, or an explicit `--ffmpeg` executable, for video input;
-- a DXC-capable Vulkan SDK when the TinyTensor Vulkan compute backend is used.
+- a DXC-capable Vulkan SDK when the Photara Tensor Vulkan compute backend is used.
 
 ## Build
 
@@ -129,7 +129,7 @@ folder: dependencies are not bundled for distribution.
 
 All generated files live under `build/`. The main project builds its modules
 through CMake targets in that directory. Independent runtime checks use
-`build/checks/tinytensor-vulkan` and `build/checks/splat-vulkan`.
+`build/checks/photara-tensor-vulkan` and `build/checks/splat-vulkan`.
 
 The macOS release script disables texture baking and USDC export and uses CPU
 inference. Launch Studio with:
@@ -182,7 +182,7 @@ Vulkan support is configured independently.
 | `PHOTARA_ENABLE_TEXTURE` | `ON` | Build UV unwrap and Vulkan texture baking |
 | `PHOTARA_ENABLE_MESH_TOOLS` | `ON` | Use CGAL repair and decimation from `photara_drender` |
 | `PHOTARA_ENABLE_INSTANT_REMESH` | `ON` | Run Instant Meshes before CGAL decimation |
-| `PHOTARA_ENABLE_VULKAN_COMPUTE` | `ON` | Build TinyTensor's Vulkan compute backend |
+| `PHOTARA_ENABLE_VULKAN_COMPUTE` | `ON` | Build Photara Tensor's Vulkan compute backend |
 | `PHOTARA_ENABLE_ACCUTILE` | `ON` | Use opacity-aware SnugBox/AccuTile enumeration |
 | `PHOTARA_ENABLE_NATIVE_ARCH` | `ON` | Optimize CPU code for the build host |
 | `PHOTARA_DRENDER_ROOT` | auto | Override the `photara_drender` source directory |
@@ -726,7 +726,7 @@ Shared Vulkan/ggml inference and geometry-prior contracts are documented in
 | [`docs/SFM_ARCHITECTURE.md`](SFM_ARCHITECTURE.md) | Front end, mapping modes, BA, cameras, and diagnostics |
 | [`docs/MVS_ARCHITECTURE.md`](MVS_ARCHITECTURE.md) | PatchMatch, fusion, meshing, cleanup, and quality presets |
 | [`docs/DENSE_RECONSTRUCTION.md`](DENSE_RECONSTRUCTION.md) | Dense, splat, mesh, and texture design |
-| [`docs/SPLAT_CPP.md`](SPLAT_CPP.md) | CUDA splat trainer and TinyTensor backend |
+| [`docs/SPLAT_CPP.md`](SPLAT_CPP.md) | CUDA splat trainer and Photara Tensor backend |
 | [`docs/FEATURES_BACKENDS.md`](FEATURES_BACKENDS.md) | Extractor/matcher combinations and compatibility |
 | [`LICENSE`](../LICENSE) | Apache-2.0 terms for Photara's own source |
 | [`NOTICE`](../NOTICE) | Copyright attribution required by Apache-2.0 |

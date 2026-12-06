@@ -4,8 +4,8 @@
 // The unused perspective geometry chain must not inject 0 * infinity.
 void test_panorama_side_ray_backward() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    const auto device = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    const auto device = photara_tensor::Device::CUDA;
     Camera camera;
     camera.model = photara::CameraModel::equirectangular;
     camera.width = 64; camera.height = 32;

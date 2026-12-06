@@ -1,7 +1,8 @@
 # Third-party notices
 
-Photara itself is copyright Bingyang Hu and is licensed under Apache-2.0.
-See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Photara's independently authored source is copyright Bingyang Hu. See
+[LICENSE](LICENSE) and [NOTICE](NOTICE) for this branch and the tensor source
+and release history below for earlier distributions.
 
 This file lists third-party code, SDKs, and model weights that a Photara
 build can pull in. Licenses below are the upstream terms as of this writing.
@@ -16,7 +17,6 @@ is never bundled.
 
 | Component | License | How it enters a build | Notes |
 |---|---|---|---|
-| TinyTensor (`photara/third_party/tinytensor`) | GPL-3.0-or-later (LichtFeld Studio) | Linked when `PHOTARA_ENABLE_SPLAT=ON` | Earlier releases incorporated the LichtFeld Studio tensor implementation. The 58 source files identified in issue #2 have been replaced or removed. The existing Vulkan extension remains in this directory. |
 | CGAL | GPL-3.0-or-later, or a CGAL commercial license | Delaunay / PAM meshing, and `PHOTARA_ENABLE_MESH_TOOLS` | The MIT `photara_drender` library does not link CGAL. Mesh repair/decimation tools do. |
 | GNU MP (GMP) | LGPL-3.0-or-later or GPL-2.0-or-later | Copied beside Windows CGAL mesh tools | Only when those tools are enabled. |
 | FreeImage | GPL-2.0, GPL-3.0, or FreeImage Public License (FIPL) | Feature I/O fallback (`find_package(freeimage)`) | JPEG/PNG go through libjpeg and libpng. FreeImage covers the remaining formats. Redistribution must ship the chosen FreeImage license text and the upstream acknowledgement. |
@@ -31,7 +31,7 @@ is never bundled.
 | FFmpeg | Typically LGPL-2.1+ (build-dependent; GPL if `--enable-gpl`) | External executable on `PATH` | Photara calls FFmpeg; it does not vendor or statically link it. |
 
 A default CUDA Studio build, when Vulkan and the submodule are present,
-links texture/mesh tools. Splat training additionally links TinyTensor. The
+links texture/mesh tools. Splat training additionally links Photara Tensor. The
 default SIFT extractor is Photara's own CUDA implementation and does not link
 Changchang Wu's SiftGPU. Turn the remaining options off if the corresponding
 terms do not fit the intended distribution.
@@ -49,7 +49,6 @@ terms do not fit the intended distribution.
 | Component | Path | License | Copyright / origin |
 |---|---|---|---|
 | cxxopts | `photara/third_party/cxxopts` | MIT | Jarryd Beck, 2014–2022 |
-| TinyTensor | `photara/third_party/tinytensor` | GPL-3.0-or-later (see above) | LichtFeld Studio Authors |
 | Open3D marching-cubes tables | `photara/src/mvs/marching_cubes_const.hpp` | MIT | Open3D, 2018–2024 |
 | fused-ssim | `photara/src/splat/fused_ssim.cu` | MIT | Rahul Goel, 2024 (ported from fused-ssim) |
 | sam3.cpp | `third_party/sam3` | MIT | Pierre-Antoine Bannier, 2025–2026 |
@@ -96,8 +95,8 @@ distributing the library. No Python USD package is required at runtime.
 
 | Component | Terms | Used for |
 |---|---|---|
-| CUDA Toolkit | NVIDIA CUDA EULA | CUDA BA, CUDA MVS, splat training, TinyTensor |
-| Vulkan SDK, SPIR-V tools, DXC | Khronos / LunarG / LLVM (DXC) terms | Studio, texture baking, TinyTensor Vulkan compute |
+| CUDA Toolkit | NVIDIA CUDA EULA | CUDA BA, CUDA MVS, splat training, Photara Tensor |
+| Vulkan SDK, SPIR-V tools, DXC | Khronos / LunarG / LLVM (DXC) terms | Studio, texture baking, Photara Tensor Vulkan compute |
 | ONNX Runtime | MIT | Optional learned features, LightGlue, delight |
 | CGAL | GPL-3.0-or-later or commercial | Meshing and optional mesh tools |
 
@@ -121,7 +120,7 @@ FreeImage requires an acknowledgement when it is used, for example:
 > This software uses the FreeImage open source image library.
 > See http://freeimage.sourceforge.net for details.
 
-CGAL, TinyTensor/LichtFeld Studio, SAM 3, SuperPoint, and Intrinsic each keep
+CGAL, SAM 3, SuperPoint, and Intrinsic each keep
 their own notices in addition to this file.
 
 Full texts for some nested components live next to those trees:
@@ -132,6 +131,22 @@ Full texts for some nested components live next to those trees:
 - [third_party/sam3/LICENSE](third_party/sam3/LICENSE)
 - [third_party/sam3/ggml/LICENSE](third_party/sam3/ggml/LICENSE)
 - [docs/LICENSE-Intrinsic.md](docs/LICENSE-Intrinsic.md)
+
+## Tensor source and release history
+
+Photara Studio v0.3.0 through v0.9.0 bundled TinyTensor, which adapted
+GPL-3.0-or-later source from LichtFeld Studio. Copyright © 2025 LichtFeld Studio
+Authors. The old code also included MIT-licensed OffsetAllocator, copyright ©
+2023 Sebastian Aaltonen. The [historical release notice](https://github.com/fenghuayumo/photara-studio/blob/d782d6bdbd91f4da91b8aa60c1adfa166c38f5f9/LICENSE-RELEASES.md)
+documents the combined distribution license and tagged source revisions.
+
+The current tensor build takes its sources from `photara/src/tensor` and
+`photara/include/photara_tensor`. The Vulkan runtime, tensor adapter and shaders
+continue Photara's earlier Vulkan extension, which first entered the repository
+in [a162102](https://github.com/fenghuayumo/photara-studio/commit/a1621029fecfa7df994efeb5ef84921031e70768).
+The extension is also discussed in the [copyright report](https://github.com/fenghuayumo/photara-studio/issues/2).
+Moving it to the current tensor tree does not establish the licensing of the
+extension or change the terms of historical releases.
 
 ## MoGe-2 geometry-prior model
 

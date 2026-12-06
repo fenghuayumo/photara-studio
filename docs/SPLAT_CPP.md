@@ -1,4 +1,4 @@
-# Photara Splat C++ and TinyTensor backend
+# Photara Splat C++ and Photara Tensor backend
 
 ## 1. Current implementation
 
@@ -12,7 +12,7 @@ images -> SfM or imported cameras/sparse points
        -> Gaussian initialization
        -> CUDA rasterization and backward
        -> fused L1 + SSIM and optional geometry/mask losses
-       -> TinyTensor Adam
+       -> Photara Tensor Adam
        -> PLY / SOG / SPZ / GLB
 ```
 
@@ -31,7 +31,7 @@ sorting, blending, losses, backward, and optimizer updates execute on CUDA.
 ## 2. Source layout
 
 - `photara/include/splat/`: public model, camera, training, and mesh APIs.
-- `src/splat/rasterizer.cu`: TinyTensor to `splat_drender` bridge.
+- `src/splat/rasterizer.cu`: Photara Tensor to `splat_drender` bridge.
 - `src/splat/cuda_ops.cu`: parameter activation, chain-rule gradients,
   fused supervised losses, and fused Adam.
 - `src/splat/fused_ssim.cu`: 11×11 valid-window SSIM forward/backward.
@@ -51,7 +51,8 @@ sorting, blending, losses, backward, and optimizer updates execute on CUDA.
 - `src/splat/colmap.cpp`: imported camera and sparse-model loading.
 - `src/splat/mesh.cpp`: rendered-frame TSDF extraction.
 - `src/splat/pam_mesh.cpp`: learned-normal occupancy and PAM extraction.
-- `photara/third_party/tinytensor/`: tensor storage and CUDA/Vulkan support.
+- `photara/include/photara_tensor/tensor.hpp`: public C++ tensor interface.
+- `photara/src/tensor/`: tensor storage, operations and compute backends.
 
 Backend selection belongs in shared C++ dispatchers. CUDA translation units
 implement CUDA operations and must not call Vulkan implementations. Training
@@ -74,7 +75,7 @@ depth-normal, multi-view reprojection, planar NCC, and regularization terms are
 added by configuration.
 
 All gradients are explicit CUDA backward implementations and are applied by
-TinyTensor Adam. Clone, split, prune, and recycle operations update parameters
+Photara Tensor Adam. Clone, split, prune, and recycle operations update parameters
 and optimizer state together.
 
 ## 4. Masks and alpha
@@ -391,7 +392,7 @@ build\photara\Release\photara.exe `
   first.
 - When the device enables
   `VK_EXT_shader_atomic_float` with `shaderBufferFloat32AtomicAdd` (both the
-  TinyTensor shared device and splat_drender's own device do so when
+  Photara Tensor shared device and splat_drender's own device do so when
   available), the `splat_blend_backward_no_geometry_atomic.hlsl` variant
   replaces the loop with one `OpAtomicFAddEXT`, emitted through
   `[[vk::ext_extension("SPV_EXT_shader_atomic_float_add")]]` +
@@ -412,7 +413,7 @@ build\photara\Release\photara.exe `
   writes a second float4 for normals. Ordinary RGB training does not allocate
   the normal snapshot plane.
 - Upload Vulkan training images in their packed RGBA form and expand them into
-  the planar float planes on the device (`unpack_rgba.hlsl` in the TinyTensor
+  the planar float planes on the device (`unpack_rgba.hlsl` in the Photara Tensor
   Vulkan backend, called from `upload_training_view`). The host conversion it
   replaces was a scalar loop over every pixel and tripled the staging copy:
   a 1080x1920 view uploaded 24.9 MB of float planes instead of 8.3 MB of packed
@@ -425,7 +426,7 @@ build\photara\Release\photara.exe `
   instead of four; the extra two passes were histogram, scan and scatter traffic
   over every instance that could never move a key.
 - Prefer `VK_KHR_push_descriptor` in `splat_drender` when the device has it
-  (TinyTensor enables the extension on the device it shares with the
+  (Photara Tensor enables the extension on the device it shares with the
   rasterizer). Every dispatch records its storage buffers into the command
   buffer instead of allocating, updating and binding a descriptor set, which is
   the per-dispatch host cost that dominates a Vulkan frame with dozens of small
@@ -535,14 +536,14 @@ build\photara\Release\photara.exe `
   64 MiB--1 GiB. Small-memory devices no longer inherit a 256 MiB retention
   floor; live model, raster scratch, and bounded image-cache memory remain
   separate from this reusable-buffer budget.
-- TinyTensor compute uses four reusable submission slots, each with its own
+- Photara Tensor compute uses four reusable submission slots, each with its own
   command encoder, fence, and CPU upload staging. A new batch waits only when
   it reuses its slot; downloads and explicit synchronization retire all slots.
   Staging exhaustion rotates slots instead of draining the queue. Cached buffers
   are trimmed only after submissions that may reference them have retired.
-  `TINYTENSOR_VULKAN_COMPUTE_SLOTS=1` selects serial scheduling for A/B checks.
+  `PHOTARA_TENSOR_VULKAN_COMPUTE_SLOTS=1` selects serial scheduling for A/B checks.
   Timestamp op profiling uses one slot because query indices are shared;
-  `TINYTENSOR_VULKAN_PROFILE_BATCHES=1` reports fence waits without changing
+  `PHOTARA_TENSOR_VULKAN_PROFILE_BATCHES=1` reports fence waits without changing
   normal scheduling.
 - Use `SPLAT_DRENDER_PROFILE_BACKWARD=1` to collect Vulkan timestamp-query
   averages for the backward gradient fill, blend backward, and projection
@@ -560,11 +561,11 @@ build\photara\Release\photara.exe `
 - Compare the Vulkan host-side stage totals with `SPLAT_VULKAN_PROFILE_STAGES=1`
   and the `--splat-profile-cuda` per-stage timeline. A stage whose host time
   exceeds its GPU time is a host-side recording cost, not a kernel.
-- Use `TINYTENSOR_VULKAN_PROFILE_OPS=1` for the compute the TinyTensor queue
+- Use `PHOTARA_TENSOR_VULKAN_PROFILE_OPS=1` for the compute the Photara Tensor queue
   carries (parameter Adam, the training-image unpack, densification statistics):
   every recorded dispatch gets a timestamp pair, accumulated per shader and per
   element-count bucket and printed every
-  `TINYTENSOR_VULKAN_PROFILE_OPS_INTERVAL` flushes plus once at shutdown. Those
+  `PHOTARA_TENSOR_VULKAN_PROFILE_OPS_INTERVAL` flushes plus once at shutdown. Those
   dispatches are submitted inside a later stage's host wait, so read their
   totals per flush window / per iteration rather than adding them to the
   `SPLAT_VULKAN_PROFILE_STAGES` numbers.
@@ -601,7 +602,7 @@ iteration speed and triangle count are insufficient.
 Delivered:
 
 - sparse SfM and imported-dataset initialization;
-- CUDA forward/backward and TinyTensor Adam;
+- CUDA forward/backward and Photara Tensor Adam;
 - ADC-IGS, ADC+, and EMC;
 - external masks and source-alpha fallback;
 - PPISP and bilateral-grid correction;
@@ -616,11 +617,11 @@ quality thresholds, and resumable warmup/mask/final-training stages.
 
 ## 15. License boundaries
 
-- Photara is developed by Bingyang Hu. This repository's own source is
-  licensed under Apache-2.0. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE).
-- Splat training links the Photara tensor implementation and the selected compute backend.
-  Earlier releases used the LichtFeld Studio tensor implementation. The existing Vulkan
-  extension is retained. See the third-party inventory for provenance.
+- Photara is developed by Bingyang Hu. See [LICENSE](../LICENSE) and
+  [NOTICE](../NOTICE) for this branch's license and attribution documents.
+- Splat training links Photara Tensor and the enabled compute backends. See
+  [tensor source and release history](../THIRD_PARTY_NOTICES.md#tensor-source-and-release-history)
+  for the history of the tensor sources and the retained Vulkan backend.
 - Delight/Intrinsic model weights are not distributed here and have a
   separate academic/non-commercial boundary; see
   [LICENSE-Intrinsic.md](LICENSE-Intrinsic.md).

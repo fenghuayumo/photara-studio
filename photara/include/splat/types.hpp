@@ -36,18 +36,18 @@ struct Camera {
 struct GaussianModel {
     RenderMethod render_method{RenderMethod::gaussian_3dgs};
     SplatFilterMode filter_mode{SplatFilterMode::classic};
-    tinytensor::Tensor means;          // [N,3], world space
-    tinytensor::Tensor log_scales;     // [N,3]
-    tinytensor::Tensor quaternions;    // [N,4], scalar-first
-    tinytensor::Tensor opacity_logits; // [N,1]
-    tinytensor::Tensor sh;             // [N,K,3]
+    photara_tensor::Tensor means;          // [N,3], world space
+    photara_tensor::Tensor log_scales;     // [N,3]
+    photara_tensor::Tensor quaternions;    // [N,4], scalar-first
+    photara_tensor::Tensor opacity_logits; // [N,1]
+    photara_tensor::Tensor sh;             // [N,K,3]
     // GaussianWrapping normal-field features. xyz is a learnable direction;
     // w is an orientation logit. The surface normal used by training/PAM is
     // normalize(xyz) * tanh(w). Kept optional for legacy 3DGS PLY files.
-    tinytensor::Tensor normal_features; // [N,4], optional
+    photara_tensor::Tensor normal_features; // [N,4], optional
     // Mip-Splatting screen-space footprint converted to a world-space radius.
     // This is derived state (no gradient) and is recomputed as means change.
-    tinytensor::Tensor filter_3d; // [N,1], optional
+    photara_tensor::Tensor filter_3d; // [N,1], optional
     unsigned sh_degree{3};
 
     [[nodiscard]] std::size_t size() const noexcept {
@@ -57,11 +57,11 @@ struct GaussianModel {
 
 struct TrainingView {
     Camera camera;
-    tinytensor::Tensor rgb;    // [3,H,W], linear float RGB
-    tinytensor::Tensor gray;   // [H,W], optional NCC luminance
-    tinytensor::Tensor depth;  // [H,W], zero when unavailable
-    tinytensor::Tensor normal; // [3,H,W], camera space
-    tinytensor::Tensor mask;   // [H,W], 0 or 1
+    photara_tensor::Tensor rgb;    // [3,H,W], linear float RGB
+    photara_tensor::Tensor gray;   // [H,W], optional NCC luminance
+    photara_tensor::Tensor depth;  // [H,W], zero when unavailable
+    photara_tensor::Tensor normal; // [3,H,W], camera space
+    photara_tensor::Tensor mask;   // [H,W], 0 or 1
     bool has_mask{false};
     // The mask denotes available source pixels, not object occupancy.
     // Such a mask never generates alpha supervision.
@@ -69,21 +69,21 @@ struct TrainingView {
 };
 
 struct ModelGradients {
-    tinytensor::Tensor means;
-    tinytensor::Tensor log_scales;
-    tinytensor::Tensor quaternions;
-    tinytensor::Tensor opacity_logits;
-    tinytensor::Tensor sh;
-    tinytensor::Tensor normal_features;
+    photara_tensor::Tensor means;
+    photara_tensor::Tensor log_scales;
+    photara_tensor::Tensor quaternions;
+    photara_tensor::Tensor opacity_logits;
+    photara_tensor::Tensor sh;
+    photara_tensor::Tensor normal_features;
     // Gradient of RasterizeOptions::colors_precomp. This is populated only
     // for an explicit precomputed-color render (normal-field training).
-    tinytensor::Tensor colors_precomp;
+    photara_tensor::Tensor colors_precomp;
     // Per-Gaussian image-plane refine weight emitted by the GGGS backward
     // kernel. This drives default/ADC+/ADC-IGS densification.
-    tinytensor::Tensor refine_weight;
+    photara_tensor::Tensor refine_weight;
     // Error-map densify score: sum(error * alpha * T) and sum(alpha * T).
-    tinytensor::Tensor densify_weight;
-    tinytensor::Tensor densify_weight_den;
+    photara_tensor::Tensor densify_weight;
+    photara_tensor::Tensor densify_weight_den;
 };
 
 struct RasterContextImpl;
@@ -97,15 +97,15 @@ struct RasterContext {
 };
 
 struct RenderResult {
-    tinytensor::Tensor color;        // [3,H,W]
-    tinytensor::Tensor alpha;        // [H,W]
-    tinytensor::Tensor median_depth; // [H,W]
-    tinytensor::Tensor normal;       // [3,H,W]
-    tinytensor::Tensor radii;        // [N], int32
+    photara_tensor::Tensor color;        // [3,H,W]
+    photara_tensor::Tensor alpha;        // [H,W]
+    photara_tensor::Tensor median_depth; // [H,W]
+    photara_tensor::Tensor normal;       // [3,H,W]
+    photara_tensor::Tensor radii;        // [N], int32
     // [N], 1 only when the Gaussian survives alpha/transmittance tests and
     // contributes to at least one pixel. This is stricter than radii > 0,
     // which only means that the Gaussian projected into the camera frustum.
-    tinytensor::Tensor visibility;
+    photara_tensor::Tensor visibility;
     RasterContext context;
     int rendered_instances{};
 };
@@ -113,22 +113,22 @@ struct RenderResult {
 struct DepthSampleContextImpl;
 
 struct DepthSampleResult {
-    tinytensor::Tensor camera_points; // [P,3], neighbour camera space
-    tinytensor::Tensor inside;        // [P], CUDA bool / Vulkan int32 flags
+    photara_tensor::Tensor camera_points; // [P,3], neighbour camera space
+    photara_tensor::Tensor inside;        // [P], CUDA bool / Vulkan int32 flags
     std::shared_ptr<DepthSampleContextImpl> context;
     std::shared_ptr<void> backend_impl;
 };
 
 struct DepthSampleGradients {
     ModelGradients model;
-    tinytensor::Tensor points; // [P,3], world space
+    photara_tensor::Tensor points; // [P,3], world space
 };
 
 struct OccupancyResult {
     // GaussianWrapping calls this alpha_integrated: 1 - transmittance at each
     // world-space query point along the selected camera ray.
-    tinytensor::Tensor occupancy; // [P]
-    tinytensor::Tensor inside;    // [P], bool camera-frustum membership
+    photara_tensor::Tensor occupancy; // [P]
+    photara_tensor::Tensor inside;    // [P], bool camera-frustum membership
 };
 
 } // namespace photara::splat

@@ -9,8 +9,8 @@ RenderResult Rasterizer::forward(
     const GaussianModel& model,
     const Camera& camera,
     const RasterizeOptions& requested_options) const {
-#if defined(TINYTENSOR_HAS_VULKAN)
-    if (model.means.device() == tinytensor::Device::Vulkan)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (model.means.device() == photara_tensor::Device::Vulkan)
         return detail::vulkan_raster_forward(backend_, model, camera, requested_options);
 #endif
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
@@ -23,7 +23,7 @@ RenderResult Rasterizer::forward(
 RenderResult Rasterizer::forward_colors(
     const GaussianModel& model,
     RenderResult& source,
-    const tinytensor::Tensor& colors_precomp) const {
+    const photara_tensor::Tensor& colors_precomp) const {
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     return CudaRasterizer{}.forward_colors(model, source, colors_precomp);
 #else
@@ -31,13 +31,13 @@ RenderResult Rasterizer::forward_colors(
 #endif
 }
 
-tinytensor::Tensor Rasterizer::pruning_scores(
+photara_tensor::Tensor Rasterizer::pruning_scores(
     const GaussianModel& model,
     const Camera& camera,
     RasterizeOptions options,
     const bool gaussian_pop) const {
-#if defined(TINYTENSOR_HAS_VULKAN)
-    if (model.means.device() == tinytensor::Device::Vulkan)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (model.means.device() == photara_tensor::Device::Vulkan)
         return detail::vulkan_pruning_scores(backend_, model, camera, options, gaussian_pop);
 #endif
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
@@ -49,14 +49,14 @@ tinytensor::Tensor Rasterizer::pruning_scores(
 
 float Rasterizer::photometric_loss(
     const RenderResult& rendered,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     const bool mask_enabled,
     const float ssim_weight,
     const float photometric_weight,
     const bool read_loss_value,
-    tinytensor::Tensor* color_gradient) const {
-#if defined(TINYTENSOR_HAS_VULKAN)
+    photara_tensor::Tensor* color_gradient) const {
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
     return detail::vulkan_photometric_loss(
         rendered, target, mask, mask_enabled, ssim_weight, photometric_weight, read_loss_value,
         color_gradient);
@@ -68,15 +68,15 @@ float Rasterizer::photometric_loss(
 ModelGradients Rasterizer::backward(
     const GaussianModel& model,
     const RenderResult& rendered,
-    const tinytensor::Tensor& grad_color,
-    const tinytensor::Tensor& grad_alpha,
-    const tinytensor::Tensor& grad_depth,
-    const tinytensor::Tensor& grad_normal,
-    const tinytensor::Tensor& densify_map,
+    const photara_tensor::Tensor& grad_color,
+    const photara_tensor::Tensor& grad_alpha,
+    const photara_tensor::Tensor& grad_depth,
+    const photara_tensor::Tensor& grad_normal,
+    const photara_tensor::Tensor& densify_map,
     const SHAdamUpdate* sh_adam,
     const StructureAdamUpdate* structure_adam) const {
-#if defined(TINYTENSOR_HAS_VULKAN)
-    if (model.means.device() == tinytensor::Device::Vulkan)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (model.means.device() == photara_tensor::Device::Vulkan)
         return detail::vulkan_raster_backward(
             model, rendered, grad_color, grad_alpha, grad_depth, grad_normal, densify_map, sh_adam,
             structure_adam);
@@ -94,7 +94,7 @@ void Rasterizer::materialize_visibility(RenderResult& rendered) const {
     if (rendered.visibility.is_valid())
         return;
 
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
     if (rendered.context.backend_impl) {
         detail::vulkan_materialize_visibility(rendered);
         return;
@@ -116,11 +116,11 @@ const float* Rasterizer::projected_mean2d(const RenderResult& rendered) const {
 
 DepthSampleResult Rasterizer::sample_depth(
     const GaussianModel& model,
-    const tinytensor::Tensor& world_points,
+    const photara_tensor::Tensor& world_points,
     const Camera& camera,
     const RasterizeOptions& requested_options) const {
-#if defined(TINYTENSOR_HAS_VULKAN)
-    if (model.means.device() == tinytensor::Device::Vulkan)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (model.means.device() == photara_tensor::Device::Vulkan)
         return detail::vulkan_sample_depth(
             backend_, model, world_points, camera, requested_options);
 #endif
@@ -134,9 +134,9 @@ DepthSampleResult Rasterizer::sample_depth(
 DepthSampleGradients Rasterizer::sample_depth_backward(
     const GaussianModel& model,
     const DepthSampleResult& sampled,
-    const tinytensor::Tensor& grad_camera_points) const {
-#if defined(TINYTENSOR_HAS_VULKAN)
-    if (model.means.device() == tinytensor::Device::Vulkan)
+    const photara_tensor::Tensor& grad_camera_points) const {
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (model.means.device() == photara_tensor::Device::Vulkan)
         return detail::vulkan_sample_depth_backward(model, sampled, grad_camera_points);
 #endif
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
@@ -165,7 +165,7 @@ OccupancyCache Rasterizer::prepare_occupancy_cache(
 OccupancyResult Rasterizer::evaluate_occupancy(
     OccupancyCache& cache,
     std::size_t camera_index,
-    const tinytensor::Tensor& world_points) const {
+    const photara_tensor::Tensor& world_points) const {
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     return CudaRasterizer{}.evaluate_occupancy(cache, camera_index, world_points);
 #else
@@ -184,11 +184,11 @@ OccupancyCacheStats Rasterizer::occupancy_cache_stats(const OccupancyCache& cach
 
 OccupancyResult Rasterizer::evaluate_occupancy(
     const GaussianModel& model,
-    const tinytensor::Tensor& world_points,
+    const photara_tensor::Tensor& world_points,
     const Camera& camera,
     const RasterizeOptions& requested_options) const {
-#if defined(TINYTENSOR_HAS_VULKAN)
-    if (model.means.device() == tinytensor::Device::Vulkan)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (model.means.device() == photara_tensor::Device::Vulkan)
         return detail::vulkan_occupancy(backend_, model, world_points, camera, requested_options);
 #endif
 #if defined(PHOTARA_HAS_CUDA_SPLAT)

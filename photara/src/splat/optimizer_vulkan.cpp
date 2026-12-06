@@ -1,6 +1,6 @@
 #include "optimizer_backends.hpp"
 
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -10,8 +10,8 @@
 namespace photara::splat::detail {
 
 void adam_step_vulkan(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     const float learning_rate,
     const unsigned step,
@@ -29,7 +29,7 @@ void adam_step_vulkan(
             "Vulkan Adam requires full per-parameter moment state: parameter=" +
             std::to_string(parameter.numel()) + " first=" + std::to_string(state.first.numel()) +
             " second=" + std::to_string(state.second.numel()));
-    tinytensor::vulkan::AdamStepOptions backend;
+    photara_tensor::vulkan::AdamStepOptions backend;
     backend.learning_rate = learning_rate;
     backend.secondary_learning_rate = secondary_learning_rate;
     backend.group_stride = static_cast<std::uint32_t>(group_stride);
@@ -42,7 +42,7 @@ void adam_step_vulkan(
     backend.clamp_min = clamp_min;
     backend.clamp_max = clamp_max;
     backend.grouped_rest_regularization = grouped_rest_regularization;
-    tinytensor::vulkan::adam_step(parameter, gradient, state.first, state.second, backend);
+    photara_tensor::vulkan::adam_step(parameter, gradient, state.first, state.second, backend);
 }
 
 void adam_step_structure_vulkan(

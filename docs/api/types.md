@@ -28,7 +28,7 @@ This lists the Python-exposed subset of C++ members. C++ may expose additional f
 | `SplatFilterMode` | `splat::SplatFilterMode` | `CLASSIC` → `classic`; `MIP2D` → `mip_2d`; `MIP3D` → `mip_3d`; `MIP` → `mip` |
 | `PpispParamType` | `splat::PpispParamType` | `NO_CRF_NO_VIG` → `no_crf_no_vig`; `NO_CRF` → `no_crf`; `ORIGINAL` → `original` |
 | `TrainingBackend` | `splat::TrainingBackend` | `CUDA` → `cuda`; `VULKAN` → `vulkan` |
-| `Device` | `tinytensor::Device` | `CPU` → `CPU`; `CUDA` → `CUDA`; `VULKAN` → `Vulkan` |
+| `Device` | `photara_tensor::Device` | `CPU` → `CPU`; `CUDA` → `CUDA`; `VULKAN` → `Vulkan` |
 | `RenderMethod` | `splat::RenderMethod` | `GAUSSIAN_3DGS` → `gaussian_3dgs`; `GAUSSIAN_3DGUT` → `gaussian_3dgut` |
 | `DensificationStrategy` | `splat::DensificationStrategy` | `ADC_PLUS` → `adc_plus`; `ADC_IGS` → `adc_igs`; `DENSE_ADAPTIVE` → `dense_adaptive`; `EMC` → `emc` |
 | `PositioningBackend` | `sfm::PositioningBackend` | `AUTOMATIC` → `automatic`; `CPU` → `cpu`; `CUDA` → `cuda`; `VULKAN` → `vulkan` |

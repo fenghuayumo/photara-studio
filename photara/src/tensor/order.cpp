@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numeric>
 
-namespace tinytensor {
+namespace photara_tensor {
 Tensor Tensor::cdist(const Tensor& rhs, float p) const {
     if (ndim() != 2 || rhs.ndim() != 2 || size(1) != rhs.size(1) || p < 0)
         return {};
@@ -41,7 +41,7 @@ std::pair<Tensor, Tensor> Tensor::sort(int axis, bool descending) const {
     axis = resolve_dim(axis);
     if (!is_valid() || axis < 0 || size_t(axis) >= ndim())
         return {};
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan && ndim() == 1 && dtype() == DataType::Float32)
         return vulkan::sort_1d_f32(contiguous(), descending);
 #endif
@@ -49,7 +49,7 @@ std::pair<Tensor, Tensor> Tensor::sort(int axis, bool descending) const {
     size_t step = 1;
     for (size_t d = axis + 1; d < ndim(); ++d)
         step *= size(d);
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
     if (device() == Device::CUDA && ndim() == 1 && dtype() == DataType::Float32 && numel()) {
         auto out = contiguous().clone();
         auto order = empty(shape(), device(), DataType::Int64);
@@ -111,4 +111,4 @@ bool Tensor::any_scalar() const {
 bool Tensor::all_scalar() const {
     return !is_valid() || !numel() || count_nonzero() == numel();
 }
-} // namespace tinytensor
+} // namespace photara_tensor

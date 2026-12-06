@@ -1,7 +1,7 @@
 #include "deployment_vulkan.hpp"
 #include "deployment.hlsl.embedded.hpp"
 #include "photara_vk/photara_vk.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 #include <algorithm>
 #include <span>
 #include <stdexcept>
@@ -18,16 +18,16 @@ struct Backend {
     photara::vk::ComputePipeline pipeline;
     photara::vk::EncoderRing ring;
     Backend() {
-        if (!tinytensor::vulkan::available())
+        if (!photara_tensor::vulkan::available())
             throw std::runtime_error("Vulkan compute unavailable");
-        const auto h = tinytensor::vulkan::device_handles();
+        const auto h = photara_tensor::vulkan::device_handles();
         photara::vk::ExternalDevice e;
         e.instance = h.instance;
         e.physical = h.physical_device;
         e.device = h.device;
         e.queue = h.queue;
         e.queue_family = h.queue_family;
-        e.enabled.push_descriptors = tinytensor::vulkan::device_info().push_descriptors;
+        e.enabled.push_descriptors = photara_tensor::vulkan::device_info().push_descriptors;
         device = photara::vk::Device::adopt(e);
         pipeline =
             device.create_compute(std::as_bytes(std::span{deployment_hlsl_spv}), 4, sizeof(Push));
@@ -35,20 +35,20 @@ struct Backend {
     }
 };
 std::vector<float> dispatch(
-    const tinytensor::Tensor& v,
-    const tinytensor::Tensor& x,
-    const tinytensor::Tensor& y,
+    const photara_tensor::Tensor& v,
+    const photara_tensor::Tensor& x,
+    const photara_tensor::Tensor& y,
     Push push) {
     if (!push.count)
         return {};
-    constexpr auto gpu = tinytensor::Device::Vulkan;
-    auto result = tinytensor::Tensor::empty({push.count}, gpu);
-    tinytensor::vulkan::submit_async();
+    constexpr auto gpu = photara_tensor::Device::Vulkan;
+    auto result = photara_tensor::Tensor::empty({push.count}, gpu);
+    photara_tensor::vulkan::submit_async();
     static thread_local Backend backend;
     const std::array tensors{v, x, y, result};
     std::array<photara::vk::BufferBinding, 4> bindings;
     for (unsigned i = 0; i < 4; ++i) {
-        const auto view = tinytensor::vulkan::buffer_view(tensors[i]);
+        const auto view = photara_tensor::vulkan::buffer_view(tensors[i]);
         bindings[i] = {view.buffer, view.offset, view.bytes};
     }
     auto& encoder = backend.ring.acquire();
@@ -60,16 +60,16 @@ std::vector<float> dispatch(
     encoder.wait();
     return result.to_vector();
 }
-tinytensor::Tensor upload(const std::vector<std::int32_t>& values) {
-    return tinytensor::Tensor::from_vector(
+photara_tensor::Tensor upload(const std::vector<std::int32_t>& values) {
+    return photara_tensor::Tensor::from_vector(
         values.empty() ? std::vector<std::int32_t>{0} : values,
-        {std::max<std::size_t>(1, values.size())}, tinytensor::Device::Vulkan);
+        {std::max<std::size_t>(1, values.size())}, photara_tensor::Device::Vulkan);
 }
 } // namespace
 std::vector<float> lod_costs_vulkan(
     const std::vector<float>& values,
     const std::vector<std::int32_t>& pairs) {
-    auto v = tinytensor::Tensor::from_vector(values, {values.size()}, tinytensor::Device::Vulkan);
+    auto v = photara_tensor::Tensor::from_vector(values, {values.size()}, photara_tensor::Device::Vulkan);
     return dispatch(v, upload(pairs), upload({}), Push{0, static_cast<unsigned>(pairs.size() / 2)});
 }
 std::function<std::vector<float>(unsigned, unsigned)> prepare_voxel_field_vulkan(
@@ -80,7 +80,7 @@ std::function<std::vector<float>(unsigned, unsigned)> prepare_voxel_field_vulkan
     const std::array<float, 3>& origin,
     float size,
     float threshold) {
-    auto v = tinytensor::Tensor::from_vector(values, {values.size()}, tinytensor::Device::Vulkan);
+    auto v = photara_tensor::Tensor::from_vector(values, {values.size()}, photara_tensor::Device::Vulkan);
     auto x = upload(offsets), y = upload(indices);
     const auto total = std::size_t(dims[0]) * dims[1] * dims[2];
     return [v, x, y, dims, origin, size, threshold, total](unsigned first, unsigned count) {

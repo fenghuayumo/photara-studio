@@ -25,8 +25,8 @@ void require(bool ok, const char* text) {
 }
 
 photara::splat::GaussianModel make_model(unsigned flags) {
-    using tinytensor::Tensor;
-    using tinytensor::Device;
+    using photara_tensor::Tensor;
+    using photara_tensor::Device;
     constexpr std::size_t n = 1024;
     photara::splat::GaussianModel model;
     std::vector<float> xyz(n * 3), scales(n * 3, -2.F), quat(n * 4, 0.F),
@@ -52,7 +52,7 @@ photara::splat::GaussianModel make_model(unsigned flags) {
 void compare(const photara::splat::GaussianModel& a,
              const photara::splat::GaussianModel& b, unsigned flags) {
     require(a.size() == b.size() && a.sh_degree == b.sh_degree, "Model dimensions changed");
-    const auto equal = [](const tinytensor::Tensor& x, const tinytensor::Tensor& y) {
+    const auto equal = [](const photara_tensor::Tensor& x, const photara_tensor::Tensor& y) {
         return x.to_vector() == y.to_vector();
     };
     require(equal(a.means, b.means) && equal(a.log_scales, b.log_scales) &&
@@ -121,7 +121,7 @@ int main(int argc, char** argv) {
             bool expired = false;
             try { receive_model_handoff(ready); } catch (const std::exception&) { expired = true; }
             require(expired, "Publisher mapping was leaked");
-            const auto saved = load_gaussians(root / "saved.ply", tinytensor::Device::CPU);
+            const auto saved = load_gaussians(root / "saved.ply", photara_tensor::Device::CPU);
             compare(received, saved, flags);
         }
         const auto invalid = root / "invalid.ready";

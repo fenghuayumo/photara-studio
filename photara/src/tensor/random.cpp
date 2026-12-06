@@ -26,7 +26,7 @@ void manual_seed(std::uint64_t seed) {
 }
 }
 
-namespace tinytensor {
+namespace photara_tensor {
 Tensor& Tensor::uniform_(float low, float high) {
     if (is_valid() && numel() && dtype() == DataType::Float32) {
         auto values = uniform(shape(), low, high, device(), dtype());

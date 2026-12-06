@@ -80,7 +80,7 @@ struct AdamStates {
     const std::vector<float>& xyz,
     float percentile = 0.8F);
 [[nodiscard]] SceneGeometry splat_scene_geometry_device(
-    const tinytensor::Tensor& means,
+    const photara_tensor::Tensor& means,
     float percentile = 0.8F);
 
 [[nodiscard]] StrategySchedule strategy_schedule(const TrainingOptions& options);

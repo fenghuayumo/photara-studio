@@ -162,7 +162,7 @@ using DevicePreviewCallback = std::function<bool(
     unsigned iteration,
     std::size_t view_index,
     const Camera& camera,
-    const tinytensor::Tensor& color)>;
+    const photara_tensor::Tensor& color)>;
 
 Camera camera_from_mvs_view(const mvs::MvsView& view);
 
@@ -210,13 +210,13 @@ void save_gaussians_ply_with_progress(const GaussianModel& model,
     const std::filesystem::path& path, const std::function<void(float)>& progress);
 GaussianModel load_gaussians_ply(
     const std::filesystem::path& path,
-    tinytensor::Device device = tinytensor::Device::CUDA);
+    photara_tensor::Device device = photara_tensor::Device::CUDA);
 
 inline constexpr std::uint32_t k_gaussian_chunk_version = 3;
 std::vector<std::uint8_t> encode_gaussians(const GaussianModel& model);
 GaussianModel decode_gaussians(
     std::span<const std::uint8_t> bytes,
-    tinytensor::Device device = tinytensor::Device::CUDA);
+    photara_tensor::Device device = photara_tensor::Device::CUDA);
 
 // Blocks until the process is killed. Renders whenever the orbit-camera
 // sidecar revision changes, and submits the CUDA color tensor to the

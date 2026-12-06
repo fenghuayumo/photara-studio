@@ -829,24 +829,24 @@ PpispState cuda_backend::make_ppisp_state(const std::size_t views, const Trainin
     state.clamp_output = options.ppisp_clamp_output;
     const std::size_t params = static_cast<std::size_t>(state.num_params);
     if (state.type == PpispParamType::original) {
-        state.parameters = tinytensor::Tensor::empty({views, params}, tinytensor::Device::CUDA);
+        state.parameters = photara_tensor::Tensor::empty({views, params}, photara_tensor::Device::CUDA);
         ppisp_original_init_kernel<<<
             static_cast<unsigned>((views + k_cuda_threads - 1) / k_cuda_threads), k_cuda_threads>>>(
             state.parameters.ptr<float>(), static_cast<int>(views));
         check_cuda(cudaGetLastError(), "initialize original PPISP parameters");
     } else {
-        state.parameters = tinytensor::Tensor::zeros({views, params}, tinytensor::Device::CUDA);
+        state.parameters = photara_tensor::Tensor::zeros({views, params}, photara_tensor::Device::CUDA);
     }
-    state.gradient = tinytensor::Tensor::zeros_like(state.parameters);
+    state.gradient = photara_tensor::Tensor::zeros_like(state.parameters);
     state.adam = make_adam_state(state.parameters);
-    state.raw_sums = tinytensor::Tensor::zeros({std::size_t{9}}, tinytensor::Device::CUDA);
-    state.colour_pullback = tinytensor::Tensor::zeros(
-        {views, std::size_t{k_affine_pullback}}, tinytensor::Device::CUDA);
+    state.raw_sums = photara_tensor::Tensor::zeros({std::size_t{9}}, photara_tensor::Device::CUDA);
+    state.colour_pullback = photara_tensor::Tensor::zeros(
+        {views, std::size_t{k_affine_pullback}}, photara_tensor::Device::CUDA);
     return state;
 }
 
 void cuda_backend::apply_ppisp(
-    const tinytensor::Tensor& color,
+    const photara_tensor::Tensor& color,
     PpispState& state,
     const Camera& camera,
     const std::size_t view) {
@@ -876,8 +876,8 @@ void cuda_backend::apply_ppisp(
 
 void cuda_backend::backward_ppisp(
     PpispState& state,
-    const tinytensor::Tensor& color,
-    const tinytensor::Tensor& output_gradient,
+    const photara_tensor::Tensor& color,
+    const photara_tensor::Tensor& output_gradient,
     const Camera& camera,
     const std::size_t view) {
     if (color.numel() == 0)

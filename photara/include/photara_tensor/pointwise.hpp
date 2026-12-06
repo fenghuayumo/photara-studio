@@ -1,11 +1,11 @@
 #pragma once
-#include "vulkan/ops.hpp"
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/vulkan/ops.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 #include <cmath>
 #include <type_traits>
 
 namespace photara::tensor {
-using Operation = tinytensor::vulkan::ElementwiseOp;
+using Operation = photara_tensor::vulkan::ElementwiseOp;
 template<class T> __host__ __device__ T evaluate(Operation op, T x, T y) {
     switch (op) {
     case Operation::Add: return x + y;
@@ -78,7 +78,7 @@ template<class T, class Out> struct EvaluateAt {
         output[i] = static_cast<Out>(evaluate(op, left[i], right ? right[i] : scalar));
     }
 };
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
 template<class T, class Out>
 void evaluate_cuda(EvaluateAt<T, Out> operation, size_t count, cudaStream_t stream);
 #endif

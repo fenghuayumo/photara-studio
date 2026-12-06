@@ -9,9 +9,9 @@
 
 namespace photara::splat::detail {
 
-tinytensor::Tensor vulkan_backend::pam_field_gradients(
+photara_tensor::Tensor vulkan_backend::pam_field_gradients(
     const PamGpuField& field,
-    const tinytensor::Tensor& points,
+    const photara_tensor::Tensor& points,
     unsigned neighbors) {
 
     return pam_field_gradients_vulkan(field, points, neighbors);
@@ -19,8 +19,8 @@ tinytensor::Tensor vulkan_backend::pam_field_gradients(
 
 void vulkan_backend::pam_refine_points(
     const PamGpuField& field,
-    tinytensor::Tensor& points,
-    const tinytensor::Tensor& occupancy,
+    photara_tensor::Tensor& points,
+    const photara_tensor::Tensor& occupancy,
     unsigned neighbors,
     float iso_value,
     float minimum_gradient_norm_squared,

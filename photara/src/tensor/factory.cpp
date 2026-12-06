@@ -1,13 +1,13 @@
-#include "core/logger.hpp"
+#include "core/logging.hpp"
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/kernels.hpp"
-#ifdef TINYTENSOR_HAS_VULKAN
-#include "vulkan/ops.hpp"
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+#include "photara_tensor/vulkan/ops.hpp"
 #endif
 #include <cmath>
 #include <numeric>
 
-namespace tinytensor {
+namespace photara_tensor {
 Tensor Tensor::from_external_owner(void* address, TensorShape shape, Device device, DataType dtype,
                                    std::shared_ptr<void> owner, size_t capacity, cudaStream_t stream,
                                    std::string kind) {
@@ -30,14 +30,13 @@ Tensor Tensor::from_external_owner(void* address, TensorShape shape, Device devi
     return result;
 }
 
-Tensor Tensor::empty(TensorShape shape, Device dev, DataType type, bool pinned) {
-    return load(LoadOp::Empty, {std::move(shape), dev, type, pinned, {}});
-}
 Tensor Tensor::empty_unpinned(TensorShape shape, DataType type) {
     return empty(std::move(shape), Device::CPU, type, false);
 }
 Tensor Tensor::full(TensorShape shape, float value, Device dev, DataType type) {
-    return load(LoadOp::Const, {std::move(shape), dev, type, true, value});
+    auto result = empty(std::move(shape), dev, type);
+    result.fill_(value, result.stream());
+    return result;
 }
 Tensor Tensor::zeros(TensorShape shape, Device dev, DataType type) {
     return full(std::move(shape), 0, dev, type);
@@ -54,18 +53,6 @@ Tensor Tensor::ones_bool(TensorShape shape, Device dev) {
 Tensor Tensor::zeros_bool(TensorShape shape, Device dev) {
     return full_bool(std::move(shape), false, dev);
 }
-Tensor Tensor::uniform(TensorShape shape, float low, float high, Device dev, DataType type) {
-    return load(LoadOp::Random, {std::move(shape), dev, type, true, std::pair{low, high}});
-}
-Tensor Tensor::normal(TensorShape shape, float mean, float sigma, Device dev, DataType type) {
-    return load(LoadOp::Normal, {std::move(shape), dev, type, true, std::pair{mean, sigma}});
-}
-Tensor Tensor::randint(TensorShape shape, int low, int high, Device dev, DataType type) {
-    return load(LoadOp::Randint, {std::move(shape), dev, type, true, std::pair{low, high}});
-}
-Tensor Tensor::bernoulli(TensorShape shape, float p, Device dev, DataType type) {
-    return load(LoadOp::Bernoulli, {std::move(shape), dev, type, true, p});
-}
 Tensor Tensor::rand(TensorShape shape, Device dev, DataType type) {
     return uniform(std::move(shape), 0, 1, dev, type);
 }
@@ -75,11 +62,8 @@ Tensor Tensor::randn(TensorShape shape, Device dev, DataType type) {
 Tensor Tensor::arange(float end) {
     return arange(0, end, 1);
 }
-Tensor Tensor::arange(float first, float last, float step) {
-    return load(LoadOp::Arange, {{}, Device::CUDA, DataType::Float32, true, std::tuple{first, last, step}});
-}
-Tensor Tensor::eye(size_t rows, size_t columns, Device dev) {
-    return load(LoadOp::Eye, {{rows, columns}, dev, DataType::Float32, true, {}});
+Tensor Tensor::arange(float first, float end, float step) {
+    return arange(first, end, step, Device::CUDA);
 }
 Tensor Tensor::eye(size_t side, Device dev) {
     return eye(side, side, dev);
@@ -105,7 +89,7 @@ Tensor Tensor::diag(const Tensor& input) {
     case Device::CUDA:
         tensor_ops::launch_diag(source.ptr<float>(), result.ptr<float>(), n, result.stream());
         break;
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     case Device::Vulkan:
         vulkan::diag(result, source);
         break;
@@ -134,7 +118,8 @@ MemoryInfo MemoryInfo::cuda() {
     return result;
 }
 void MemoryInfo::log() const {
-    LOG_INFO("device {}: {} of {} bytes in use", device_id, allocated_bytes, total_bytes);
+    photara::core::Logger::instance().info(
+        "device ", device_id, ": ", allocated_bytes, " of ", total_bytes, " bytes in use");
 }
 namespace functional {
 Tensor map(const Tensor& input, std::function<float(float)> function) {

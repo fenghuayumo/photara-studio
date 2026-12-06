@@ -1,8 +1,8 @@
-#include "vulkan/ops.hpp"
+#include "photara_tensor/vulkan/ops.hpp"
 
 #include "photara_tensor/tensor.hpp"
-#include "vulkan/backend.hpp"
-#include "vulkan/runtime/runtime.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
+#include "photara_tensor/vulkan/runtime/runtime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace tinytensor::vulkan {
+namespace photara_tensor::vulkan {
 namespace {
 
 using runtime::Buffer;
@@ -2003,4 +2003,4 @@ Tensor select_topk_indices(
     return out.slice(0, 0, keep);
 }
 
-} // namespace tinytensor::vulkan
+} // namespace photara_tensor::vulkan

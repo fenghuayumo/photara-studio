@@ -1,4 +1,4 @@
-#include "core/logger.hpp"
+#include "core/logging.hpp"
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/kernels.hpp"
 #include "photara_tensor/device_storage.hpp"
@@ -12,7 +12,7 @@
 #include <numeric>
 #include <sstream>
 
-namespace tinytensor {
+namespace photara_tensor {
 namespace {
 struct Counters {
     std::atomic<size_t> live{}, total{};
@@ -64,7 +64,7 @@ template <class Callback> void numeric_type(DataType type, Callback&& fn) {
         fn.template operator()<int64_t>();
         break;
     case DataType::Float16:
-        fn.template operator()<__half>();
+        fn.template operator()<Half>();
         break;
     case DataType::Float32:
         fn.template operator()<float>();
@@ -151,7 +151,7 @@ std::string Tensor::storage_memory_summary() {
         counters[1].total.load());
 }
 void Tensor::log_storage_memory(std::string_view label) {
-    LOG_INFO("{} {}", label, storage_memory_summary());
+    photara::core::Logger::instance().info(label, ' ', storage_memory_summary());
 }
 void Tensor::print_memory_pool_stats() {
     log_storage_memory();
@@ -172,7 +172,7 @@ void Tensor::relabel_allocation_for_profiler() {
 Tensor Tensor::contiguous() const {
     if (!is_valid() || is_contiguous())
         return *this;
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::make_contiguous(*this);
 #endif
@@ -210,7 +210,7 @@ Tensor Tensor::to(Device target, cudaStream_t selected) const {
     auto out = empty(shape(), target, dtype());
     if (!numel())
         return out;
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan || target == Device::Vulkan) {
         if (target == Device::CPU)
             vulkan::download(*this, out.data_ptr(), bytes());
@@ -230,7 +230,7 @@ Tensor Tensor::to(Device target, cudaStream_t selected) const {
 Tensor Tensor::to(DataType target) const {
     if (!is_valid() || target == dtype())
         return *this;
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::convert(*this, target);
 #endif
@@ -242,11 +242,11 @@ Tensor Tensor::to(DataType target) const {
         numeric_type(target, [&]<class Dst>() {
             for (size_t i = 0; i < numel(); ++i) {
                 auto x = in.ptr<Src>()[i];
-                if constexpr (std::is_same_v<Src, __half>)
+                if constexpr (std::is_same_v<Src, Half>)
                     out.ptr<Dst>()[i] =
                         static_cast<Dst>(target == DataType::Bool ? float(x) != 0 : float(x));
-                else if constexpr (std::is_same_v<Dst, __half>)
-                    out.ptr<Dst>()[i] = __float2half(float(x));
+                else if constexpr (std::is_same_v<Dst, Half>)
+                    out.ptr<Dst>()[i] = Half(static_cast<float>(x));
                 else
                     out.ptr<Dst>()[i] =
                         target == DataType::Bool ? static_cast<Dst>(x != 0) : static_cast<Dst>(x);
@@ -272,7 +272,7 @@ Tensor& Tensor::copy_from(const Tensor& rhs) {
         return copy_from(rhs.clone());
     }
     auto src = rhs.contiguous();
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan) {
         if (is_contiguous())
             vulkan::copy_same_layout(*this, src);
@@ -310,7 +310,7 @@ Tensor& Tensor::copy_from(const Tensor& rhs) {
 Tensor& Tensor::fill_(float value, cudaStream_t selected) {
     if (!numel())
         return *this;
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan) {
         vulkan::fill(*this, value);
         return *this;
@@ -344,7 +344,7 @@ Tensor& Tensor::zero_() {
 Tensor Tensor::zeros_direct(TensorShape shape, size_t cap, Device dev, DataType type) {
     if (shape.rank())
         cap = std::max(cap, shape[0]);
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (dev == Device::Vulkan) {
         auto out = vulkan::TensorStorage::empty(shape, type, cap);
         out.zero_();
@@ -376,4 +376,4 @@ void Tensor::reserve(size_t cap) {
     bump_storage_generation();
     swap_storage(out);
 }
-} // namespace tinytensor
+} // namespace photara_tensor

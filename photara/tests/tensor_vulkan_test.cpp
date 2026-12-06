@@ -1,6 +1,6 @@
 #include "photara_tensor/tensor.hpp"
-#include "vulkan/backend.hpp"
-#include "vulkan/ops.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
+#include "photara_tensor/vulkan/ops.hpp"
 
 #include <array>
 #include <algorithm>
@@ -37,8 +37,39 @@ void require_vector_near(const std::vector<float>& actual, const std::vector<flo
     }
 }
 
+void test_cpu_float16_conversion() {
+    using namespace photara_tensor;
+    const float subnormal = std::ldexp(1.0f, -24);
+    const float infinity = std::numeric_limits<float>::infinity();
+    const auto input = Tensor::from_vector(
+        {0.0f, -0.0f, subnormal, subnormal / 2, 1.0f + std::ldexp(1.0f, -11),
+         65504.0f, 65520.0f, -infinity, std::numeric_limits<float>::quiet_NaN()},
+        {9}, Device::CPU);
+    const auto values = input.to(DataType::Float16).to_vector();
+    require(values[0] == 0.0f && !std::signbit(values[0]), "positive half zero");
+    require(values[1] == 0.0f && std::signbit(values[1]), "negative half zero");
+    require(values[2] == subnormal && values[3] == 0.0f, "half subnormal rounding");
+    require(values[4] == 1.0f, "half ties round to even");
+    require(values[5] == 65504.0f && values[6] == infinity, "half finite range");
+    require(values[7] == -infinity && std::isnan(values[8]), "half special values");
+}
+
+void test_creation(photara_tensor::Device device) {
+    using namespace photara_tensor;
+    require_vector_near(Tensor::arange(3.0f, -1.0f, -2.0f, device).to_vector(),
+                        {3.0f, 1.0f}, 0.0f, "arange with a negative step");
+    require_vector_near(Tensor::eye(2, 3, device).to_vector(), {1, 0, 0, 0, 1, 0},
+                        0.0f, "rectangular identity");
+    const auto integer = Tensor::randint({64}, -3, 2, device);
+    const auto values = integer.to_vector_int();
+    require(integer.dtype() == DataType::Int32 && values.size() == 64,
+            "integer sampling dtype and shape");
+    require(std::all_of(values.begin(), values.end(), [](int x) { return x >= -3 && x < 2; }),
+            "integer sampling interval");
+}
+
 void test_factory_and_roundtrip() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     auto zeros = Tensor::zeros({4, 3}, Device::Vulkan, DataType::Float32);
     require(zeros.device() == Device::Vulkan, "zeros device");
     require(zeros.numel() == 12, "zeros numel");
@@ -71,7 +102,7 @@ void test_factory_and_roundtrip() {
 }
 
 void test_cat_index_squeeze() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     auto a = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F}, {1, 3}, Device::Vulkan);
     auto b = Tensor::from_vector(std::vector<float>{4.F, 5.F, 6.F}, {1, 3}, Device::Vulkan);
     auto cat = Tensor::cat({a, b}, 0);
@@ -91,7 +122,7 @@ void test_cat_index_squeeze() {
 }
 
 void test_mask_and_convert() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     auto mask = Tensor::from_vector(
         std::vector<bool>{true, false, true, false, true}, {5}, Device::Vulkan);
     auto inverted = !mask;
@@ -118,7 +149,7 @@ void test_mask_and_convert() {
 // float planes, so both the value scaling and the optional gray/mask outputs
 // have to match the host conversion exactly.
 void test_unpack_training_pixels() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     constexpr std::uint32_t pixels = 5;
     const std::vector<int> packed{
         static_cast<int>(0xFF000000u),  // r=0,   g=0,   b=0,   a=1
@@ -157,7 +188,7 @@ void test_unpack_training_pixels() {
 }
 
 void test_async_upload_ring() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     const std::array<std::vector<int>, 3> host{{
         {static_cast<int>(0xFF0000FFu), static_cast<int>(0xFF00FF00u)},
         {static_cast<int>(0xFFFF0000u), static_cast<int>(0xFFFFFFFFu)},
@@ -212,7 +243,7 @@ void test_async_upload_ring() {
 }
 
 void test_compute_submission_ring() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     std::vector<Tensor> outputs;
     std::vector<std::vector<float>> expected;
     for (std::size_t batch = 0; batch < 19; ++batch) {
@@ -238,7 +269,7 @@ void test_compute_submission_ring() {
 }
 
 void test_compute_pool_pressure() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     std::vector<Tensor> sums;
     for (std::size_t mb = 1; mb <= 19; ++mb) {
         const std::size_t count = mb * (1u << 18);
@@ -255,7 +286,7 @@ void test_compute_pool_pressure() {
 }
 
 void test_multinomial() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     auto weights = Tensor::from_vector(std::vector<float>{0.F, 1.F, 0.F, 0.F}, {4}, Device::Vulkan);
     auto samples = Tensor::multinomial(weights, 8, true);
     require(samples.dtype() == DataType::Int64, "multinomial dtype");
@@ -277,7 +308,7 @@ void test_multinomial() {
 }
 
 void test_elementwise_and_where() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     auto a = Tensor::from_vector(std::vector<float>{-1.F, 0.F, 1.F, 2.F}, {2, 2}, Device::Vulkan);
     auto b = Tensor::from_vector(std::vector<float>{2.F, 3.F}, {1, 2}, Device::Vulkan);
     require_vector_near((a + b).to_vector(), {1.F, 3.F, 3.F, 5.F}, 1e-5F, "broadcast add");
@@ -291,7 +322,7 @@ void test_elementwise_and_where() {
 }
 
 void test_reduce_and_cumsum() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     auto a = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F, 4.F, 5.F, 6.F},
                                  {2, 3}, Device::Vulkan);
     require_vector_near(a.sum(1).to_vector(), {6.F, 15.F}, 1e-5F, "sum dim1");
@@ -318,7 +349,7 @@ void test_reduce_and_cumsum() {
 }
 
 void test_fused_pointwise() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     constexpr std::size_t count = 300000;
     Tensor value = Tensor::from_vector(std::vector<float>(count, 2.F), {count}, Device::Vulkan);
     float expected = 2.F;
@@ -334,7 +365,7 @@ void test_fused_pointwise() {
 }
 
 void test_fused_adam() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     auto parameter = Tensor::from_vector(std::vector<float>{1.F, 1.F, 1.F, 1.F}, {4}, Device::Vulkan);
     auto gradient = Tensor::from_vector(std::vector<float>{0.5F, 0.5F, 0.5F, 0.5F}, {4}, Device::Vulkan);
     auto first = Tensor::zeros({4}, Device::Vulkan);
@@ -405,7 +436,7 @@ void test_fused_adam() {
 }
 
 void test_matmul_cat_and_indexing() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     auto a = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F, 4.F, 5.F, 6.F},
                                  {2, 3}, Device::Vulkan);
     auto b = Tensor::from_vector(std::vector<float>{7.F, 8.F, 9.F, 10.F, 11.F, 12.F},
@@ -444,7 +475,7 @@ void test_matmul_cat_and_indexing() {
 }
 
 void test_mask_factory_and_pool() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     auto values = Tensor::from_vector(std::vector<float>{1.F, 2.F, 3.F, 4.F}, {4}, Device::Vulkan);
     auto mask = Tensor::from_vector(std::vector<bool>{true, false, true, false}, {4}, Device::Vulkan);
     require_vector_near(values.masked_select(mask).to_vector(), {1.F, 3.F}, 1e-5F,
@@ -470,7 +501,7 @@ void test_mask_factory_and_pool() {
 }
 
 void test_sort_1d() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     const std::vector<float> input{3.F, -2.F, 3.F, 0.F, 8.F, -1.F, 5.F};
     const auto tensor = Tensor::from_vector(input, {input.size()}, Device::Vulkan);
     for (bool descending : {false, true}) {
@@ -519,7 +550,7 @@ void test_sort_1d() {
 }
 
 void test_panorama_sizes() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     const auto means = Tensor::from_vector(
         std::vector<float>{0.F, 0.F, 2.F, 2.F, 0.F, 0.F, 0.F, 0.F, 0.F},
         {3, 3}, Device::Vulkan);
@@ -547,7 +578,7 @@ void test_panorama_sizes() {
 
 
 void test_radix_selection_and_remap() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     for (const std::size_t n : {1U, 19U, 257U, 65539U}) {
         std::vector<float> values(n);
         std::vector<int> flags(n);
@@ -620,7 +651,7 @@ void test_radix_selection_and_remap() {
 }
 
 void test_tensor_storage_and_indexing() {
-    using namespace tinytensor;
+    using namespace photara_tensor;
     for (const auto device : {Device::CPU, Device::Vulkan}) {
         auto data = Tensor::from_vector({0.f, 1.f, 2.f, 3.f, 4.f, 5.f}, {2, 3}, device);
         auto column = data.slice(1, 1, 2);
@@ -648,13 +679,21 @@ void test_tensor_storage_and_indexing() {
 
 int main() {
     try {
-        if (!tinytensor::vulkan::available()) {
-            std::cout << "tinytensor vulkan backend unavailable; skipping\n";
+        test_cpu_float16_conversion();
+        test_creation(photara_tensor::Device::CPU);
+#ifndef PHOTARA_TENSOR_NO_CUDA
+        int cuda_devices = 0;
+        if (cudaGetDeviceCount(&cuda_devices) == cudaSuccess && cuda_devices > 0)
+            test_creation(photara_tensor::Device::CUDA);
+#endif
+        if (!photara_tensor::vulkan::available()) {
+            std::cout << "photara_tensor vulkan backend unavailable; skipping\n";
             return 0;
         }
+        test_creation(photara_tensor::Device::Vulkan);
         test_tensor_storage_and_indexing();
-        const auto& info = tinytensor::vulkan::device_info();
-        std::cout << "tinytensor vulkan device=" << info.name
+        const auto& info = photara_tensor::vulkan::device_info();
+        std::cout << "photara_tensor vulkan device=" << info.name
                   << " subgroup=" << info.subgroup_size
                   << " atomic_f32=" << (info.buffer_atomic_f32 ? "yes" : "no")
                   << " subgroup32_control=" << (info.compute_subgroup_size32 ? "yes" : "no")
@@ -680,11 +719,11 @@ int main() {
         run("sort_1d", test_sort_1d);
         run("radix_selection_and_remap", test_radix_selection_and_remap);
         run("panorama_sizes", test_panorama_sizes);
-        std::cout << "tinytensor vulkan tests passed\n";
-        tinytensor::vulkan::shutdown();
+        std::cout << "photara_tensor vulkan tests passed\n";
+        photara_tensor::vulkan::shutdown();
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << "tinytensor vulkan test failed: " << error.what() << "\n";
+        std::cerr << "photara_tensor vulkan test failed: " << error.what() << "\n";
         return 1;
     }
 }

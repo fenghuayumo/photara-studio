@@ -1,7 +1,7 @@
 // CPU double-precision oracle and finite differences, independent of GPU ray inversion.
-void test_native_geometry(tinytensor::Device device) {
+void test_native_geometry(photara_tensor::Device device) {
     using namespace photara::splat;
-    using tinytensor::Tensor;
+    using photara_tensor::Tensor;
     constexpr unsigned w = 16, h = 10, n = w * h;
     for (auto model :
          {photara::CameraModel::pinhole, photara::CameraModel::opencv_fisheye,

@@ -211,7 +211,7 @@ sfm::ReconstructionSummary run_sfm_mapping(
 [[nodiscard]] std::shared_ptr<GaussianModelHandle> load_3dgs(
     const std::filesystem::path& path,
     const splat::GaussianFormat format,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     auto result = std::make_shared<GaussianModelHandle>();
     result->model = splat::load_gaussians(path, format, device);
     return result;
@@ -307,10 +307,10 @@ NB_NOINLINE void bind_enums(nb::module_& module) {
         .value("CUDA", splat::TrainingBackend::cuda)
         .value("VULKAN", splat::TrainingBackend::vulkan);
 
-    nb::enum_<tinytensor::Device>(module, "Device")
-        .value("CPU", tinytensor::Device::CPU)
-        .value("CUDA", tinytensor::Device::CUDA)
-        .value("VULKAN", tinytensor::Device::Vulkan);
+    nb::enum_<photara_tensor::Device>(module, "Device")
+        .value("CPU", photara_tensor::Device::CPU)
+        .value("CUDA", photara_tensor::Device::CUDA)
+        .value("VULKAN", photara_tensor::Device::Vulkan);
 
     nb::enum_<splat::RenderMethod>(module, "RenderMethod")
         .value("GAUSSIAN_3DGS", splat::RenderMethod::gaussian_3dgs)
@@ -1301,7 +1301,7 @@ NB_NOINLINE void bind_functions(nb::module_& module) {
     });
     module.def("compiled_training_backends", [] {
         std::vector<std::string> backends{"cuda"};
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
         backends.emplace_back("vulkan");
 #endif
         return backends;
@@ -1466,7 +1466,7 @@ NB_NOINLINE void bind_functions(nb::module_& module) {
     module.def(
         "load_3dgs", &load_3dgs, nb::arg("path"),
         nb::arg("format") = splat::GaussianFormat::auto_detect,
-        nb::arg("device") = tinytensor::Device::CUDA, nb::call_guard<nb::gil_scoped_release>());
+        nb::arg("device") = photara_tensor::Device::CUDA, nb::call_guard<nb::gil_scoped_release>());
     module.def(
         "compact_popspa",
         [](const GaussianModelHandle& model, const MvsSceneHandle& scene,

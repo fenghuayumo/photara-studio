@@ -56,7 +56,7 @@ void select_axis_cuda(
 #include <thrust/sequence.h>
 #include <thrust/sort.h>
 #include <thrust/system/cuda/execution_policy.h>
-namespace tinytensor::tensor_ops {
+namespace photara_tensor::tensor_ops {
 void launch_sort_1d(
     float* values,
     int64_t* indices,
@@ -71,4 +71,4 @@ void launch_sort_1d(
     else
         thrust::stable_sort_by_key(queue, values, values + count, indices);
 }
-} // namespace tinytensor::tensor_ops
+} // namespace photara_tensor::tensor_ops

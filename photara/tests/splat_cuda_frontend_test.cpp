@@ -3,7 +3,7 @@
 #include "../src/splat/ops.hpp"
 #include "../src/splat/optimizer.hpp"
 #include <cuda_runtime_api.h>
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -17,8 +17,8 @@
 #include <stdexcept>
 
 using namespace photara::splat;
-using tinytensor::Tensor;
-constexpr auto cuda = tinytensor::Device::CUDA;
+using photara_tensor::Tensor;
+constexpr auto cuda = photara_tensor::Device::CUDA;
 void require(bool ok, const char* message) {
     if (!ok)
         throw std::runtime_error(message);
@@ -30,7 +30,7 @@ GaussianModel fixture(
     std::size_t n,
     unsigned degree,
     bool filter,
-    tinytensor::Device device = cuda) {
+    photara_tensor::Device device = cuda) {
     std::mt19937 rng(42);
     std::uniform_real_distribution<float> uniform(-1.F, 1.F);
     const std::size_t bases = (degree + 1) * (degree + 1);
@@ -664,12 +664,12 @@ void benchmark_normal_reuse(std::size_t n, unsigned iterations) {
 }
 
 void benchmark(std::size_t n, unsigned iterations, RenderMethod method, bool vulkan) {
-    const auto device = vulkan ? tinytensor::Device::Vulkan : cuda;
+    const auto device = vulkan ? photara_tensor::Device::Vulkan : cuda;
     const auto wait_gpu = [&] {
         if (vulkan) {
-            tinytensor::vulkan::synchronize();
+            photara_tensor::vulkan::synchronize();
             require(
-                vkDeviceWaitIdle(tinytensor::vulkan::device_handles().device) == VK_SUCCESS,
+                vkDeviceWaitIdle(photara_tensor::vulkan::device_handles().device) == VK_SUCCESS,
                 "Vulkan benchmark synchronization failed");
         } else
             sync();

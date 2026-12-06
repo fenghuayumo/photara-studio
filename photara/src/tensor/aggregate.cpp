@@ -4,11 +4,12 @@
 #include <cmath>
 #include <numeric>
 
-namespace tinytensor {
-Tensor Tensor::reduce(ReduceOp op, const ReduceArgs& args) const {
+namespace photara_tensor {
+Tensor Tensor::reduce(ReduceOp op, std::span<const int> requested_axes, bool keep_dims,
+                      bool unbiased) const {
     if (!is_valid())
         return {};
-    std::vector<int> axes = args.axes;
+    std::vector<int> axes(requested_axes.begin(), requested_axes.end());
     if (axes.empty()) {
         axes.resize(ndim());
         std::iota(axes.begin(), axes.end(), 0);
@@ -27,23 +28,19 @@ Tensor Tensor::reduce(ReduceOp op, const ReduceArgs& args) const {
             dims.push_back(size(d));
         else {
             count *= size(d);
-            if (args.keepdim)
+            if (keep_dims)
                 dims.push_back(1);
         }
     }
-    if (op == ReduceOp::Norm)
-        return norm(std::get<float>(args.args), axes, args.keepdim);
-    if (op == ReduceOp::CountNonzero)
-        return ne(0.f).sum(axes, args.keepdim);
     if (op == ReduceOp::Var || op == ReduceOp::Std) {
         auto centered = *this - mean(axes, true);
-        auto var = centered.square().sum(axes, args.keepdim).div(float(count) - int(args.unbiased));
+        auto var = centered.square().sum(axes, keep_dims).div(float(count) - int(unbiased));
         return op == ReduceOp::Std ? var.sqrt() : var;
     }
     auto source = contiguous();
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
-        return vulkan::reduce(source, axes, args.keepdim, static_cast<vulkan::ReduceKind>(op));
+        return vulkan::reduce(source, axes, keep_dims, static_cast<vulkan::ReduceKind>(op));
 #endif
     const bool predicate = op == ReduceOp::Any || op == ReduceOp::All;
     const bool index = op == ReduceOp::Argmin || op == ReduceOp::Argmax;
@@ -60,9 +57,9 @@ Tensor Tensor::reduce(ReduceOp op, const ReduceArgs& args) const {
         return result;
     }
     if (device() != Device::CPU)
-        return cpu().reduce(op, args).to(device());
+        return cpu().reduce(op, axes, keep_dims, unbiased).to(device());
     if (dtype() == DataType::Float16) {
-        auto r = to(DataType::Float32).reduce(op, args);
+        auto r = to(DataType::Float32).reduce(op, axes, keep_dims, unbiased);
         return r.to(type);
     }
     std::vector<long double> accum(
@@ -187,7 +184,7 @@ Tensor Tensor::ternary(const Tensor& yes, const Tensor& no) const {
     auto mask = expand(to(DataType::Bool));
     a = expand(a);
     b = expand(b);
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::where(mask, a, b);
 #endif
@@ -229,7 +226,7 @@ Tensor Tensor::cat(const std::vector<Tensor>& inputs, int axis) {
         out.state_->logical_size = dims[0];
     } else
         out = empty(TensorShape(dims), first.device(), first.dtype());
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (out.device() == Device::Vulkan) {
         if (axis == 0)
             vulkan::cat_dim0_into(out, inputs, reuse ? first.size(0) : 0);
@@ -254,11 +251,11 @@ Tensor Tensor::stack(const std::vector<Tensor>& inputs, int axis) {
     return cat(expanded, axis);
 }
 Tensor Tensor::clamp(float lo, float hi) const {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::clamp(*this, lo, hi);
 #endif
     return pointwise(vulkan::ElementwiseOp::Maximum, nullptr, lo)
         .pointwise(vulkan::ElementwiseOp::Minimum, nullptr, hi);
 }
-} // namespace tinytensor
+} // namespace photara_tensor

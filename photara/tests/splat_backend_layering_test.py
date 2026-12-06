@@ -8,7 +8,7 @@ for path in source.glob("*.cu"):
     # Comments may mention Vulkan parity. Executable CUDA code must never
     # enter the Vulkan runtime or invoke a Vulkan implementation.
     text = re.sub(r"/\*.*?\*/|//[^\n]*", "", path.read_text(), flags=re.S)
-    if re.search(r"(?:tinytensor|splat_drender)::vulkan::|\b\w+_vulkan\s*\(", text):
+    if re.search(r"(?:photara_tensor|splat_drender)::vulkan::|\b\w+_vulkan\s*\(", text):
         errors.append(f"{path.name}: CUDA translation unit calls Vulkan")
     for include in re.findall(r'#include\s+[<"]([^>"\n]+)', text):
         # This adapter imports exported handles with CUDA APIs; it does not

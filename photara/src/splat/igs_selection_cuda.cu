@@ -16,7 +16,7 @@ void check(cudaError_t error, const char* what) {
     if (error != cudaSuccess)
         throw std::runtime_error(std::string(what) + ": " + cudaGetErrorString(error));
 }
-void order_input(const tinytensor::Tensor& weights, cudaStream_t stream) {
+void order_input(const photara_tensor::Tensor& weights, cudaStream_t stream) {
     if (weights.stream() == stream)
         return;
     cudaEvent_t ready{};
@@ -73,15 +73,15 @@ __global__ void unpack_indices(const std::uint64_t* keys, int* indices, unsigned
 }
 } // namespace
 
-tinytensor::Tensor cuda_backend::igs_weighted_sample_cuda(
-    const tinytensor::Tensor& weights,
+photara_tensor::Tensor cuda_backend::igs_weighted_sample_cuda(
+    const photara_tensor::Tensor& weights,
     const std::size_t requested,
     const std::uint64_t seed,
     double* prepare_ms,
     double* sort_ms) {
-    using tinytensor::DataType;
-    using tinytensor::Tensor;
-    constexpr auto cuda = tinytensor::Device::CUDA;
+    using photara_tensor::DataType;
+    using photara_tensor::Tensor;
+    constexpr auto cuda = photara_tensor::Device::CUDA;
     if (!requested || !weights.numel())
         return {};
     if (!weights.is_valid() || weights.device() != cuda || weights.dtype() != DataType::Float32 ||

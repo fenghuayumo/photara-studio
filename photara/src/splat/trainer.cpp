@@ -24,9 +24,9 @@
 #include "training_data_loader.hpp"
 #include "photara_tensor/profile.hpp"
 #include "photara_tensor/device_storage.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 
 #include <Eigen/Geometry>
 
@@ -61,12 +61,12 @@ refine::SceneGeometry focus_scene_geometry(const mvs::OrientedBoundingBox& bound
         bounds.half_extent.maxCoeff()};
 }
 
-tinytensor::Tensor focus_keep_indices(
+photara_tensor::Tensor focus_keep_indices(
     const GaussianModel& model,
     const mvs::OrientedBoundingBox& bounds) {
-    tinytensor::Tensor inside;
+    photara_tensor::Tensor inside;
     for (int axis = 0; axis < 3; ++axis) {
-        tinytensor::Tensor coordinate;
+        photara_tensor::Tensor coordinate;
         for (int component = 0; component < 3; ++component) {
             auto term = model.means
                             .slice(
@@ -82,7 +82,7 @@ tinytensor::Tensor focus_keep_indices(
     return inside.reshape({static_cast<int>(model.size())})
         .nonzero()
         .squeeze(1)
-        .to(tinytensor::DataType::Int32);
+        .to(photara_tensor::DataType::Int32);
 }
 
 // Logging iterations also run densify / live preview / a full GPU sync, so a
@@ -196,7 +196,7 @@ constexpr float k_preview_interactive_budget = 5.F;
     return true;
 }
 
-tinytensor::Tensor render_preview_color(
+photara_tensor::Tensor render_preview_color(
     const GaussianModel& model,
     const Camera& camera,
     const TrainingOptions& options,
@@ -208,7 +208,7 @@ tinytensor::Tensor render_preview_color(
     vis.scale_modifier = options.scale_modifier;
     load_visualization_sidecar(options.preview_vis_file, vis, vis_revision);
     // Points still uses the CUDA overlay. Rings has a forward-only Vulkan path.
-    if (model.means.device() == tinytensor::Device::Vulkan && vis.mode == VisualizationMode::points)
+    if (model.means.device() == photara_tensor::Device::Vulkan && vis.mode == VisualizationMode::points)
         vis.mode = VisualizationMode::splat;
     return visualize(model, camera, vis);
 }
@@ -289,10 +289,10 @@ DeviceVramSample sample_device_vram(const bool vulkan_backend) {
         }
         cudaGetLastError();
     }
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (!tinytensor::vulkan::available())
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (!photara_tensor::vulkan::available())
         return sample;
-    const auto handles = tinytensor::vulkan::device_handles();
+    const auto handles = photara_tensor::vulkan::device_handles();
     if (handles.physical_device == VK_NULL_HANDLE)
         return sample;
     VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{
@@ -355,7 +355,7 @@ void log_data_diagnostics(const data::CacheStats& cache, const data::CacheStats&
             cudaMemPoolGetAttribute(pool, cudaMemPoolAttrReservedMemHigh, &pool_high) == cudaSuccess;
     }
     if (vulkan_backend) {
-        const auto pool = tinytensor::vulkan::buffer_pool_stats();
+        const auto pool = photara_tensor::vulkan::buffer_pool_stats();
         vk_reserved = pool.reserved_bytes; vk_live = pool.live_bytes; vk_free = pool.free_bytes;
     }
     const auto vram = sample_device_vram(vulkan_backend);
@@ -422,7 +422,7 @@ class CudaTrainingProfiler {
 
     ~CudaTrainingProfiler() {
         if (allocation_scope_)
-            tinytensor::VramProfiler::instance().popScope();
+            photara_tensor::VramProfiler::instance().popScope();
         destroy_events();
     }
 
@@ -443,7 +443,7 @@ class CudaTrainingProfiler {
             first_gaussians_ = gaussian_count;
         }
         active_stage_ = 0;
-        auto& allocation_profiler = tinytensor::VramProfiler::instance();
+        auto& allocation_profiler = photara_tensor::VramProfiler::instance();
         allocation_profiler.pushScope(k_cuda_training_stage_names[0]);
         allocation_scope_ = true;
         // Device bytes are sampled for the first iteration of each window
@@ -472,7 +472,7 @@ class CudaTrainingProfiler {
             vram_trace_[index + 1] = query_vram_used_bytes();
         }
         ++active_stage_;
-        auto& allocation_profiler = tinytensor::VramProfiler::instance();
+        auto& allocation_profiler = photara_tensor::VramProfiler::instance();
         allocation_profiler.popScope();
         allocation_scope_ = active_stage_ < k_cuda_training_stage_count;
         if (allocation_scope_)
@@ -511,7 +511,7 @@ class CudaTrainingProfiler {
   private:
     bool allocation_scope_ = false;
     void report_and_reset() {
-        auto& allocation_profiler = tinytensor::VramProfiler::instance();
+        auto& allocation_profiler = photara_tensor::VramProfiler::instance();
         allocation_profiler.sampleCudaMemory();
         const auto memory = allocation_profiler.snapshot();
         const auto& p = memory.process;
@@ -725,7 +725,7 @@ ModelMemoryBudget model_memory_budget(
     const detail::ShAdamQuant* sh_quant = nullptr) {
     ModelMemoryBudget budget;
     budget.gaussians = model.size();
-    const auto add = [](std::size_t& total, const tinytensor::Tensor& tensor) {
+    const auto add = [](std::size_t& total, const photara_tensor::Tensor& tensor) {
         if (tensor.is_valid())
             total += tensor.numel() * sizeof(float);
     };
@@ -871,15 +871,15 @@ float percentile_median_size(const std::vector<mvs::Vec3f>& points, const float 
     return std::max(sizes[1], 0.01F);
 }
 
-template <typename T> std::vector<T> download(const tinytensor::Tensor& tensor) {
-    if (tensor.device() == tinytensor::Device::CPU) {
+template <typename T> std::vector<T> download(const photara_tensor::Tensor& tensor) {
+    if (tensor.device() == photara_tensor::Device::CPU) {
         const auto contiguous = tensor.contiguous();
         std::vector<T> values(contiguous.numel());
         if (!values.empty())
             std::memcpy(values.data(), contiguous.data_ptr(), values.size() * sizeof(T));
         return values;
     }
-    if (tensor.device() == tinytensor::Device::Vulkan) {
+    if (tensor.device() == photara_tensor::Device::Vulkan) {
         static_assert(
             std::is_same_v<T, float>,
             "Vulkan splat serialization currently downloads float tensors only");
@@ -888,7 +888,7 @@ template <typename T> std::vector<T> download(const tinytensor::Tensor& tensor) 
                 "Vulkan splat serialization requires contiguous model tensors");
         std::vector<T> values(tensor.numel());
         if (!values.empty())
-            tinytensor::vulkan::download(tensor, values.data(), values.size() * sizeof(T));
+            photara_tensor::vulkan::download(tensor, values.data(), values.size() * sizeof(T));
         return values;
     }
     std::vector<T> values(tensor.numel());
@@ -1081,16 +1081,16 @@ GaussianModel initialize_from_dense_cloud(
                 (std::clamp(point.color(channel), 0.F, 1.F) - 0.5F) / k_sh0;
     }
 
-    const tinytensor::Device device = training_device(options);
+    const photara_tensor::Device device = training_device(options);
     GaussianModel model;
     model.render_method = options.render_method;
     model.filter_mode = options.filter_mode;
-    model.means = tinytensor::Tensor::from_vector(means, {count, 3}, device);
-    model.log_scales = tinytensor::Tensor::from_vector(scales, {count, 3}, device);
-    model.quaternions = tinytensor::Tensor::from_vector(quaternions, {count, 4}, device);
-    model.opacity_logits = tinytensor::Tensor::from_vector(opacities, {count, 1}, device);
-    model.sh = tinytensor::Tensor::from_vector(sh, {count, bases, 3}, device);
-    model.normal_features = tinytensor::Tensor::from_vector(normal_features, {count, 4}, device);
+    model.means = photara_tensor::Tensor::from_vector(means, {count, 3}, device);
+    model.log_scales = photara_tensor::Tensor::from_vector(scales, {count, 3}, device);
+    model.quaternions = photara_tensor::Tensor::from_vector(quaternions, {count, 4}, device);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(opacities, {count, 1}, device);
+    model.sh = photara_tensor::Tensor::from_vector(sh, {count, bases, 3}, device);
+    model.normal_features = photara_tensor::Tensor::from_vector(normal_features, {count, 4}, device);
     model.sh_degree = options.sh_degree;
     return model;
 }
@@ -1163,7 +1163,7 @@ GaussianModel Trainer::train(
         p.iteration += options_.iterations;
         if (preview) preview(std::move(p));
     };
-    auto compact_device_preview = [&](unsigned i, std::size_t v, const Camera& c, const tinytensor::Tensor& colour) {
+    auto compact_device_preview = [&](unsigned i, std::size_t v, const Camera& c, const photara_tensor::Tensor& colour) {
         return device_preview && device_preview(i + options_.iterations, v, c, colour);
     };
     model = compact_popspa(model, scene, [&](TrainingProgress p) {
@@ -1247,7 +1247,7 @@ GaussianModel Trainer::compact_popspa(
         const auto remove_count = initial_count - keep_count;
         const auto cycles = std::min<std::size_t>(options_.popspa_prune_cycles, remove_count);
         for (std::size_t cycle = 0; cycle < cycles; ++cycle) {
-            auto scores = tinytensor::Tensor::zeros({model.size()}, model.means.device());
+            auto scores = photara_tensor::Tensor::zeros({model.size()}, model.means.device());
             std::size_t used_views = 0;
             for (std::size_t v = 0; v < scene.views.size(); ++v) {
                 if (options_.evaluation_split_every && v % options_.evaluation_split_every == 0)
@@ -1279,7 +1279,7 @@ GaussianModel Trainer::compact_popspa(
             std::sort(order.begin(), order.end());
             model = refine::gpu_detail::select_model_rows(
                 model,
-                tinytensor::Tensor::from_vector(order, {order.size()}, model.means.device()));
+                photara_tensor::Tensor::from_vector(order, {order.size()}, model.means.device()));
             core::Logger::instance().info(
                 "POPSpa GaussianPOP stage=", offset ? 2 : 1, " cycle=", cycle + 1, "/", cycles,
                 " views=", used_views, " remaining=", model.size(), " target=", target);
@@ -1313,7 +1313,7 @@ GaussianModel Trainer::compact_popspa(
         p.iteration += options_.popspa_refine_iterations;
         if (preview) preview(std::move(p));
     };
-    auto fine_device_preview = [&](unsigned i, std::size_t v, const Camera& c, const tinytensor::Tensor& colour) {
+    auto fine_device_preview = [&](unsigned i, std::size_t v, const Camera& c, const photara_tensor::Tensor& colour) {
         return device_preview && device_preview(i + options_.popspa_refine_iterations, v, c, colour);
     };
     return finetuning.train_impl(refine_scene,
@@ -1330,16 +1330,16 @@ GaussianModel Trainer::train_impl(
     DevicePreviewCallback device_preview, const GaussianModel* initial,
     const std::size_t sparsity_budget, const GaussianModel* reference) const {
     struct AllocationProfiling {
-        bool previous = tinytensor::VramProfiler::instance().enabled();
+        bool previous = photara_tensor::VramProfiler::instance().enabled();
         explicit AllocationProfiling(bool enable) {
             if (enable)
-                tinytensor::VramProfiler::instance().setEnabled(true);
+                photara_tensor::VramProfiler::instance().setEnabled(true);
         }
         ~AllocationProfiling() {
-            tinytensor::VramProfiler::instance().setEnabled(previous);
+            photara_tensor::VramProfiler::instance().setEnabled(previous);
         }
     } allocation_profiling(options_.profile_cuda);
-    tinytensor::VramScope training_scope("splat_training");
+    photara_tensor::VramScope training_scope("splat_training");
     if (scene.views.empty())
         throw std::invalid_argument("Splat training requires at least one MVS view");
     const bool vulkan_backend = options_.backend == TrainingBackend::vulkan;
@@ -1392,7 +1392,7 @@ GaussianModel Trainer::train_impl(
                 throw std::runtime_error("Checkpoint PLY model does not match its metadata");
             return loaded;
         }
-        tinytensor::VramScope scope("model.initialize");
+        photara_tensor::VramScope scope("model.initialize");
         return initialize_from_dense_cloud(scene, options_);
     }();
     if (warm_start && model.render_method != options_.render_method)
@@ -1400,9 +1400,9 @@ GaussianModel Trainer::train_impl(
     model.render_method = options_.render_method;
     model.filter_mode = options_.filter_mode;
     if (!model.normal_features.is_valid())
-        model.normal_features = tinytensor::Tensor::zeros({model.size(), std::size_t{4}}, model.means.device());
-    auto spa_z = sparsity_budget ? model.opacity_logits.sigmoid() : tinytensor::Tensor{};
-    auto spa_dual = sparsity_budget ? tinytensor::Tensor::zeros_like(model.opacity_logits) : tinytensor::Tensor{};
+        model.normal_features = photara_tensor::Tensor::zeros({model.size(), std::size_t{4}}, model.means.device());
+    auto spa_z = sparsity_budget ? model.opacity_logits.sigmoid() : photara_tensor::Tensor{};
+    auto spa_dual = sparsity_budget ? photara_tensor::Tensor::zeros_like(model.opacity_logits) : photara_tensor::Tensor{};
     if (sparsity_budget && !vulkan_backend) (void)spa_z.data_ptr();
     std::vector<std::size_t> view_indices;
     view_indices.reserve(scene.views.size());
@@ -1428,7 +1428,7 @@ GaussianModel Trainer::train_impl(
     std::mt19937 random(options_.seed);
     // Densification samples replacement and growth parents on the device, so
     // the device generator has to follow the training seed as well.
-    tinytensor::Tensor::manual_seed(options_.seed);
+    photara_tensor::Tensor::manual_seed(options_.seed);
     std::vector<std::size_t> shuffled_views = view_indices;
     std::shuffle(shuffled_views.begin(), shuffled_views.end(), random);
     std::size_t shuffled_view_cursor = 0;
@@ -1512,8 +1512,8 @@ GaussianModel Trainer::train_impl(
     tail_multi_view_options.multi_view_ncc_weight *= static_cast<float>(multi_view_tail_interval);
     TrainingOptions adaptive_multi_view_options = options_;
     auto multi_view_stability_accumulator =
-        adaptive_multi_view ? tinytensor::Tensor::zeros({std::size_t{3}}, training_device(options_))
-                            : tinytensor::Tensor{};
+        adaptive_multi_view ? photara_tensor::Tensor::zeros({std::size_t{3}}, training_device(options_))
+                            : photara_tensor::Tensor{};
     const auto multi_view_neighbours =
         use_multi_view ? data::compute_multi_view_neighbours(all_cameras, view_indices, options_)
                        : std::vector<std::vector<std::size_t>>(scene.views.size());
@@ -1603,7 +1603,7 @@ GaussianModel Trainer::train_impl(
     mvs::OrientedBoundingBox focus_bounds = scene.subject_bounds;
     std::filesystem::file_time_type focus_file_stamp{};
     bool has_focus_file_stamp = false;
-    std::unordered_map<std::size_t, tinytensor::Tensor> focus_view_masks;
+    std::unordered_map<std::size_t, photara_tensor::Tensor> focus_view_masks;
     std::size_t focus_mask_cache_bytes = 0;
     constexpr std::size_t max_focus_mask_cache_bytes = 128ULL * 1024 * 1024;
     const auto prune_to_focus = [&](const mvs::OrientedBoundingBox& bounds,
@@ -1914,8 +1914,8 @@ GaussianModel Trainer::train_impl(
         const std::size_t view_index = shuffled_views[shuffled_view_cursor++];
         TrainingView target = view_cache.get(view_index);
         if (focus_bounds.valid) {
-            const bool focus_on_device = model.means.device() != tinytensor::Device::CPU;
-            tinytensor::Tensor focus_mask;
+            const bool focus_on_device = model.means.device() != photara_tensor::Device::CPU;
+            photara_tensor::Tensor focus_mask;
             const auto focus_frame = detail::make_focus_mask_frame(target.camera, focus_bounds);
             if (focus_on_device) {
                 focus_mask = detail::focus_view_mask(focus_frame, model.means.device());
@@ -2094,7 +2094,7 @@ GaussianModel Trainer::train_impl(
                 if (!custom_camera) {
                     preview_camera = all_cameras[preview_index];
                 }
-                const tinytensor::Tensor preview_color = render_preview_color(
+                const photara_tensor::Tensor preview_color = render_preview_color(
                     model, preview_camera, options_, raster_options.active_sh_degree, camera_vis,
                     vis_revision);
                 bool published = true;
@@ -2152,9 +2152,9 @@ GaussianModel Trainer::train_impl(
         // Keeping this alias would retain all bucket snapshots after the main
         // render releases its context before normal-field supervision.
         loss_render.context.impl.reset();
-        const tinytensor::Tensor* photo_color = &rendered.color;
-        const tinytensor::Tensor* ppisp_input = nullptr;
-        const tinytensor::Tensor* bilagrid_input = nullptr;
+        const photara_tensor::Tensor* photo_color = &rendered.color;
+        const photara_tensor::Tensor* ppisp_input = nullptr;
+        const photara_tensor::Tensor* bilagrid_input = nullptr;
         if (ppisp_enabled && ppisp_before_bilagrid) {
             ppisp_input = photo_color;
             detail::apply_ppisp(*ppisp_input, ppisp_state, target.camera, view_index);
@@ -2177,7 +2177,7 @@ GaussianModel Trainer::train_impl(
         // buckets, which hid their cost.
         cuda_profiler.mark(CudaTrainingStage::colour_forward);
         loss_render.color = *photo_color;
-        tinytensor::Tensor densify_map;
+        photara_tensor::Tensor densify_map;
         const bool needs_emc_map =
             densification_enabled && options_.densification_strategy == DensificationStrategy::emc;
         if (vulkan_backend && (ppisp_enabled || bilagrid_enabled) && needs_emc_map) {
@@ -2219,7 +2219,7 @@ GaussianModel Trainer::train_impl(
             const DepthSampleResult sampled =
                 rasterizer.sample_depth(model, world_points, neighbour.camera, raster_options);
             cuda_profiler.mark(CudaTrainingStage::multi_view_sample_forward);
-            tinytensor::Tensor grad_sampled_points;
+            photara_tensor::Tensor grad_sampled_points;
             multi_view_loss = detail::add_multi_view_loss(
                 sampled.camera_points, sampled.inside, rendered, geometry_target,
                 geometry_neighbour, multi_view_options, loss, grad_sampled_points, report_progress,
@@ -2251,7 +2251,7 @@ GaussianModel Trainer::train_impl(
                 loss_render.color, target.rgb, target.mask, mask_enabled,
                 options_.densify_loss_map_power);
         }
-        tinytensor::Tensor* photo_grad = &loss.color;
+        photara_tensor::Tensor* photo_grad = &loss.color;
         if (ppisp_enabled && !ppisp_before_bilagrid) {
             detail::backward_ppisp(
                 ppisp_state, *ppisp_input, *photo_grad, target.camera, view_index);
@@ -2283,7 +2283,7 @@ GaussianModel Trainer::train_impl(
         // correction backward and its optimizer step; what follows the next
         // mark is the rasterizer's own backward.
         cuda_profiler.mark(CudaTrainingStage::colour_backward);
-        tinytensor::Tensor reference_combined_gradient;
+        photara_tensor::Tensor reference_combined_gradient;
         if (reference && options_.popspa_reference_weight > 0.F) {
             auto reference_options = raster_options;
             reference_options.active_sh_degree = reference->sh_degree;
@@ -2417,8 +2417,8 @@ GaussianModel Trainer::train_impl(
         cuda_profiler.mark(CudaTrainingStage::multi_view_gradient_merge);
         if (densification_enabled) {
             rasterizer.materialize_visibility(rendered);
-            tinytensor::Tensor image_error;
-            tinytensor::Tensor normalized_size;
+            photara_tensor::Tensor image_error;
+            photara_tensor::Tensor normalized_size;
             if (panorama_adc && target.camera.model == CameraModel::equirectangular) {
                 normalized_size = detail::panorama_densification_sizes(
                     model, target.camera.position, options_.densify_screen_threshold,
@@ -2506,7 +2506,7 @@ GaussianModel Trainer::train_impl(
                     ? std::abs(values[x]) > std::abs(values[y]) : x < y; });
             std::vector<float> z(values.size(), 0.F);
             for (std::size_t k = 0; k < budget; ++k) z[order[k]] = values[order[k]];
-            spa_z = tinytensor::Tensor::from_vector(z, model.opacity_logits.shape(), model.means.device());
+            spa_z = photara_tensor::Tensor::from_vector(z, model.opacity_logits.shape(), model.means.device());
             spa_dual = candidate.sub(spa_z);
         }
         cuda_profiler.mark(CudaTrainingStage::optimizer);
@@ -2592,7 +2592,7 @@ GaussianModel Trainer::train_impl(
             const bool soft = pruning_phase == SpeedyPruningPhase::soft;
             const float ratio = soft ? options_.speedy_soft_ratio : options_.speedy_hard_ratio;
             if (ratio > 0.F && model.size() > 1) {
-                auto scores = tinytensor::Tensor::zeros({model.size()}, model.means.device());
+                auto scores = photara_tensor::Tensor::zeros({model.size()}, model.means.device());
                 const std::size_t views =
                     options_.speedy_score_views == 0
                         ? view_indices.size()
@@ -2631,7 +2631,7 @@ GaussianModel Trainer::train_impl(
                     if (!dropped[k])
                         keep.push_back(int(k));
                 const auto keep_indices =
-                    tinytensor::Tensor::from_vector(keep, {keep.size()}, model.means.device());
+                    photara_tensor::Tensor::from_vector(keep, {keep.size()}, model.means.device());
                 refine::gpu_detail::select_training_rows_gpu(model, keep_indices, adam_states);
                 if (densification_enabled) {
                     // Preserve the surviving rows' evidence when pruning falls
@@ -2846,8 +2846,8 @@ GaussianModel Trainer::train_impl(
     }
     finish_evaluation();
     if (vulkan_backend) {
-        tinytensor::vulkan::synchronize();
-        const auto pool = tinytensor::vulkan::buffer_pool_stats();
+        photara_tensor::vulkan::synchronize();
+        const auto pool = photara_tensor::vulkan::buffer_pool_stats();
         core::Logger::instance().info(
             "splat_vulkan_buffer_pool hits=", pool.hits, " misses=", pool.misses,
             " miss_bytes=", pool.miss_bytes, " drops=", pool.drops, " drop_bytes=", pool.drop_bytes,
@@ -2893,7 +2893,7 @@ RenderMetrics render_evaluation_png(
     Rasterizer rasterizer;
     RenderResult rendered = rasterizer.forward(model, target.camera, options);
     rendered.context.impl.reset();
-    const float ssim = model.means.device() == tinytensor::Device::Vulkan
+    const float ssim = model.means.device() == photara_tensor::Device::Vulkan
                            ? 1.F - rasterizer.photometric_loss(
                                        rendered, target.rgb, target.mask, target.has_mask, 1.F, 1.F)
                            : detail::fused_ssim_metric(
@@ -2975,11 +2975,11 @@ void save_gaussians_ply_with_progress(const GaussianModel& model,
     const std::size_t bases = model.sh.shape()[1];
     // Keep CPU snapshots by reference, including the final shared-memory
     // handoff snapshot, rather than copying every array again for persistence.
-    std::vector<tinytensor::Tensor> host_storage;
+    std::vector<photara_tensor::Tensor> host_storage;
     host_storage.reserve(7);
-    const auto host = [&](const tinytensor::Tensor& tensor) -> std::span<const float> {
-        auto cpu = (tensor.device() == tinytensor::Device::CPU ? tensor
-                                                               : tensor.to(tinytensor::Device::CPU))
+    const auto host = [&](const photara_tensor::Tensor& tensor) -> std::span<const float> {
+        auto cpu = (tensor.device() == photara_tensor::Device::CPU ? tensor
+                                                               : tensor.to(photara_tensor::Device::CPU))
                        .contiguous();
         host_storage.push_back(cpu);
         return {cpu.ptr<float>(), cpu.numel()};
@@ -3093,7 +3093,7 @@ void save_gaussians_ply_with_progress(const GaussianModel& model,
 
 GaussianModel load_gaussians_ply(
     const std::filesystem::path& path,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     std::ifstream input(path, std::ios::binary);
     if (!input)
         throw std::runtime_error("Failed to open Gaussian PLY: " + path.string());
@@ -3212,8 +3212,8 @@ GaussianModel load_gaussians_ply(
     model.render_method = render_method;
     model.filter_mode = filter_mode;
     model.sh_degree = degree;
-    const auto allocate = [](tinytensor::Tensor& tensor, tinytensor::TensorShape shape) {
-        tensor = tinytensor::Tensor::empty_unpinned(shape);
+    const auto allocate = [](photara_tensor::Tensor& tensor, photara_tensor::TensorShape shape) {
+        tensor = photara_tensor::Tensor::empty_unpinned(shape);
         return std::span<float>(tensor.ptr<float>(), tensor.numel());
     };
     auto means = allocate(model.means, {count, 3U});
@@ -3326,7 +3326,7 @@ GaussianModel load_gaussians_ply(
         !finite(sh) || !finite(normal_features) || (!filter.empty() && !finite(filter)))
         throw std::runtime_error("Gaussian PLY contains non-finite parameters: " + path.string());
 
-    if (device != tinytensor::Device::CPU) {
+    if (device != photara_tensor::Device::CPU) {
         model.means = model.means.to(device);
         model.log_scales = model.log_scales.to(device);
         model.quaternions = model.quaternions.to(device);
@@ -3407,7 +3407,7 @@ std::vector<std::uint8_t> encode_gaussians(const GaussianModel& model) {
 
 GaussianModel decode_gaussians(
     const std::span<const std::uint8_t> bytes,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     if (bytes.size() < 4 + 8 + 4 + 4)
         throw std::runtime_error("Gaussian chunk is too small");
     const std::uint8_t* cursor = bytes.data();
@@ -3468,16 +3468,16 @@ GaussianModel decode_gaussians(
     }
     if (count == 0)
         return model;
-    model.means = tinytensor::Tensor::from_vector(means, {count, 3U}, device);
-    model.log_scales = tinytensor::Tensor::from_vector(scales, {count, 3U}, device);
-    model.quaternions = tinytensor::Tensor::from_vector(rotations, {count, 4U}, device);
-    model.opacity_logits = tinytensor::Tensor::from_vector(opacities, {count, 1U}, device);
-    model.sh = tinytensor::Tensor::from_vector(sh, {count, bases, 3U}, device);
+    model.means = photara_tensor::Tensor::from_vector(means, {count, 3U}, device);
+    model.log_scales = photara_tensor::Tensor::from_vector(scales, {count, 3U}, device);
+    model.quaternions = photara_tensor::Tensor::from_vector(rotations, {count, 4U}, device);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(opacities, {count, 1U}, device);
+    model.sh = photara_tensor::Tensor::from_vector(sh, {count, bases, 3U}, device);
     if (has_normal_features)
         model.normal_features =
-            tinytensor::Tensor::from_vector(normal_features, {count, 4U}, device);
+            photara_tensor::Tensor::from_vector(normal_features, {count, 4U}, device);
     if (has_filter)
-        model.filter_3d = tinytensor::Tensor::from_vector(filter, {count, 1U}, device);
+        model.filter_3d = photara_tensor::Tensor::from_vector(filter, {count, 1U}, device);
     model.sh_degree = sh_degree;
     return model;
 }

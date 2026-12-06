@@ -15,8 +15,8 @@
 #include <vector>
 
 using photara::splat::densification::gpu_detail::igs_weighted_sample_cuda;
-using tinytensor::Tensor;
-constexpr auto cuda = tinytensor::Device::CUDA;
+using photara_tensor::Tensor;
+constexpr auto cuda = photara_tensor::Device::CUDA;
 void require(bool ok, const char* message) {
     if (!ok)
         throw std::runtime_error(message);
@@ -52,7 +52,7 @@ std::vector<int> sample(const std::vector<float>& w, std::size_t k, std::uint64_
     if (!result.is_valid())
         return {};
     require(
-        result.device() == cuda && result.dtype() == tinytensor::DataType::Int32,
+        result.device() == cuda && result.dtype() == photara_tensor::DataType::Int32,
         "Result must be CUDA Int32");
     return result.to_vector_int();
 }

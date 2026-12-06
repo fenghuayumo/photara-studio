@@ -15,13 +15,13 @@ void account(std::size_t bytes, bool allocate) {
         live += bytes;
     else
         live -= bytes;
-    tinytensor::VramProfiler::instance().setPinnedHostUsed(live);
+    photara_tensor::VramProfiler::instance().setPinnedHostUsed(live);
 }
 }
 
 std::shared_ptr<void> host_storage(std::size_t bytes, cudaStream_t stream, bool pin) {
     bytes = std::max<std::size_t>(1, bytes);
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
     void* pinned = nullptr;
     if (pin && cudaHostAlloc(&pinned, bytes, cudaHostAllocDefault) == cudaSuccess) {
         account(bytes, true);
@@ -36,7 +36,7 @@ std::shared_ptr<void> host_storage(std::size_t bytes, cudaStream_t stream, bool 
     if (!address)
         throw std::bad_alloc();
     return {address, [pin, stream](void* ptr) {
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
         if (pin)
             cudaStreamSynchronize(stream);
 #endif

@@ -8,7 +8,7 @@
 [[vk::binding(26, 0)]] RWStructuredBuffer<float> opacity_v;
 [[vk::binding(27, 0)]] StructuredBuffer<float> structure_settings;
 
-#include "../../../photara/third_party/tinytensor/vulkan/shaders/shape_regularizers_math.hlsli"
+#include "../../../photara/src/tensor/vulkan/shaders/shape_regularizers_math.hlsli"
 
 float structure_step(float previous, float grad, inout float m, inout float v, float lr, float lo,
                      float hi) {

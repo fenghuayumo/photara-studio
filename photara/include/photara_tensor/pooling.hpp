@@ -1,5 +1,5 @@
 #pragma once
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 #include <cfloat>
 
 namespace photara::tensor {
@@ -28,7 +28,7 @@ struct PoolWindow {
         return kernel ? value : value / ((bottom - top) * (right - left));
     }
 };
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
 void pool_cuda(const float* src, float* dst, size_t elements, PoolWindow window, cudaStream_t stream);
 #endif
 }

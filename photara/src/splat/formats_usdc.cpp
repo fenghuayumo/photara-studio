@@ -159,7 +159,7 @@ std::vector<std::uint8_t> save_usdc(const GaussianModel& model) {
 #endif
 }
 
-GaussianModel load_usdc(std::span<const std::uint8_t> bytes, tinytensor::Device device) {
+GaussianModel load_usdc(std::span<const std::uint8_t> bytes, photara_tensor::Device device) {
 #ifdef PHOTARA_HAS_USDC
     usd::Stage stage;
     std::string warn, error;
@@ -220,11 +220,11 @@ GaussianModel load_usdc(std::span<const std::uint8_t> bytes, tinytensor::Device 
         if (*antialias)
             m.filter_mode = SplatFilterMode::mip_2d;
     }
-    m.means = tinytensor::Tensor::from_vector(positions, {n, 3}, device);
-    m.log_scales = tinytensor::Tensor::from_vector(scales, {n, 3}, device);
-    m.quaternions = tinytensor::Tensor::from_vector(wxyz, {n, 4}, device);
-    m.opacity_logits = tinytensor::Tensor::from_vector(op, {n, 1}, device);
-    m.sh = tinytensor::Tensor::from_vector(sh, {n, bases, 3}, device);
+    m.means = photara_tensor::Tensor::from_vector(positions, {n, 3}, device);
+    m.log_scales = photara_tensor::Tensor::from_vector(scales, {n, 3}, device);
+    m.quaternions = photara_tensor::Tensor::from_vector(wxyz, {n, 4}, device);
+    m.opacity_logits = photara_tensor::Tensor::from_vector(op, {n, 1}, device);
+    m.sh = photara_tensor::Tensor::from_vector(sh, {n, bases, 3}, device);
     return m;
 #else
     (void)bytes;

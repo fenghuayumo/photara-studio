@@ -1,8 +1,8 @@
 #pragma once
 
 #include "photara_vk/photara_vk.hpp"
-#include "vulkan/backend.hpp"
-#include "vulkan/runtime/check.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
+#include "photara_tensor/vulkan/runtime/check.hpp"
 
 #include <array>
 #include <cstddef>
@@ -15,7 +15,7 @@
 
 #include <vulkan/vulkan.h>
 
-namespace tinytensor::vulkan::runtime {
+namespace photara_tensor::vulkan::runtime {
 
 enum class ShaderId : std::uint32_t {
     AdamF32 = 0,
@@ -181,16 +181,16 @@ class Context {
     // Call it explicitly to bound how much work one submission carries.
     void flush();
     // Submit the current batch on the shared queue without blocking the host.
-    // The next TinyTensor batch or blocking flush retires its fence before
+    // The next Photara Tensor batch or blocking flush retires its fence before
     // reusing the command buffer, descriptor arena, and upload staging.
     void submit_async();
 
-    // Per-op GPU timing. Enabled with TINYTENSOR_VULKAN_PROFILE_OPS=1: every
+    // Per-op GPU timing. Enabled with PHOTARA_TENSOR_VULKAN_PROFILE_OPS=1: every
     // recorded dispatch gets a timestamp pair, the deltas are accumulated per
     // shader and per element-count bucket (a shader run over 630k parameters
     // and one over 10M spherical-harmonic values are different costs), and a
     // table is printed to stderr every
-    // TINYTENSOR_VULKAN_PROFILE_OPS_INTERVAL retired batches (default 200).
+    // PHOTARA_TENSOR_VULKAN_PROFILE_OPS_INTERVAL retired batches (default 200).
     // Disabled by default: two timestamp writes per op are not free.
     struct OpProfileEntry {
         const char* name = "";
@@ -378,4 +378,4 @@ class Context {
     mutable std::mutex mutex_;
 };
 
-} // namespace tinytensor::vulkan::runtime
+} // namespace photara_tensor::vulkan::runtime

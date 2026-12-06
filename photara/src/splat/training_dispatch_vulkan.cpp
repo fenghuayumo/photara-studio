@@ -21,8 +21,8 @@ LossGradients compute_step_loss_vulkan(
     loss.total = loss.rgb = rasterizer.photometric_loss(
         loss_render, target.rgb, target.mask, mask_enabled, options_.ssim_weight,
         options_.photometric_weight, report_progress, owned_color_gradient ? &loss.color : nullptr);
-    loss.alpha = rendered.alpha.is_valid() ? tinytensor::Tensor::zeros_like(rendered.alpha)
-                                           : tinytensor::Tensor{};
+    loss.alpha = rendered.alpha.is_valid() ? photara_tensor::Tensor::zeros_like(rendered.alpha)
+                                           : photara_tensor::Tensor{};
     detail::add_alpha_mask_loss_vulkan(rendered, target, options_, loss, report_progress);
     if (allocate_geometry_gradients)
         detail::add_depth_normal_loss_vulkan(

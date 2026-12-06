@@ -14,14 +14,14 @@ struct PhotometricLossOptions {
     float photometric_weight = 1.0F;
 };
 
-// CUDA/TinyTensor training entry point. Inputs and gradient stay on CUDA;
+// CUDA/Photara Tensor training entry point. Inputs and gradient stay on CUDA;
 // scalar_terms is the optional device-side reduction storage used by logging.
 void photometric_loss(
-    const tinytensor::Tensor& prediction,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     bool mask_enabled,
-    tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& gradient,
     float* scalar_terms,
     std::uint32_t width,
     std::uint32_t height,

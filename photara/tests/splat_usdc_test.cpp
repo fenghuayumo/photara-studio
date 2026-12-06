@@ -16,20 +16,20 @@ GaussianModel fixture(unsigned degree) {
     GaussianModel m;
     m.sh_degree = degree;
     const std::size_t bases = (degree + 1) * (degree + 1);
-    constexpr auto cpu = tinytensor::Device::CPU;
-    m.means = tinytensor::Tensor::from_vector(std::vector<float>{1, 2, 3, -2, .5F, 4, 0, 1, -1},
+    constexpr auto cpu = photara_tensor::Device::CPU;
+    m.means = photara_tensor::Tensor::from_vector(std::vector<float>{1, 2, 3, -2, .5F, 4, 0, 1, -1},
                                               {3, 3}, cpu);
-    m.log_scales = tinytensor::Tensor::from_vector({std::log(.1F), std::log(.2F), std::log(.3F),
+    m.log_scales = photara_tensor::Tensor::from_vector({std::log(.1F), std::log(.2F), std::log(.3F),
                                                     std::log(.4F), std::log(.5F), std::log(.6F),
                                                     std::log(.7F), std::log(.8F), std::log(.9F)},
                                                    {3, 3}, cpu);
-    m.quaternions = tinytensor::Tensor::from_vector(
+    m.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{2, 0, 0, 0, 1, 0, 0, 1, .5F, .5F, .5F, .5F}, {3, 4}, cpu);
-    m.opacity_logits = tinytensor::Tensor::from_vector(std::vector<float>{-2, 0, 2}, {3, 1}, cpu);
+    m.opacity_logits = photara_tensor::Tensor::from_vector(std::vector<float>{-2, 0, 2}, {3, 1}, cpu);
     std::vector<float> sh(3 * bases * 3);
     for (std::size_t i = 0; i < sh.size(); ++i)
         sh[i] = (int(i % 19) - 9) * .037F;
-    m.sh = tinytensor::Tensor::from_vector(sh, {3, bases, 3}, cpu);
+    m.sh = photara_tensor::Tensor::from_vector(sh, {3, bases, 3}, cpu);
     return m;
 }
 void near(const std::vector<float> &a, const std::vector<float> &b, float tolerance) {
@@ -52,7 +52,7 @@ int main(int argc, char **argv) {
             return 0;
         }
         if (argc == 3 && std::string(argv[1]) == "--read-fixture") {
-            verify_fixture(load_gaussians(std::filesystem::u8path(argv[2]), tinytensor::Device::CPU));
+            verify_fixture(load_gaussians(std::filesystem::u8path(argv[2]), photara_tensor::Device::CPU));
             return 0;
         }
         auto folder = std::filesystem::temp_directory_path() /
@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
             char header[8];
             input.read(header, 8);
             require(std::string(header, 8) == "PXR-USDC", "USDC file is not binary crate");
-            auto restored = load_gaussians(file, tinytensor::Device::CPU);
+            auto restored = load_gaussians(file, photara_tensor::Device::CPU);
             require(restored.filter_mode == SplatFilterMode::classic, "USDC changed Classic filter mode");
             require(restored.size() == source.size() && restored.sh_degree == degree,
                     "USDC shape or SH degree changed");
@@ -92,10 +92,10 @@ int main(int argc, char **argv) {
         aa.filter_mode = SplatFilterMode::mip_2d;
         const auto aa_file = folder / "antialiased.usdc";
         save_gaussians(aa, aa_file);
-        require(load_gaussians(aa_file, tinytensor::Device::CPU).filter_mode == SplatFilterMode::mip_2d,
+        require(load_gaussians(aa_file, photara_tensor::Device::CPU).filter_mode == SplatFilterMode::mip_2d,
                 "USDC lost antialias metadata");
         auto bad = fixture(0);
-        bad.quaternions = tinytensor::Tensor::zeros({3, 4}, tinytensor::Device::CPU);
+        bad.quaternions = photara_tensor::Tensor::zeros({3, 4}, photara_tensor::Device::CPU);
         bool rejected = false;
         try {
             save_gaussians(bad, folder / "invalid.usdc");

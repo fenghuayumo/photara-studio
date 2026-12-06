@@ -209,7 +209,7 @@ struct SplatPhotometricOutput {
 };
 
 // Non-owning storage-buffer slice for zero-copy interop (for example with a
-// TinyTensor Vulkan tensor). The caller owns the buffer and must synchronize
+// Photara Tensor Vulkan tensor). The caller owns the buffer and must synchronize
 // any earlier writes before calling the rasterizer.
 struct SplatBufferView {
     VkBuffer buffer = VK_NULL_HANDLE;

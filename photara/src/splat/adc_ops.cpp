@@ -5,14 +5,14 @@
 
 namespace photara::splat::detail {
 
-DensificationStats make_densification_stats(std::size_t count, tinytensor::Device device) {
-    using tinytensor::Tensor;
+DensificationStats make_densification_stats(std::size_t count, photara_tensor::Device device) {
+    using photara_tensor::Tensor;
     return {Tensor::zeros({count}, device),
             Tensor::zeros({count}, device),
             Tensor::zeros({count}, device),
             Tensor::zeros({count}, device),
             Tensor::zeros({count}, device),
-            Tensor::zeros({count}, device).to(tinytensor::DataType::Int32),
+            Tensor::zeros({count}, device).to(photara_tensor::DataType::Int32),
             Tensor::zeros({count}, device),
             Tensor::zeros({count}, device)};
 }
@@ -21,9 +21,9 @@ DensificationStats make_densification_stats(std::size_t count, tinytensor::Devic
 // Their launchers only translate these options to CUDA arguments or Vulkan
 // resources/push constants; each executes one kernel for the operation.
 void accumulate_densification_stats(
-    const tinytensor::Tensor& refine_weight,
-    const tinytensor::Tensor& visibility,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& refine_weight,
+    const photara_tensor::Tensor& visibility,
+    const photara_tensor::Tensor& radii,
     DensificationStats& stats,
     std::uint32_t width,
     std::uint32_t height,
@@ -31,10 +31,10 @@ void accumulate_densification_stats(
     bool require_contribution_visibility,
     float step_score_power,
     float oversize_screen_threshold,
-    const tinytensor::Tensor& geometry_gradient,
+    const photara_tensor::Tensor& geometry_gradient,
     int view_index,
-    const tinytensor::Tensor& image_error,
-    const tinytensor::Tensor& normalized_size) {
+    const photara_tensor::Tensor& image_error,
+    const photara_tensor::Tensor& normalized_size) {
     const auto count = refine_weight.numel();
     if (count == 0)
         return;
@@ -46,8 +46,8 @@ void accumulate_densification_stats(
         step_score_power,
         oversize_screen_threshold,
         view_index};
-    if (refine_weight.device() == tinytensor::Device::Vulkan) {
-#ifdef TINYTENSOR_HAS_VULKAN
+    if (refine_weight.device() == photara_tensor::Device::Vulkan) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
         accumulate_densification_stats_vulkan(
             refine_weight, visibility, radii, stats, options, geometry_gradient, image_error,
             normalized_size);
@@ -65,17 +65,17 @@ void accumulate_densification_stats(
 
 void inject_adc_noise(
     GaussianModel& model,
-    const tinytensor::Tensor& visibility,
+    const photara_tensor::Tensor& visibility,
     float standard_deviation,
     float maximum_noise,
     unsigned seed,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& radii,
     bool revised) {
     if (model.size() == 0 || standard_deviation <= 0.F)
         return;
     const AdcNoiseOptions options{standard_deviation, std::max(maximum_noise, 0.F), seed, revised};
-    if (model.means.device() == tinytensor::Device::Vulkan) {
-#ifdef TINYTENSOR_HAS_VULKAN
+    if (model.means.device() == photara_tensor::Device::Vulkan) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
         if (revised)
             inject_adc_revised_noise_vulkan(model, visibility, radii, options);
         else

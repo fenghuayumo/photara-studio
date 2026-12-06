@@ -22,8 +22,8 @@
 #include <numeric>
 #include <random>
 #include <thread>
-#ifdef TINYTENSOR_HAS_VULKAN
-#include "vulkan/backend.hpp"
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+#include "photara_tensor/vulkan/backend.hpp"
 #endif
 #include <stdexcept>
 #if defined(PHOTARA_HAS_OPENMP)
@@ -45,14 +45,14 @@ GaussianModel fixture(unsigned n, unsigned degree) {
         q[i * 4] = 1;
         if (degree) sh[(i * bases + 1) * 3] = i % 2 ? -.5F : .5F;
     }
-    constexpr auto cpu = tinytensor::Device::CPU;
+    constexpr auto cpu = photara_tensor::Device::CPU;
     GaussianModel m;
     m.sh_degree = degree;
-    m.means = tinytensor::Tensor::from_vector(positions, {n, 3}, cpu);
-    m.log_scales = tinytensor::Tensor::from_vector(scales, {n, 3}, cpu);
-    m.quaternions = tinytensor::Tensor::from_vector(q, {n, 4}, cpu);
-    m.opacity_logits = tinytensor::Tensor::zeros({n, 1}, cpu);
-    m.sh = tinytensor::Tensor::from_vector(sh, {n, bases, 3}, cpu);
+    m.means = photara_tensor::Tensor::from_vector(positions, {n, 3}, cpu);
+    m.log_scales = photara_tensor::Tensor::from_vector(scales, {n, 3}, cpu);
+    m.quaternions = photara_tensor::Tensor::from_vector(q, {n, 4}, cpu);
+    m.opacity_logits = photara_tensor::Tensor::zeros({n, 1}, cpu);
+    m.sh = photara_tensor::Tensor::from_vector(sh, {n, bases, 3}, cpu);
     return m;
 }
 // Reordered properties, optional fields and a partial batch after 4 MiB.
@@ -87,7 +87,7 @@ void ply_loading(const std::filesystem::path& folder) {
                 output.write(reinterpret_cast<const char*>(&v), sizeof(v));
             }
         output.close();
-        const auto m = load_gaussians(path, tinytensor::Device::CPU);
+        const auto m = load_gaussians(path, photara_tensor::Device::CPU);
         require(m.size() == n && m.sh_degree == 3, "Batched PLY changed shape");
         for (std::size_t i = 0; i < n; ++i) {
             require(m.means.ptr<float>()[i * 3] == value(i, "x"), "Batched PLY changed position");
@@ -113,11 +113,11 @@ void ply_loading(const std::filesystem::path& folder) {
         corrupt.write(reinterpret_cast<const char*>(&nan), sizeof(nan));
         corrupt.close();
         bool rejected = false;
-        try { (void)load_gaussians(path, tinytensor::Device::CPU); } catch (const std::runtime_error&) { rejected = true; }
+        try { (void)load_gaussians(path, photara_tensor::Device::CPU); } catch (const std::runtime_error&) { rejected = true; }
         require(rejected, "PLY accepted non-finite parameters");
         std::filesystem::resize_file(path, std::filesystem::file_size(path) - 1);
         rejected = false;
-        try { (void)load_gaussians(path, tinytensor::Device::CPU); } catch (const std::runtime_error&) { rejected = true; }
+        try { (void)load_gaussians(path, photara_tensor::Device::CPU); } catch (const std::runtime_error&) { rejected = true; }
         require(rejected, "PLY accepted a truncated final batch");
     }
 }
@@ -127,7 +127,7 @@ void ply_load_benchmark(const std::filesystem::path& folder) {
     save_gaussians(fixture(1'000'000, 3), path);
     for (int run = 0; run < 3; ++run) {
         const auto start = std::chrono::steady_clock::now();
-        const auto model = load_gaussians(path, tinytensor::Device::CPU);
+        const auto model = load_gaussians(path, photara_tensor::Device::CPU);
         require(model.size() == 1'000'000, "Benchmark lost Gaussians");
         std::cout << "PLY load run=" << run << " seconds="
                   << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()
@@ -160,13 +160,13 @@ void antialias_metadata(const std::filesystem::path& folder) {
         require((glb_bytes.find("\"photara\":{\"antialias\":true}") != std::string::npos) == aa,
                 "GLB antialias metadata is wrong");
         for (const auto& file : {sog, spz, unbundled, glb})
-            require(load_gaussians(file, tinytensor::Device::CPU).filter_mode == mode,
+            require(load_gaussians(file, photara_tensor::Device::CPU).filter_mode == mode,
                     "Antialias filter mode did not survive round trip");
     }
     auto baked = fixture(1, 0);
     const auto original_scales = baked.log_scales;
     baked.filter_mode = SplatFilterMode::mip;
-    baked.filter_3d = tinytensor::Tensor::from_vector({.2F}, {1, 1}, tinytensor::Device::CPU);
+    baked.filter_3d = photara_tensor::Tensor::from_vector({.2F}, {1, 1}, photara_tensor::Device::CPU);
     bake_gaussian_3d_filter(baked);
     const double expected_scale = std::sqrt(std::exp(-4.0) + .04);
     require(std::abs(std::exp(baked.log_scales.to_vector()[0]) - expected_scale) < 1e-6,
@@ -178,7 +178,7 @@ void antialias_metadata(const std::filesystem::path& folder) {
             baked.filter_mode == SplatFilterMode::mip_2d, "Bake changed source storage or lost Mip2D");
     const auto baked_ply = folder / "baked.ply";
     save_gaussians(baked, baked_ply);
-    const auto restored_baked = load_gaussians(baked_ply, tinytensor::Device::CPU);
+    const auto restored_baked = load_gaussians(baked_ply, photara_tensor::Device::CPU);
     require(!restored_baked.filter_3d.is_valid() &&
             restored_baked.filter_mode == SplatFilterMode::mip_2d &&
             std::abs(std::exp(restored_baked.log_scales.to_vector()[0]) - expected_scale) < 1e-6 &&
@@ -191,7 +191,7 @@ void antialias_metadata(const std::filesystem::path& folder) {
     lod_options.vulkan = false;
     const auto lod = folder / "aa-lod";
     export_streamed_sog(lod_model, lod, lod_options);
-    require(load_gaussians(lod / "0_0", tinytensor::Device::CPU).filter_mode == SplatFilterMode::mip_2d,
+    require(load_gaussians(lod / "0_0", photara_tensor::Device::CPU).filter_mode == SplatFilterMode::mip_2d,
             "Streamed SOG lost antialias metadata");
     auto model = fixture(17, 0);
     for (auto mode : {SplatFilterMode::mip_3d, SplatFilterMode::mip}) {
@@ -213,7 +213,7 @@ void gut_exports(const std::filesystem::path& folder) {
         for (auto format : {GaussianFormat::sog, GaussianFormat::spz, GaussianFormat::glb}) {
             const auto path = folder / (std::string("gut-") + filter_mode_name(mode) + "." + gaussian_format_extension(format));
             save_gaussians(model, path, format);
-            const auto restored = load_gaussians(path, tinytensor::Device::CPU);
+            const auto restored = load_gaussians(path, photara_tensor::Device::CPU);
             require(restored.size() == model.size() && restored.sh_degree == model.sh_degree &&
                     restored.filter_mode == mode, "3DGUT export lost shape or filter mode");
             const auto values = restored.sh.to_vector();
@@ -226,7 +226,7 @@ void gut_exports(const std::filesystem::path& folder) {
     options.vulkan = false;
     options.levels = 2;
     export_streamed_sog(model, folder / "gut-lod", options);
-    require(load_gaussians(folder / "gut-lod" / "0_0", tinytensor::Device::CPU).filter_mode == SplatFilterMode::mip_2d,
+    require(load_gaussians(folder / "gut-lod" / "0_0", photara_tensor::Device::CPU).filter_mode == SplatFilterMode::mip_2d,
             "3DGUT streamed SOG lost antialias metadata");
 }
 void scalar_quantization() {
@@ -272,7 +272,7 @@ void roundtrip(const std::filesystem::path& folder, unsigned n, unsigned degree,
     if (format == GaussianFormat::sog || format == GaussianFormat::spz ||
         (format == GaussianFormat::ply && n > 4096))
         require(updates >= 6, "Export omitted incremental progress updates");
-    auto loaded = load_gaussians(file, tinytensor::Device::CPU);
+    auto loaded = load_gaussians(file, photara_tensor::Device::CPU);
     require(loaded.size() == n && loaded.sh_degree == degree, "Format changed shape or SH degree");
     const auto original = m.sh.to_vector(), decoded = loaded.sh.to_vector();
     for (std::size_t i = 0; i < original.size(); ++i)
@@ -319,12 +319,12 @@ void sog_xt(const std::filesystem::path& folder, unsigned n = 17) {
             for (unsigned b = 0; b < bases; ++b) for (unsigned c = 0; c < 3; ++c)
                 sh[(std::size_t(i) * bases + b) * 3 + c] = .03F * float(b * 3 + c) + (i % 2 ? -.2F : .2F);
         }
-        constexpr auto cpu = tinytensor::Device::CPU;
-        model.means = tinytensor::Tensor::from_vector(positions, {n, 3}, cpu);
-        model.log_scales = tinytensor::Tensor::from_vector(scales, {n, 3}, cpu);
-        model.quaternions = tinytensor::Tensor::from_vector(rotations, {n, 4}, cpu);
-        model.opacity_logits = tinytensor::Tensor::from_vector(logits, {n, 1}, cpu);
-        model.sh = tinytensor::Tensor::from_vector(sh, {n, bases, 3}, cpu);
+        constexpr auto cpu = photara_tensor::Device::CPU;
+        model.means = photara_tensor::Tensor::from_vector(positions, {n, 3}, cpu);
+        model.log_scales = photara_tensor::Tensor::from_vector(scales, {n, 3}, cpu);
+        model.quaternions = photara_tensor::Tensor::from_vector(rotations, {n, 4}, cpu);
+        model.opacity_logits = photara_tensor::Tensor::from_vector(logits, {n, 1}, cpu);
+        model.sh = photara_tensor::Tensor::from_vector(sh, {n, bases, 3}, cpu);
         model.filter_mode = degree % 2 ? SplatFilterMode::mip_2d : SplatFilterMode::classic;
         const auto path = folder / ("roundtrip-" + std::to_string(degree) + ".sog-xt");
         const auto start = std::chrono::steady_clock::now();
@@ -483,7 +483,7 @@ void sog_xt_parallel_parity() {
 
 void sog_xt_benchmark(const std::filesystem::path& folder, const std::filesystem::path& source) {
     std::filesystem::create_directories(folder);
-    auto model = load_gaussians(source, tinytensor::Device::CPU);
+    auto model = load_gaussians(source, photara_tensor::Device::CPU);
     bake_gaussian_3d_filter(model);
     std::vector<Camera> cameras;
     const auto sfm_path = source.parent_path() / "sfm.bin";
@@ -512,7 +512,7 @@ void sog_xt_benchmark(const std::filesystem::path& folder, const std::filesystem
     }
     const auto render = [&](GaussianModel gpu, const std::string& name) {
         for (auto* tensor : {&gpu.means, &gpu.log_scales, &gpu.quaternions, &gpu.opacity_logits, &gpu.sh, &gpu.normal_features})
-            if (tensor->is_valid()) *tensor = tensor->to(tinytensor::Device::CUDA);
+            if (tensor->is_valid()) *tensor = tensor->to(photara_tensor::Device::CUDA);
         std::vector<std::vector<float>> images;
         RasterizeOptions options;
         options.active_sh_degree = gpu.sh_degree; options.require_depth = false; options.record_backward_state = false;
@@ -537,7 +537,7 @@ void sog_xt_benchmark(const std::filesystem::path& folder, const std::filesystem
         const auto start = std::chrono::steady_clock::now();
         save_gaussians(model, path);
         const auto encoded = std::chrono::steady_clock::now();
-        const auto restored = load_gaussians(path, tinytensor::Device::CPU);
+        const auto restored = load_gaussians(path, photara_tensor::Device::CPU);
         require(restored.size() == model.size() && restored.sh_degree == model.sh_degree,
                 "Encoding benchmark changed model shape");
         std::cout << gaussian_format_name(format) << " bytes=" << std::filesystem::file_size(path)
@@ -562,7 +562,7 @@ void sog_xt_benchmark(const std::filesystem::path& folder, const std::filesystem
     }
 }
 
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
 void gpu_clustering(unsigned n, unsigned budget) {
     constexpr unsigned dims = 45;
     std::vector<float> points(std::size_t(n) * dims);
@@ -631,7 +631,7 @@ void streamed_palette(const std::filesystem::path& folder) {
     options.keep_ratio = .999999F; // Ceil preserves the count; exercise both SOG writes.
     const auto output = folder / "lod";
     export_streamed_sog(model, output, options);
-    auto decoded = load_gaussians(output / "0_0", tinytensor::Device::CPU);
+    auto decoded = load_gaussians(output / "0_0", photara_tensor::Device::CPU);
     require(decoded.size() == n, "Streamed SOG lost points");
     const auto means = decoded.means.to_vector(), sh = decoded.sh.to_vector();
     for (unsigned i = 0; i < n; ++i) {
@@ -643,8 +643,8 @@ void streamed_palette(const std::filesystem::path& folder) {
 }
 #endif
 } // namespace
-void sog_xt_training_test(const std::filesystem::path& folder, tinytensor::Device device = tinytensor::Device::CUDA) {
-    using tinytensor::Tensor;using tinytensor::Device;
+void sog_xt_training_test(const std::filesystem::path& folder, photara_tensor::Device device = photara_tensor::Device::CUDA) {
+    using photara_tensor::Tensor;using photara_tensor::Device;
     auto model=fixture(129,3);
     std::vector<float> opacity_values(model.size());
     for(std::size_t i=0;i<model.size();++i)opacity_values[i]=float(int(i%11)-5)*.1F;
@@ -784,7 +784,7 @@ int run_tests(int argc, char** argv) {
             detail::complete_sog_palette(points,n,dims,1,p);
             for(unsigned i=0;i<n;++i)for(unsigned d=0;d<dims;++d)before+=std::pow(double(points[i*dims+d])-p.centroids[d],2);
             if(gpu) {
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
                 p=detail::cluster_sog_vulkan(points,n,dims,budget);
 #endif
             } else detail::refine_sog_palette_cpu(points,n,dims,budget,p);
@@ -796,7 +796,7 @@ int run_tests(int argc, char** argv) {
             require(after<=before,"Global SOG refinement increased SSE");
             std::fill(points.begin(),points.end(),.25F);
             if(gpu) {
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
                 p=detail::cluster_sog_vulkan(points,n,dims,budget);
 #endif
             } else detail::refine_sog_palette_cpu(points,n,dims,budget,p);
@@ -809,7 +809,7 @@ int run_tests(int argc, char** argv) {
         std::filesystem::create_directories(folder);
         struct Cleanup { std::filesystem::path p; ~Cleanup() { std::error_code e; std::filesystem::remove_all(p, e); } } cleanup{folder};
         if (argc > 1 && std::string(argv[1]) == "--sog-xt-export-perf") {
-            auto model = argc > 2 ? load_gaussians(std::filesystem::u8path(argv[2]), tinytensor::Device::CPU)
+            auto model = argc > 2 ? load_gaussians(std::filesystem::u8path(argv[2]), photara_tensor::Device::CPU)
                                   : fixture(65536, 3);
             bake_gaussian_3d_filter(model);
             std::cout << "SOG-XT export benchmark count=" << model.size() << " degree=" << model.sh_degree << '\n';
@@ -828,17 +828,17 @@ int run_tests(int argc, char** argv) {
             }
             return 0;
         }
-        if(argc>1&&std::string(argv[1])=="--sog-xt-vulkan-training-only"){sog_xt_training_test(folder,tinytensor::Device::Vulkan);return 0;}
+        if(argc>1&&std::string(argv[1])=="--sog-xt-vulkan-training-only"){sog_xt_training_test(folder,photara_tensor::Device::Vulkan);return 0;}
         if(argc>1&&std::string(argv[1])=="--sog-xt-training-only"){sog_xt_training_test(folder);return 0;}
         if(argc==4&&std::string(argv[1])=="--decode-sog-xt") {
-            save_gaussians_ply(load_gaussians(std::filesystem::u8path(argv[2]),tinytensor::Device::CPU),std::filesystem::u8path(argv[3]));return 0;
+            save_gaussians_ply(load_gaussians(std::filesystem::u8path(argv[2]),photara_tensor::Device::CPU),std::filesystem::u8path(argv[3]));return 0;
         }
         if (argc > 3 && std::string(argv[1]) == "--sog-xt-compare") {
-            const auto actual = load_gaussians(std::filesystem::u8path(argv[2]), tinytensor::Device::CPU);
-            const auto expected = load_gaussians(std::filesystem::u8path(argv[3]), tinytensor::Device::CPU);
+            const auto actual = load_gaussians(std::filesystem::u8path(argv[2]), photara_tensor::Device::CPU);
+            const auto expected = load_gaussians(std::filesystem::u8path(argv[3]), photara_tensor::Device::CPU);
             require(actual.size() == expected.size() && actual.sh_degree == expected.sh_degree, "External container shape mismatch");
-            const tinytensor::Tensor* a[] = {&actual.means, &actual.log_scales, &actual.quaternions, &actual.opacity_logits, &actual.sh};
-            const tinytensor::Tensor* b[] = {&expected.means, &expected.log_scales, &expected.quaternions, &expected.opacity_logits, &expected.sh};
+            const photara_tensor::Tensor* a[] = {&actual.means, &actual.log_scales, &actual.quaternions, &actual.opacity_logits, &actual.sh};
+            const photara_tensor::Tensor* b[] = {&expected.means, &expected.log_scales, &expected.quaternions, &expected.opacity_logits, &expected.sh};
             for (unsigned t = 0; t < 5; ++t) {
                 const auto av = a[t]->to_vector(), bv = b[t]->to_vector();
                 for (std::size_t i = 0; i < av.size(); ++i)
@@ -856,7 +856,7 @@ int run_tests(int argc, char** argv) {
             return 0;
         }
         if (gpu) {
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
             sog_xt(folder, 2049);
             gpu_clustering(2049, 64);
             gpu_clustering(262145, 1024); // GPU upload-batch boundary and degree-3 SH.
@@ -890,14 +890,14 @@ int run_tests(int argc, char** argv) {
 }
 
 int run_with_backend_lifetime(int argc, char** argv) {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (argc > 1 && std::string(argv[1]) == "--sog-xt-vulkan-training-only") {
         int result = 1;
         // Retire thread-local adopted pipelines and their retained tensors
         // before destroying the owning device, while validation is still alive.
         std::thread worker([&] { result = run_tests(argc, argv); });
         worker.join();
-        tinytensor::vulkan::shutdown();
+        photara_tensor::vulkan::shutdown();
         return result;
     }
 #endif

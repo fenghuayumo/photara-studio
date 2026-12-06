@@ -19,8 +19,8 @@ int main(int argc, char** argv) {
         using namespace photara::splat;
         const std::filesystem::path output(argv[5]);
         std::filesystem::create_directories(output);
-        auto original = load_gaussians(argv[1], tinytensor::Device::CPU);
-        auto decoded = load_gaussians(argv[2], tinytensor::Device::CPU);
+        auto original = load_gaussians(argv[1], photara_tensor::Device::CPU);
+        auto decoded = load_gaussians(argv[2], photara_tensor::Device::CPU);
         if (original.size() != decoded.size())
             throw std::runtime_error("Count mismatch");
         const auto n = original.size();
@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
         for (auto row : order)
             if (row < n)
                 active.push_back(row);
-        const auto reorder = [&](tinytensor::Tensor& tensor) {
+        const auto reorder = [&](photara_tensor::Tensor& tensor) {
             if (!tensor.is_valid())
                 return;
             const auto values = tensor.to_vector();
@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
                     values.data() + std::size_t(active[row]) * stride, stride,
                     result.data() + row * stride);
             tensor =
-                tinytensor::Tensor::from_vector(result, tensor.shape(), tinytensor::Device::CPU);
+                photara_tensor::Tensor::from_vector(result, tensor.shape(), photara_tensor::Device::CPU);
         };
         for (auto* t :
              {&original.means, &original.log_scales, &original.quaternions,
@@ -167,8 +167,8 @@ int main(int argc, char** argv) {
                     for (std::size_t c = 0; c < stride; ++c)
                         if ((variant == "dc") == (c < 3))
                             sh[row * stride + c] = other[row * stride + c];
-                model.sh = tinytensor::Tensor::from_vector(
-                    sh, original.sh.shape(), tinytensor::Device::CPU);
+                model.sh = photara_tensor::Tensor::from_vector(
+                    sh, original.sh.shape(), photara_tensor::Device::CPU);
             }
             if (variant == "sh_cluster_only" || variant == "sh_quant_only") {
                 auto sh = cluster_sh;
@@ -181,14 +181,14 @@ int main(int argc, char** argv) {
                         for (unsigned d = 0; d < 3; ++d)
                             sh[row * stride + d] = src[row * stride + d];
                 }
-                model.sh = tinytensor::Tensor::from_vector(
-                    sh, original.sh.shape(), tinytensor::Device::CPU);
+                model.sh = photara_tensor::Tensor::from_vector(
+                    sh, original.sh.shape(), photara_tensor::Device::CPU);
             }
             for (auto* t :
                  {&model.means, &model.log_scales, &model.quaternions, &model.opacity_logits,
                   &model.sh, &model.normal_features, &model.filter_3d})
                 if (t->is_valid())
-                    *t = t->to(tinytensor::Device::CUDA);
+                    *t = t->to(photara_tensor::Device::CUDA);
             auto rows = nlohmann::ordered_json::array();
             for (std::size_t v = 0; v < scene.views.size(); ++v) {
                 if (v % 32 && v != 112 && v != 368 && v != 559)

@@ -1,5 +1,5 @@
-#ifndef TINYTENSOR_VULKAN_COMMON_HLSLI
-#define TINYTENSOR_VULKAN_COMMON_HLSLI
+#ifndef PHOTARA_TENSOR_VULKAN_COMMON_HLSLI
+#define PHOTARA_TENSOR_VULKAN_COMMON_HLSLI
 
 #define TT_GROUP_SIZE 256
 
@@ -95,7 +95,7 @@ int i64_as_i32(uint2 words)
     return asint(words.x);
 }
 
-// DataType enum matches tinytensor::DataType.
+// DataType enum matches photara_tensor::DataType.
 static const uint kDtypeBool = 0;
 static const uint kDtypeUInt8 = 1;
 static const uint kDtypeInt32 = 2;

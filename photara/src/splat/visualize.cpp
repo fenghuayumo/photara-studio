@@ -3,19 +3,19 @@
 #include "visualize_diagnostics.hpp"
 #include <stdexcept>
 namespace photara::splat {
-tinytensor::Tensor visualize(
+photara_tensor::Tensor visualize(
     const GaussianModel& model,
     const Camera& camera,
     const VisualizeOptions& options) {
-#if defined(TINYTENSOR_HAS_VULKAN)
-    if (model.means.device() == tinytensor::Device::Vulkan &&
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (model.means.device() == photara_tensor::Device::Vulkan &&
         options.mode == VisualizationMode::points)
         return detail::visualize_points_vulkan(model, camera, options);
 #endif
     const bool diagnostics =
         options.mode == VisualizationMode::splat && options.channel != VisualizationChannel::color;
     if (options.mode == VisualizationMode::splat ||
-        (model.means.device() == tinytensor::Device::Vulkan &&
+        (model.means.device() == photara_tensor::Device::Vulkan &&
          options.mode == VisualizationMode::rings)) {
         Rasterizer rasterizer;
         RasterizeOptions raster;
@@ -31,8 +31,8 @@ tinytensor::Tensor visualize(
         const auto rendered = rasterizer.forward(model, camera, raster);
         if (!diagnostics)
             return rendered.color;
-#if defined(TINYTENSOR_HAS_VULKAN)
-        if (rendered.color.device() == tinytensor::Device::Vulkan)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+        if (rendered.color.device() == photara_tensor::Device::Vulkan)
             return detail::visualize_diagnostics_vulkan(rendered, camera, options);
 #endif
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
@@ -42,7 +42,7 @@ tinytensor::Tensor visualize(
 #endif
     }
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
-    if (model.means.device() == tinytensor::Device::CUDA)
+    if (model.means.device() == photara_tensor::Device::CUDA)
         return detail::visualize_overlay_cuda(model, camera, options);
 #endif
     throw std::invalid_argument("This visualization mode requires the CUDA backend");

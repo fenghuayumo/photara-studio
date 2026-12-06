@@ -22,8 +22,8 @@ void require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
 void test_camera_effect_render() {
-    using tinytensor::Tensor;
-    using tinytensor::Device;
+    using photara_tensor::Tensor;
+    using photara_tensor::Device;
     photara::splat::GaussianModel model;
     model.sh_degree = 0;
     model.means = Tensor::from_vector({0.F, 0.F, 0.F}, {1, 3}, Device::CPU);
@@ -200,7 +200,7 @@ void test_camera_effect_render() {
 }
 
 void test_scan_reveal_mask() {
-    using tinytensor::Tensor; using tinytensor::Device;
+    using photara_tensor::Tensor; using photara_tensor::Device;
     photara::splat::GaussianModel model;
     model.sh_degree=0;
     model.means=Tensor::from_vector({0.F,0.F,0.F,10.F,0.F,0.F},{2,3},Device::CPU);
@@ -784,12 +784,12 @@ int main(int argc, char** argv) {
         photara::project::write_sfm(archive, source, project);
         photara::splat::GaussianModel saved_model;
         saved_model.sh_degree = 0;
-        const auto cpu = tinytensor::Device::CPU;
-        saved_model.means = tinytensor::Tensor::zeros({2, 3}, cpu);
-        saved_model.log_scales = tinytensor::Tensor::zeros({2, 3}, cpu);
-        saved_model.quaternions = tinytensor::Tensor::from_vector({1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F}, {2, 4}, cpu);
-        saved_model.opacity_logits = tinytensor::Tensor::zeros({2, 1}, cpu);
-        saved_model.sh = tinytensor::Tensor::zeros({2, 1, 3}, cpu);
+        const auto cpu = photara_tensor::Device::CPU;
+        saved_model.means = photara_tensor::Tensor::zeros({2, 3}, cpu);
+        saved_model.log_scales = photara_tensor::Tensor::zeros({2, 3}, cpu);
+        saved_model.quaternions = photara_tensor::Tensor::from_vector({1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F}, {2, 4}, cpu);
+        saved_model.opacity_logits = photara_tensor::Tensor::zeros({2, 1}, cpu);
+        saved_model.sh = photara_tensor::Tensor::zeros({2, 1, 3}, cpu);
         archive.set_chunk(photara::project::ChunkType::gaussians, photara::splat::encode_gaussians(saved_model));
         archive.set_chunk(photara::project::ChunkType::training_model_info,
             photara::splat::training_checkpoint_info_bytes({3, 10, 2, 42}));

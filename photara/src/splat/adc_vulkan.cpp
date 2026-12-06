@@ -3,7 +3,7 @@
 #include "adc_noise.hlsl.embedded.hpp"
 #include "adc_revised_noise.hlsl.embedded.hpp"
 #include "photara_vk/photara_vk.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,8 +14,8 @@
 
 namespace photara::splat::detail {
 namespace {
-using tinytensor::Tensor;
-constexpr auto device = tinytensor::Device::Vulkan;
+using photara_tensor::Tensor;
+constexpr auto device = photara_tensor::Device::Vulkan;
 struct StatsPush {
     std::uint32_t count, flags;
     float inverse_resolution, power, screen_threshold;
@@ -34,8 +34,8 @@ template <std::size_t N> struct Backend {
     photara::vk::EncoderRing ring;
     std::array<std::unique_ptr<std::array<Tensor, N>>, 4> retained;
     Backend(std::span<const std::byte> shader, std::uint32_t push_bytes) {
-        const auto handles = tinytensor::vulkan::device_handles();
-        const auto info = tinytensor::vulkan::device_info();
+        const auto handles = photara_tensor::vulkan::device_handles();
+        const auto info = photara_tensor::vulkan::device_info();
         photara::vk::ExternalDevice external;
         external.instance = handles.instance;
         external.physical = handles.physical_device;
@@ -53,12 +53,12 @@ template <std::size_t N> struct Backend {
             ring.at(i).wait();
     }
     template <class Push> void launch(const Push& push, const std::array<Tensor, N>& tensors) {
-        tinytensor::vulkan::submit_async();
+        photara_tensor::vulkan::submit_async();
         std::array<photara::vk::BufferBinding, N> bindings;
         auto adjusted = push;
         for (std::size_t i = 0; i < N; ++i) {
             const auto view =
-                tinytensor::vulkan::buffer_view(tensors[i].is_valid() ? tensors[i] : tensors[0]);
+                photara_tensor::vulkan::buffer_view(tensors[i].is_valid() ? tensors[i] : tensors[0]);
             // Tensor slices need not satisfy descriptor-offset alignment.
             // Bind from zero and carry their element offsets in push constants.
             if (view.offset / 4 > std::numeric_limits<std::uint32_t>::max())
@@ -79,7 +79,7 @@ template <std::size_t N> struct Backend {
     }
 };
 
-void validate(const Tensor& t, std::size_t size, tinytensor::DataType dtype) {
+void validate(const Tensor& t, std::size_t size, photara_tensor::DataType dtype) {
     if (!t.is_valid() || t.device() != device || t.dtype() != dtype || !t.is_contiguous() ||
         t.numel() != size)
         throw std::invalid_argument("Vulkan ADC requires matching contiguous tensors");
@@ -101,16 +101,16 @@ void accumulate_densification_stats_vulkan(
     const Tensor& image_error,
     const Tensor& normalized_size) {
     const auto n = options.count;
-    validate(radii, n, tinytensor::DataType::Int32);
+    validate(radii, n, photara_tensor::DataType::Int32);
     if (options.require_contribution_visibility)
-        validate(visibility, n, tinytensor::DataType::Float32);
+        validate(visibility, n, photara_tensor::DataType::Float32);
     for (const auto* t : std::array<const Tensor*, 7>{
              &refine_weight, &stats.gradient, &stats.count, &stats.max_screen_radius,
              &stats.priority, &stats.geometry_gradient, &stats.image_error})
-        validate(*t, n, tinytensor::DataType::Float32);
+        validate(*t, n, photara_tensor::DataType::Float32);
     for (const auto* t : {&geometry_gradient, &image_error, &normalized_size})
         if (t->is_valid())
-            validate(*t, n, tinytensor::DataType::Float32);
+            validate(*t, n, photara_tensor::DataType::Float32);
     const std::uint32_t flags =
         (options.use_maximum ? 1u : 0u) | (options.require_contribution_visibility ? 2u : 0u) |
         (geometry_gradient.is_valid() ? 4u : 0u) | (image_error.is_valid() ? 8u : 0u) |
@@ -134,13 +134,13 @@ void inject_adc_revised_noise_vulkan(
     const auto n = model.size();
     if (!n)
         return;
-    validate(model.means, n * 3, tinytensor::DataType::Float32);
-    validate(model.log_scales, n * 3, tinytensor::DataType::Float32);
-    validate(model.quaternions, n * 4, tinytensor::DataType::Float32);
-    validate(model.opacity_logits, n, tinytensor::DataType::Float32);
-    validate(visibility, n, tinytensor::DataType::Float32);
+    validate(model.means, n * 3, photara_tensor::DataType::Float32);
+    validate(model.log_scales, n * 3, photara_tensor::DataType::Float32);
+    validate(model.quaternions, n * 4, photara_tensor::DataType::Float32);
+    validate(model.opacity_logits, n, photara_tensor::DataType::Float32);
+    validate(visibility, n, photara_tensor::DataType::Float32);
     if (radii.is_valid())
-        validate(radii, n, tinytensor::DataType::Int32);
+        validate(radii, n, photara_tensor::DataType::Int32);
     checked_count(n * 4);
     struct Push {
         std::uint32_t count, seed;
@@ -162,9 +162,9 @@ void inject_adc_noise_vulkan(
     const Tensor& visibility,
     const AdcNoiseOptions& options) {
     const auto n = model.size();
-    validate(model.means, n * 3, tinytensor::DataType::Float32);
-    validate(model.opacity_logits, n, tinytensor::DataType::Float32);
-    validate(visibility, n, tinytensor::DataType::Float32);
+    validate(model.means, n * 3, photara_tensor::DataType::Float32);
+    validate(model.opacity_logits, n, photara_tensor::DataType::Float32);
+    validate(visibility, n, photara_tensor::DataType::Float32);
     checked_count(n * 3);
     const NoisePush push{
         checked_count(n), options.seed, options.standard_deviation, options.maximum_noise};

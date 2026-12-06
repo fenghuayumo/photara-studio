@@ -1,9 +1,9 @@
 // Included by splat_test.cpp to share the CUDA reference and test helpers.
 void test_vulkan_transparent_loss() {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    using tinytensor::Device;
+    using photara_tensor::Tensor;
+    using photara_tensor::Device;
     constexpr std::size_t count = 513;
     std::vector<float> alpha(count), mask(count);
     const float predictions[] = {0.F, 1.F, 1e-8F, 1.F-1e-7F, .2F, .65F, .8F};
@@ -115,7 +115,7 @@ void test_vulkan_transparent_loss() {
 }
 
 void test_vulkan_transparent_trainer() {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     using namespace photara::splat;
     constexpr unsigned side = 32;
     const auto root = std::filesystem::temp_directory_path() /

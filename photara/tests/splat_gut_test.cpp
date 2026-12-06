@@ -45,16 +45,16 @@ void native_projection_regressions() {
   target=make_training_view(view,options);validity=target.mask.to_vector();
   require(target.has_mask && !target.mask_is_validity && validity[32*96+95]==0.F &&
           validity[32*96+48]==0.F && validity[32*96+50]==1.F,"Fisheye lens and person masks did not intersect");
-  for(auto device:{tinytensor::Device::CUDA,tinytensor::Device::Vulkan}) {
+  for(auto device:{photara_tensor::Device::CUDA,photara_tensor::Device::Vulkan}) {
     auto seed=gut_validation::model(device,false,1);
-    seed.means=tinytensor::Tensor::from_vector(std::vector<float>{2,0,.0001F},{1U,3U},device);
-    seed.log_scales=tinytensor::Tensor::from_vector(std::vector<float>(3,std::log(.2F)),{1U,3U},device);
+    seed.means=photara_tensor::Tensor::from_vector(std::vector<float>{2,0,.0001F},{1U,3U},device);
+    seed.log_scales=photara_tensor::Tensor::from_vector(std::vector<float>(3,std::log(.2F)),{1U,3U},device);
     Rasterizer raster;RasterizeOptions raster_options;raster_options.require_depth=false;
     const auto frame=raster.forward(seed,target.camera,raster_options);
     require(frame.alpha.to_vector()[32*96+95]==0.F,"Invalid fisheye ray is opaque");
     std::vector<float> dc(3*96*64,0.F);dc[32*96+95]=1.F;
-    auto derivative=tinytensor::Tensor::from_vector(dc,{3U,64U,96U},device);
-    const auto gradients=raster.backward(seed,frame,derivative,tinytensor::Tensor::zeros({64U,96U},device),{},{});
+    auto derivative=photara_tensor::Tensor::from_vector(dc,{3U,64U,96U},device);
+    const auto gradients=raster.backward(seed,frame,derivative,photara_tensor::Tensor::zeros({64U,96U},device),{},{});
     for(const auto* tensor:{&gradients.means,&gradients.log_scales,&gradients.quaternions,&gradients.opacity_logits,&gradients.sh,&gradients.refine_weight})
       for(float value:tensor->to_vector())require(value==0.F,"Invalid fisheye ray produced parameter gradients");
   }
@@ -223,12 +223,12 @@ int main(int argc,char** argv) {
           root /
           (method == RenderMethod::gaussian_3dgut ? "gut.ply" : "gs.ply");
       save_gaussians_ply(model, ply);
-      const auto loaded = load_gaussians_ply(ply, tinytensor::Device::CUDA);
+      const auto loaded = load_gaussians_ply(ply, photara_tensor::Device::CUDA);
       require(loaded.render_method == method, "PLY lost rendering method");
       require(loaded.filter_mode == model.filter_mode, "PLY lost filter mode");
       require(loaded.size() == model.size(), "PLY lost model rows");
       const auto decoded =
-          decode_gaussians(encode_gaussians(model), tinytensor::Device::CPU);
+          decode_gaussians(encode_gaussians(model), photara_tensor::Device::CPU);
       require(decoded.render_method == method,
               "project model chunk lost rendering method");
       require(decoded.filter_mode == model.filter_mode,
@@ -238,9 +238,9 @@ int main(int argc,char** argv) {
         auto tagged_model = model;
         tagged_model.filter_mode = mode;
         save_gaussians_ply(tagged_model, ply);
-        require(load_gaussians_ply(ply, tinytensor::Device::CPU).filter_mode == mode,
+        require(load_gaussians_ply(ply, photara_tensor::Device::CPU).filter_mode == mode,
                 "PLY filter mode round trip failed");
-        require(decode_gaussians(encode_gaussians(tagged_model), tinytensor::Device::CPU).filter_mode == mode,
+        require(decode_gaussians(encode_gaussians(tagged_model), photara_tensor::Device::CPU).filter_mode == mode,
                 "project filter mode round trip failed");
       }
       std::ifstream file(ply, std::ios::binary);
@@ -265,10 +265,10 @@ int main(int argc,char** argv) {
     }
     legacy << original.rdbuf();
     legacy.close();
-    require(load_gaussians_ply(root / "legacy.ply", tinytensor::Device::CPU)
+    require(load_gaussians_ply(root / "legacy.ply", photara_tensor::Device::CPU)
                     .render_method == RenderMethod::gaussian_3dgs,
             "legacy PLY method changed");
-    require(load_gaussians_ply(root / "legacy.ply", tinytensor::Device::CPU)
+    require(load_gaussians_ply(root / "legacy.ply", photara_tensor::Device::CPU)
                     .filter_mode == SplatFilterMode::classic,
             "untagged PLY must default to Classic");
     TrainingOptions invalid;

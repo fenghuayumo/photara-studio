@@ -19,8 +19,8 @@ void require(bool condition, const char* message) {
 }
 
 photara::splat::GaussianModel fixture() {
-    using tinytensor::Tensor;
-    constexpr auto cpu = tinytensor::Device::CPU;
+    using photara_tensor::Tensor;
+    constexpr auto cpu = photara_tensor::Device::CPU;
     photara::splat::GaussianModel result;
     result.sh_degree = 0;
     result.means = Tensor::from_vector({1.F, 0.F, 0.F}, {1U, 3U}, cpu);
@@ -159,7 +159,7 @@ int main() {
         app.splat_export.job.wait();
         editor::poll_splat_export(app);
         require(app.splat_export.error.empty(), "Background PLY export failed");
-        require(photara::splat::load_gaussians(exported, tinytensor::Device::CPU).size() == 1, "exported model invalid");
+        require(photara::splat::load_gaussians(exported, photara_tensor::Device::CPU).size() == 1, "exported model invalid");
         require(error_code(call("studio.export.model", {{"path", editor::path_to_utf8(exported)}})) == "ALREADY_EXISTS", "export overwrote without request");
         require(ok(call("studio.export.model", {{"path", editor::path_to_utf8(exported)}, {"overwrite", true}})), "explicit overwrite failed");
         app.splat_export.job.wait();
@@ -172,7 +172,7 @@ int main() {
         app.splat_export.job.wait();
         editor::poll_splat_export(app);
         require(app.splat_export.error.empty() && !app.splat_export.job.valid() &&
-                photara::splat::load_gaussians(xt, tinytensor::Device::CPU).size() == 1,
+                photara::splat::load_gaussians(xt, photara_tensor::Device::CPU).size() == 1,
                 "Background SOG-XT export failed");
         require(ok(call("studio.params.patch", {{"patch", {{"splat_format", "sog-xt"}}}})) &&
                 app.settings.splat_format == 6, "SOG-XT settings patch failed");

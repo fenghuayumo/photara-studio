@@ -6,11 +6,11 @@
 
 #include <vulkan/vulkan.h>
 
-namespace tinytensor {
+namespace photara_tensor {
 class Tensor;
 }
 
-namespace tinytensor {
+namespace photara_tensor {
 namespace vulkan {
 
 // Device-level capabilities for the independent compute VkDevice.
@@ -28,9 +28,9 @@ struct DeviceInfo {
 };
 
 // Zero-copy bridge for compute libraries that can adopt an existing Vulkan
-// device (splat_drender does).  The handles remain owned by TinyTensor and are
+// device (splat_drender does).  The handles remain owned by Photara Tensor and are
 // valid until shutdown().  Call synchronize() before an external submit if
-// TinyTensor may have an open command batch.
+// Photara Tensor may have an open command batch.
 struct DeviceHandles {
     VkInstance instance = VK_NULL_HANDLE;
     VkPhysicalDevice physical_device = VK_NULL_HANDLE;
@@ -64,7 +64,7 @@ struct AdamStepOptions {
     float grouped_rest_regularization = 0.0F;
 };
 
-// True when the library was built with TINYTENSOR_HAS_VULKAN and a compute
+// True when the library was built with PHOTARA_TENSOR_HAS_VULKAN and a compute
 // device can be created.
 bool available();
 const DeviceInfo& device_info();
@@ -109,7 +109,7 @@ void submit_async();
 double device_wait_ms();
 std::uint64_t dispatch_count();
 // Device busy milliseconds accumulated by the timestamp profiler. Only moves
-// when TINYTENSOR_VULKAN_PROFILE_OPS is on; a phase whose wall time is not
+// when PHOTARA_TENSOR_VULKAN_PROFILE_OPS is on; a phase whose wall time is not
 // covered by wait_ms or busy_ms is spending it on the host, in allocation or
 // in command recording rather than in the GPU or the fence.
 double device_busy_ms();
@@ -132,4 +132,4 @@ BufferPoolStats buffer_pool_stats();
 void shutdown();
 
 } // namespace vulkan
-} // namespace tinytensor
+} // namespace photara_tensor

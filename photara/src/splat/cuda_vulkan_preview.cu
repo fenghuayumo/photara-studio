@@ -212,11 +212,11 @@ CudaVulkanPreview::CudaVulkanPreview(CudaVulkanPreview&&) noexcept = default;
 CudaVulkanPreview& CudaVulkanPreview::operator=(CudaVulkanPreview&&) noexcept = default;
 
 void CudaVulkanPreview::submit(
-    const tinytensor::Tensor& planar_rgb,
+    const photara_tensor::Tensor& planar_rgb,
     const std::uint32_t source_width,
     const std::uint32_t source_height) {
-    if (!impl_ || planar_rgb.device() != tinytensor::Device::CUDA ||
-        planar_rgb.dtype() != tinytensor::DataType::Float32 || !planar_rgb.is_contiguous())
+    if (!impl_ || planar_rgb.device() != photara_tensor::Device::CUDA ||
+        planar_rgb.dtype() != photara_tensor::DataType::Float32 || !planar_rgb.is_contiguous())
         throw std::invalid_argument("CUDA/Vulkan preview requires contiguous CUDA float RGB");
     const std::uint64_t frame = ++impl_->frames;
     if (frame > 1) {

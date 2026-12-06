@@ -1561,22 +1561,22 @@ bool SplatEdit::copy_model(photara::splat::GaussianModel& model) const {
     const std::uint32_t bases = std::max(1U, sh_.empty() ? 1U : sh_bases_);
     std::vector<float> sh = sh_;
     if (sh.size() < count * bases * 3U) sh.resize(count * bases * 3U, 0.F);
-    model.means = tinytensor::Tensor::from_vector(
-        means, {count, 3}, tinytensor::Device::CPU);
-    model.log_scales = tinytensor::Tensor::from_vector(
-        log_scales_, {count, 3}, tinytensor::Device::CPU);
-    model.quaternions = tinytensor::Tensor::from_vector(
-        quaternions_, {count, 4}, tinytensor::Device::CPU);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
-        opacity_, {count, 1}, tinytensor::Device::CPU);
-    model.sh = tinytensor::Tensor::from_vector(
-        sh, {count, static_cast<std::size_t>(bases), 3}, tinytensor::Device::CPU);
+    model.means = photara_tensor::Tensor::from_vector(
+        means, {count, 3}, photara_tensor::Device::CPU);
+    model.log_scales = photara_tensor::Tensor::from_vector(
+        log_scales_, {count, 3}, photara_tensor::Device::CPU);
+    model.quaternions = photara_tensor::Tensor::from_vector(
+        quaternions_, {count, 4}, photara_tensor::Device::CPU);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
+        opacity_, {count, 1}, photara_tensor::Device::CPU);
+    model.sh = photara_tensor::Tensor::from_vector(
+        sh, {count, static_cast<std::size_t>(bases), 3}, photara_tensor::Device::CPU);
     if (normals_.size() == count * 4U)
-        model.normal_features = tinytensor::Tensor::from_vector(
-            normals_, {count, 4}, tinytensor::Device::CPU);
+        model.normal_features = photara_tensor::Tensor::from_vector(
+            normals_, {count, 4}, photara_tensor::Device::CPU);
     if (filter_.size() == count)
-        model.filter_3d = tinytensor::Tensor::from_vector(
-            filter_, {count, 1}, tinytensor::Device::CPU);
+        model.filter_3d = photara_tensor::Tensor::from_vector(
+            filter_, {count, 1}, photara_tensor::Device::CPU);
     return true;
 }
 

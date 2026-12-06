@@ -626,15 +626,13 @@ if(PHOTARA_ENABLE_FEATURES)
         if(NOT TARGET WebP::webp)
             message(FATAL_ERROR "WebP::webp target missing after photara_find_webpzstd()")
         endif()
-        if(PHOTARA_ENABLE_VULKAN_COMPUTE)
-            set(TINYTENSOR_ENABLE_VULKAN ON CACHE BOOL
-                "Build the TinyTensor Vulkan compute backend" FORCE)
-        endif()
-        set(TINYTENSOR_ENABLE_CUDA ${PHOTARA_ENABLE_CUDA} CACHE BOOL "" FORCE)
+        set(PHOTARA_TENSOR_ENABLE_VULKAN ${PHOTARA_ENABLE_VULKAN_COMPUTE})
+        set(PHOTARA_TENSOR_ENABLE_CUDA ${PHOTARA_ENABLE_CUDA})
         set(SPLAT_DRENDER_ENABLE_CUDA ${PHOTARA_ENABLE_CUDA} CACHE BOOL "" FORCE)
-        add_subdirectory(
-            third_party/tinytensor
-            ${CMAKE_CURRENT_BINARY_DIR}/third_party/tinytensor)
+        add_subdirectory(src/tensor)
+        if(NOT TARGET photara_tensor::vulkan_runtime)
+            set(SPLAT_DRENDER_ENABLE_VULKAN OFF)
+        endif()
         add_subdirectory(
             "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/splat_drender"
             "${CMAKE_CURRENT_BINARY_DIR}/splat_drender")
@@ -659,7 +657,7 @@ if(PHOTARA_ENABLE_FEATURES)
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
             $<INSTALL_INTERFACE:include>
             PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/splat)
-        target_link_libraries(photara_splat_backends PUBLIC tinytensor::tinytensor PRIVATE Eigen3::Eigen)
+        target_link_libraries(photara_splat_backends PUBLIC photara_tensor::photara_tensor PRIVATE Eigen3::Eigen)
         target_compile_features(photara_splat_backends PUBLIC cxx_std_20)
         set_target_properties(photara_splat_backends PROPERTIES POSITION_INDEPENDENT_CODE ON)
         if(PHOTARA_ENABLE_CUDA)
@@ -784,8 +782,6 @@ if(PHOTARA_ENABLE_FEATURES)
                 src/splat/focus_mask_vulkan.cpp)
             target_link_libraries(photara_splat_backends PUBLIC
                 splat_drender::vulkan)
-            target_compile_definitions(photara_splat_backends PUBLIC
-                TINYTENSOR_HAS_VULKAN=1)
             if(PHOTARA_VK_DXC AND PHOTARA_VK_CMAKE_DIR)
                 include("${PHOTARA_VK_CMAKE_DIR}/PhotaraVkShaders.cmake")
                 photara_vk_embed_hlsl(
@@ -1870,29 +1866,23 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
         endif()
         endif()
     endif()
-    if(TARGET tinytensor AND TINYTENSOR_HAS_VULKAN_BACKEND)
-        add_executable(photara_tinytensor_vulkan_test tests/tinytensor_vulkan_test.cpp)
-        target_link_libraries(photara_tinytensor_vulkan_test PRIVATE tinytensor::tinytensor)
-        target_include_directories(photara_tinytensor_vulkan_test PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tinytensor)
-        add_test(NAME photara.tinytensor.vulkan COMMAND photara_tinytensor_vulkan_test)
+    if(TARGET photara_tensor AND TARGET photara_tensor::vulkan_runtime)
+        add_executable(photara_tensor_vulkan_test tests/tensor_vulkan_test.cpp)
+        target_link_libraries(photara_tensor_vulkan_test PRIVATE photara_tensor::photara_tensor)
+        add_test(NAME photara.tensor.vulkan COMMAND photara_tensor_vulkan_test)
         if(PHOTARA_BUILD_BENCHMARKS)
             # Manual verification tool (not a ctest entry): per-op cost of the
-            # tinytensor Vulkan backend.
-            add_executable(photara_tinytensor_vulkan_bench src/tools/tinytensor_vulkan_bench.cpp)
-            photara_exclude_from_default(photara_tinytensor_vulkan_bench)
-            target_link_libraries(photara_tinytensor_vulkan_bench PRIVATE tinytensor::tinytensor)
-            target_include_directories(photara_tinytensor_vulkan_bench PRIVATE
-                ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tinytensor)
+            # photara_tensor Vulkan backend.
+            add_executable(photara_tensor_vulkan_bench src/tools/tensor_vulkan_bench.cpp)
+            photara_exclude_from_default(photara_tensor_vulkan_bench)
+            target_link_libraries(photara_tensor_vulkan_bench PRIVATE photara_tensor::photara_tensor)
         endif()
         # The radix selection against a host sort of the same masked rows: the
         # IGS refinement replaced a sort with it, so this is what pins the two
         # to the same answer.
         add_executable(photara_select_check src/tools/select_check.cpp)
-        target_link_libraries(photara_select_check PRIVATE tinytensor::tinytensor)
-        target_include_directories(photara_select_check PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tinytensor)
-        add_test(NAME photara.tinytensor.select COMMAND photara_select_check)
+        target_link_libraries(photara_select_check PRIVATE photara_tensor::photara_tensor)
+        add_test(NAME photara.tensor.select COMMAND photara_select_check)
     endif()
     if(TARGET photara_features)
         add_executable(photara_features_test tests/features_test.cpp)
@@ -2035,7 +2025,7 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
         photara_splat_deployment_test
         photara_splat_merge_test
         photara_splat_vulkan_forward_test
-        photara_tinytensor_vulkan_test
+        photara_tensor_vulkan_test
         photara_features_test
         photara_video_frames_test
         photara_two_view_test

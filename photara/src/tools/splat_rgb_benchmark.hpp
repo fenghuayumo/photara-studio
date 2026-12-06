@@ -7,7 +7,7 @@ int run_rgb_evaluation(int argc, char** argv) {
     require(backend == "cuda" || backend == "vulkan", "Invalid evaluation backend");
     const unsigned stride = argc > 7 ? std::stoul(argv[7]) : 8U;
     require(stride > 0, "Evaluation stride must be positive");
-    const auto device = backend == "vulkan" ? tinytensor::Device::Vulkan : tinytensor::Device::CUDA;
+    const auto device = backend == "vulkan" ? photara_tensor::Device::Vulkan : photara_tensor::Device::CUDA;
     auto model = load_gaussians(argv[2], device);
     const auto views = load_views(argv[3], argv[5]);
     const std::filesystem::path output(argv[4]);
@@ -44,8 +44,8 @@ int run_rgb_evaluation(int argc, char** argv) {
 // and change the workload, so those modes are for diagnosis rather than throughput.
 int run_rgb_benchmark(int argc, char** argv) {
     using namespace photara::splat;
-    using tinytensor::Device;
-    using tinytensor::Tensor;
+    using photara_tensor::Device;
+    using photara_tensor::Tensor;
     require(argc >= 6 && argc <= 15, "Usage: --bench-rgb MODEL IMAGES OUTPUT SFM [ITERS] [VIEW] [phases|pipeline|streamed|readback] [cuda-first|vulkan-first] [compact|uncompressed] [default|retain] [model|3dgut] [MAX_RESOLUTION] [both|cuda]");
     const std::filesystem::path output(argv[4]);
     std::filesystem::create_directories(output);
@@ -116,8 +116,8 @@ int run_rgb_benchmark(int argc, char** argv) {
         ro.active_sh_degree = model.sh_degree; ro.require_depth = false;
         ro.copy_attachments = !vk; ro.defer_visibility = vk;
         ro.compact_pixel_snapshots = snapshots == "compact";
-        const auto handles = vk ? tinytensor::vulkan::device_handles()
-                                : tinytensor::vulkan::DeviceHandles{};
+        const auto handles = vk ? photara_tensor::vulkan::device_handles()
+                                : photara_tensor::vulkan::DeviceHandles{};
         cudaMemPool_t cuda_pool{};
         std::uint64_t original_pool_threshold = 0;
         if (!vk) {
@@ -137,7 +137,7 @@ int run_rgb_benchmark(int argc, char** argv) {
         const auto sync = [&] {
             if (vk && timing == "readback") (void)Tensor::zeros({1}, Device::Vulkan).to_vector();
             else if (vk) {
-                tinytensor::vulkan::synchronize();
+                photara_tensor::vulkan::synchronize();
                 require(vkDeviceWaitIdle(handles.device) == VK_SUCCESS,
                         "RGB benchmark Vulkan device sync failed");
             }

@@ -3,8 +3,8 @@
 // Regression for duplicate seam-wrapped instances. One Gaussian cannot have
 // alpha above its activated opacity; its opacity-logit VJP is alpha*(1-o).
 inline void panorama_single_contributor_regression() {
-    using tinytensor::Device;
-    using tinytensor::Tensor;
+    using photara_tensor::Device;
+    using photara_tensor::Tensor;
     for (auto device : {Device::CUDA, Device::Vulkan})
     for (auto method : {RenderMethod::gaussian_3dgs, RenderMethod::gaussian_3dgut})
     for (const unsigned width : {7U, 35U, 96U})

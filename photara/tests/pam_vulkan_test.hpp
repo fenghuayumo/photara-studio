@@ -1,11 +1,11 @@
 #pragma once
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
 #include "../src/splat/rasterizer_vulkan.hpp"
 void test_pam_vulkan() {
     using namespace photara::splat;
-    using tinytensor::Device;
-    using tinytensor::Tensor;
-    if (!tinytensor::vulkan::available())
+    using photara_tensor::Device;
+    using photara_tensor::Tensor;
+    if (!photara_tensor::vulkan::available())
         throw std::runtime_error("PAM Vulkan test requires a Vulkan device");
     const std::vector<photara::mvs::Vec3f> shell{{1, 0, 0},  {-1, 0, 0}, {0, 1, 0},
                                                  {0, -1, 0}, {0, 0, 1},  {0, 0, -1}};

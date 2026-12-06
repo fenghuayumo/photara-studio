@@ -44,8 +44,8 @@ void wait_gpu_load(editor::App& app) {
     require(app.splat_renderer->set_model_transforms(app.gaussian_placements), "GPU placement table rejected");
 }
 photara::splat::GaussianModel model(float x) {
-    using tinytensor::Tensor;
-    constexpr auto cpu = tinytensor::Device::CPU;
+    using photara_tensor::Tensor;
+    constexpr auto cpu = photara_tensor::Device::CPU;
     photara::splat::GaussianModel result;
     result.sh_degree = 0;
     result.means = Tensor::from_vector({x, 0.F, 0.F}, {1U, 3U}, cpu);
@@ -125,7 +125,7 @@ int test_gpu_session(const std::filesystem::path& folder,
         editor::prepare_gaussian_editing(gpu);
         photara::splat::GaussianModel editable;
         require(gpu.splat_edit.copy_model(editable), "world-space editing model missing");
-        const auto expected = editor::load_export_model(gpu, tinytensor::Device::CPU);
+        const auto expected = editor::load_export_model(gpu, photara_tensor::Device::CPU);
         require(editable.means.to_vector() == expected.means.to_vector(), "picking/editing placement differs from export");
         require(gpu.splat_renderer->model_upload_revision() == upload, "opening editing reuploaded the GPU cloud");
         const auto ffmpeg = photara::io::locate_ffmpeg();
@@ -203,7 +203,7 @@ int test_gpu_session(const std::filesystem::path& folder,
         const auto exported = folder / "edited_export.ply";
         editor::store_path_field(restored.splat_export.path, exported);
         editor::export_trained_model(restored);
-        require(photara::splat::load_gaussians(exported, tinytensor::Device::CPU).means.to_vector()[0] == 17.F,
+        require(photara::splat::load_gaussians(exported, photara_tensor::Device::CPU).means.to_vector()[0] == 17.F,
                 "embedded model export copied a stale working file");
         wait_gpu_load(restored);
         restored.splat_edit.replace_from_model(restored, model(23.F), false);
@@ -474,7 +474,7 @@ int main(int argc, char** argv) {
         require(app.gaussian_models[0].cached_model == source, "placement reloaded source data");
         require(app.composed_model == preview && app.composed_model->means.to_vector()[0] == 1.F,
                 "GPU placement modified uploaded source attributes");
-        require(editor::load_export_model(app, tinytensor::Device::CPU).means.to_vector()[0] == 9.F &&
+        require(editor::load_export_model(app, photara_tensor::Device::CPU).means.to_vector()[0] == 9.F &&
                     app.scene.world_point(0).x == 9.F, "preview/export placement not applied");
         app.gaussian_models[1].visible = false;
         editor::refresh_gaussian_composition(app); wait_load(app);
@@ -488,7 +488,7 @@ int main(int argc, char** argv) {
                 "model list/visibility not restored");
         require(restored.gaussian_models[0].scale == 2.F && restored.gaussian_models[0].offset[0] == 7.F,
                 "placement not restored");
-        require(restored.composed_model && editor::load_export_model(restored, tinytensor::Device::CPU).means.to_vector()[0] == 9.F,
+        require(restored.composed_model && editor::load_export_model(restored, photara_tensor::Device::CPU).means.to_vector()[0] == 9.F,
                 "embedded source restore depended on deleted files");
         restored.gaussian_models[1].visible = true;
         editor::refresh_gaussian_composition(restored); wait_load(restored);
@@ -551,7 +551,7 @@ int main(int argc, char** argv) {
         reopened.gaussian_models[1].offset[1] = -1.F;
         reopened.gaussian_models[1].offset[2] = 2.F;
         editor::refresh_gaussian_transform(reopened);
-        const auto before_merge = editor::load_export_model(reopened, tinytensor::Device::CPU).means.to_vector();
+        const auto before_merge = editor::load_export_model(reopened, photara_tensor::Device::CPU).means.to_vector();
         const auto merged = folder / "merged.ply";
         editor::start_gaussian_merge(reopened, merged);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);

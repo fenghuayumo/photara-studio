@@ -67,10 +67,10 @@ function(photara_resolve_cuda_architectures out_var)
     set(${out_var} "${_photara_cuda_architectures}" PARENT_SCOPE)
 endfunction()
 option(PHOTARA_ENABLE_SPLAT
-    "Build CUDA Gaussian splat training (TinyTensor + splat_drender)" ON)
+    "Build CUDA Gaussian splat training (Photara Tensor + splat_drender)" ON)
 option(PHOTARA_ENABLE_USDC "Enable native USDC Gaussian export with LightUSD" ON)
 option(PHOTARA_ENABLE_VULKAN_COMPUTE
-    "Build the TinyTensor Vulkan compute backend (HLSL/DXC, independent VkDevice)" ON)
+    "Build the Photara Tensor Vulkan compute backend (HLSL/DXC, independent VkDevice)" ON)
 option(PHOTARA_ENABLE_ACCUTILE
     "Use opacity-aware SnugBox/AccuTile Gaussian-to-tile enumeration" ON)
 option(PHOTARA_ENABLE_NATIVE_ARCH "Optimize CPU code for the build host" ON)

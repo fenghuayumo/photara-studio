@@ -36,9 +36,9 @@ foreach ($run in $Runs) {
     )
     $env:SPLAT_IGS_PROFILE = "1"
     if ($run -match "_pool(\d+)") {
-        $env:TINYTENSOR_VULKAN_POOL_BYTES = [string]([int]$Matches[1] * 1MB)
+        $env:PHOTARA_TENSOR_VULKAN_POOL_BYTES = [string]([int]$Matches[1] * 1MB)
     } else {
-        Remove-Item Env:TINYTENSOR_VULKAN_POOL_BYTES -ErrorAction SilentlyContinue
+        Remove-Item Env:PHOTARA_TENSOR_VULKAN_POOL_BYTES -ErrorAction SilentlyContinue
     }
     $proc = Start-Process -FilePath $Exe -ArgumentList $args -PassThru `
         -WindowStyle Hidden -RedirectStandardOutput $log `

@@ -1,9 +1,9 @@
-#include "core/logger.hpp"
+#include "core/logging.hpp"
 #include "photara_tensor/tensor.hpp"
 #include <cmath>
 #include <fstream>
 #include <sstream>
-namespace tinytensor {
+namespace photara_tensor {
 namespace {
 template <class T> std::vector<T> read(const Tensor& tensor, DataType type) {
     if (!tensor.numel())
@@ -72,7 +72,7 @@ Tensor Tensor::cumsum(int d) const {
     d = resolve_dim(d);
     if (d < 0 || size_t(d) >= ndim())
         return {};
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::cumsum(*this, d);
 #endif
@@ -125,14 +125,14 @@ TensorError::TensorError(const std::string& message, const Tensor* t)
     : std::runtime_error(message), tensor_info_(t ? t->str() : std::string{}) {
 }
 void Tensor::log_info(const std::string& name) const {
-    LOG_INFO("{} {}", name, str());
+    photara::core::Logger::instance().info(name, ' ', str());
 }
 void Tensor::print_formatted(const std::string& name, size_t n) const {
     std::ostringstream line;
     line << name << " " << str();
     for (float v : debug_values(n))
         line << " " << v;
-    LOG_INFO("{}", line.str());
+    photara::core::Logger::instance().info(line.str());
 }
 void Tensor::print_1d(size_t n) const {
     print_formatted(name(), n);
@@ -195,4 +195,4 @@ bool Tensor::all_close(const Tensor& rhs, float rtol, float atol) const {
             return false;
     return true;
 }
-} // namespace tinytensor
+} // namespace photara_tensor

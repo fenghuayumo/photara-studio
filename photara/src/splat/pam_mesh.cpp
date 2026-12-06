@@ -3,7 +3,7 @@
 #include "core/logging.hpp"
 #include "ops.hpp"
 #include "pam_ops.hpp"
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
 #include "rasterizer_vulkan.hpp"
 #endif
 
@@ -81,7 +81,7 @@ class KnnTree {
         root_ = build(0, order_.size());
     }
 
-    [[nodiscard]] tinytensor::Tensor upload_nodes(tinytensor::Device device) const {
+    [[nodiscard]] photara_tensor::Tensor upload_nodes(photara_tensor::Device device) const {
         std::vector<int> packed;
         packed.reserve(nodes_.size() * 4);
         for (const auto& node : nodes_) {
@@ -90,21 +90,21 @@ class KnnTree {
             packed.push_back(node.right);
             packed.push_back(node.axis);
         }
-        return tinytensor::Tensor::from_vector(packed, {nodes_.size(), std::size_t{4}}, device);
+        return photara_tensor::Tensor::from_vector(packed, {nodes_.size(), std::size_t{4}}, device);
     }
 
     [[nodiscard]] int root() const {
         return root_;
     }
 
-    [[nodiscard]] tinytensor::Tensor upload_bounds(tinytensor::Device device) const {
+    [[nodiscard]] photara_tensor::Tensor upload_bounds(photara_tensor::Device device) const {
         std::vector<float> packed;
         packed.reserve(nodes_.size() * 6);
         for (const auto& node : nodes_) {
             packed.insert(packed.end(), node.minimum.data(), node.minimum.data() + 3);
             packed.insert(packed.end(), node.maximum.data(), node.maximum.data() + 3);
         }
-        return tinytensor::Tensor::from_vector(packed, {nodes_.size(), std::size_t{6}}, device);
+        return photara_tensor::Tensor::from_vector(packed, {nodes_.size(), std::size_t{6}}, device);
     }
 
   private:
@@ -164,7 +164,7 @@ struct HostGaussianField {
           tree(means) {
         const auto features = model.normal_features.to_vector();
         std::vector<float> scales, quaternions;
-        if (model.means.device() == tinytensor::Device::Vulkan) {
+        if (model.means.device() == photara_tensor::Device::Vulkan) {
             // KD-tree/pivot generation is a host stage. Activate the downloaded
             // parameters here without constructing any CUDA tensors/context.
             scales = model.log_scales.to_vector();
@@ -217,7 +217,7 @@ struct HostGaussianField {
         }
     }
 
-    [[nodiscard]] detail::PamGpuField upload(tinytensor::Device device) const {
+    [[nodiscard]] detail::PamGpuField upload(photara_tensor::Device device) const {
         std::vector<float> packed;
         packed.reserve(means.size() * 19);
         for (std::size_t i = 0; i < means.size(); ++i) {
@@ -228,7 +228,7 @@ struct HostGaussianField {
         }
         return {
             tree.upload_nodes(device),
-            tinytensor::Tensor::from_vector(packed, {means.size(), std::size_t{19}}, device),
+            photara_tensor::Tensor::from_vector(packed, {means.size(), std::size_t{19}}, device),
             tree.root(), tree.upload_bounds(device)};
     }
 
@@ -243,18 +243,18 @@ struct HostGaussianField {
     }
 };
 
-tinytensor::Tensor upload_points(std::span<const mvs::Vec3f> points, tinytensor::Device device) {
+photara_tensor::Tensor upload_points(std::span<const mvs::Vec3f> points, photara_tensor::Device device) {
     std::vector<float> packed;
     packed.reserve(points.size() * 3);
     for (const auto& point : points)
         packed.insert(packed.end(), point.data(), point.data() + 3);
-    return tinytensor::Tensor::from_vector(packed, {points.size(), std::size_t{3}}, device);
+    return photara_tensor::Tensor::from_vector(packed, {points.size(), std::size_t{3}}, device);
 }
 
-tinytensor::Tensor evaluate_global_occupancy_device(
+photara_tensor::Tensor evaluate_global_occupancy_device(
     const GaussianModel& model,
     const mvs::MvsScene& scene,
-    const tinytensor::Tensor& points,
+    const photara_tensor::Tensor& points,
     const TrainingOptions& training_options,
     const std::size_t chunk_size,
     const float mask_background_threshold,
@@ -262,7 +262,7 @@ tinytensor::Tensor evaluate_global_occupancy_device(
     bool pivot_mask = false) {
     const std::size_t point_count = points.shape()[0];
     const auto device = model.means.device();
-    auto result = tinytensor::Tensor::ones({point_count}, device);
+    auto result = photara_tensor::Tensor::ones({point_count}, device);
     Rasterizer rasterizer;
     RasterizeOptions raster_options;
     configure_rasterization(raster_options, training_options);
@@ -278,7 +278,7 @@ tinytensor::Tensor evaluate_global_occupancy_device(
                        static_cast<std::size_t>(view.width) * view.height;
         });
     auto all_observed =
-        tinytensor::Tensor::zeros({point_count}, device, tinytensor::DataType::Bool);
+        photara_tensor::Tensor::zeros({point_count}, device, photara_tensor::DataType::Bool);
     if (has_masks)
         host_points = points.to_vector();
     // Prepare a view once, then query all its point chunks before moving on.
@@ -289,16 +289,16 @@ tinytensor::Tensor evaluate_global_occupancy_device(
             const std::size_t count = std::min(capacity, point_count - begin);
             const auto query = points.slice(0, begin, begin + count);
             OccupancyResult view_result;
-#ifdef TINYTENSOR_HAS_VULKAN
-            if (device == tinytensor::Device::Vulkan) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+            if (device == photara_tensor::Device::Vulkan) {
                 view_result = detail::vulkan_occupancy(
                     cache->state, model, query, camera_from_mvs_view(view), raster_options,
                     begin != 0);
             } else
 #endif
                 view_result = rasterizer.evaluate_occupancy(*cache, view_index, query);
-            tinytensor::Tensor possibly_foreground = view_result.inside;
-            tinytensor::Tensor definitely_background;
+            photara_tensor::Tensor possibly_foreground = view_result.inside;
+            photara_tensor::Tensor definitely_background;
             const std::size_t mask_pixels = static_cast<std::size_t>(view.width) * view.height;
             if (view.foreground_mask.size() == mask_pixels) {
                 const float mask_denominator =
@@ -341,14 +341,14 @@ tinytensor::Tensor evaluate_global_occupancy_device(
                         (1.F - ty) * ((1.F - tx) * alpha(x0, y0) + tx * alpha(x1, y0)) +
                         ty * ((1.F - tx) * alpha(x0, y1) + tx * alpha(x1, y1));
                 }
-                auto mask = tinytensor::Tensor::from_vector(sampled_mask, {count}, device);
+                auto mask = photara_tensor::Tensor::from_vector(sampled_mask, {count}, device);
                 possibly_foreground = view_result.inside.logical_and(
                     pivot_mask ? mask.gt(0.5F) : mask.ge(mask_background_threshold));
                 if (!pivot_mask)
                     definitely_background =
                         view_result.inside.logical_and(mask.lt(mask_background_threshold));
             }
-            if (device == tinytensor::Device::CUDA) {
+            if (device == photara_tensor::Device::CUDA) {
                 auto occupancy = result.slice(0, begin, begin + count);
                 auto observed = all_observed.slice(0, begin, begin + count);
                 detail::pam_accumulate_occupancy_cuda(
@@ -360,17 +360,17 @@ tinytensor::Tensor evaluate_global_occupancy_device(
             auto occupancy = result.slice(0, begin, begin + count).clone();
             auto observed = all_observed.slice(0, begin, begin + count).clone();
             if (!definitely_background.is_valid())
-                definitely_background = tinytensor::Tensor::zeros_like(view_result.inside);
-            occupancy = tinytensor::Tensor::where(
+                definitely_background = photara_tensor::Tensor::zeros_like(view_result.inside);
+            occupancy = photara_tensor::Tensor::where(
                 possibly_foreground, occupancy.minimum(view_result.occupancy),
-                tinytensor::Tensor::where(
-                    definitely_background, tinytensor::Tensor::zeros_like(occupancy), occupancy));
+                photara_tensor::Tensor::where(
+                    definitely_background, photara_tensor::Tensor::zeros_like(occupancy), occupancy));
             observed = observed.logical_or(pivot_mask ? possibly_foreground : view_result.inside);
             result.slice(0, begin, begin + count).copy_(occupancy);
             all_observed.slice(0, begin, begin + count).copy_(observed);
         }
     }
-    return tinytensor::Tensor::where(all_observed, result, tinytensor::Tensor::zeros_like(result));
+    return photara_tensor::Tensor::where(all_observed, result, photara_tensor::Tensor::zeros_like(result));
 }
 
 std::vector<float> evaluate_global_occupancy(
@@ -816,7 +816,7 @@ PamMeshResult extract_pam_mesh(
     const auto& scene = training_options.evaluation_split_every > 0 ? training_scene : source_scene;
     if (model.size() == 0 || !model.normal_features.is_valid())
         throw std::invalid_argument("PAM requires Gaussians with normal-field features");
-    if (model.normal_features.shape() != tinytensor::TensorShape{model.size(), std::size_t{4}})
+    if (model.normal_features.shape() != photara_tensor::TensorShape{model.size(), std::size_t{4}})
         throw std::invalid_argument("PAM normal-field features must have shape [N, 4]");
     if (scene.views.empty())
         throw std::invalid_argument("PAM requires registered cameras");
@@ -839,7 +839,7 @@ PamMeshResult extract_pam_mesh(
         " held_out=", source_scene.views.size() - scene.views.size());
     HostGaussianField field(model);
     const auto device = model.means.device();
-    const bool vulkan = device == tinytensor::Device::Vulkan;
+    const bool vulkan = device == photara_tensor::Device::Vulkan;
     const detail::PamGpuField gpu_field = field.upload(device);
     core::Logger::instance().info(
         "splat PAM field backend=", vulkan ? "vulkan" : "cuda",

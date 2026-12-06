@@ -33,7 +33,7 @@ class CudaVulkanPreview {
     // then signals timeline value 2*N-1. Before frame N it waits for Vulkan
     // to signal 2*(N-1), so the image is never overwritten while sampled.
     void submit(
-        const tinytensor::Tensor& planar_rgb,
+        const photara_tensor::Tensor& planar_rgb,
         std::uint32_t source_width,
         std::uint32_t source_height);
     [[nodiscard]] std::uint64_t frame_count() const noexcept;

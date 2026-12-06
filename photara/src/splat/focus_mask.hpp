@@ -29,12 +29,12 @@ struct FocusMaskFrame {
     float half_z = 0.F;
 };
 
-tinytensor::Tensor focus_view_mask(const FocusMaskFrame& frame, tinytensor::Device device);
+photara_tensor::Tensor focus_view_mask(const FocusMaskFrame& frame, photara_tensor::Device device);
 
-tinytensor::Tensor focus_view_mask_cuda(const FocusMaskFrame& frame);
-tinytensor::Tensor focus_view_mask_cpu(const FocusMaskFrame& frame, tinytensor::Device device);
-#if defined(TINYTENSOR_HAS_VULKAN)
-tinytensor::Tensor focus_view_mask_vulkan(const FocusMaskFrame& frame);
+photara_tensor::Tensor focus_view_mask_cuda(const FocusMaskFrame& frame);
+photara_tensor::Tensor focus_view_mask_cpu(const FocusMaskFrame& frame, photara_tensor::Device device);
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+photara_tensor::Tensor focus_view_mask_vulkan(const FocusMaskFrame& frame);
 #endif
 
 } // namespace photara::splat::detail

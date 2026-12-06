@@ -1,11 +1,11 @@
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/pooling.hpp"
-#ifdef TINYTENSOR_HAS_VULKAN
-#include "vulkan/ops.hpp"
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+#include "photara_tensor/vulkan/ops.hpp"
 #endif
 #include <numeric>
 
-namespace tinytensor {
+namespace photara_tensor {
 namespace {
 Tensor pool(const Tensor& input, int kernel, int stride, int pad, int rows, int cols) {
     if (input.ndim() != 4 || input.dtype() != DataType::Float32)
@@ -19,7 +19,7 @@ Tensor pool(const Tensor& input, int kernel, int stride, int pad, int rows, int 
     }
     auto result = Tensor::empty({input.size(0), input.size(1), size_t(rows), size_t(cols)}, input.device());
     auto source = input.contiguous();
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (source.device() == Device::Vulkan) {
         if (kernel)
             vulkan::max_pool2d(source, result, kernel, stride, pad, rows, cols);
@@ -31,7 +31,7 @@ Tensor pool(const Tensor& input, int kernel, int stride, int pad, int rows, int 
     ::photara::tensor::PoolWindow window{height, width, rows, cols, kernel, stride, pad};
     const float* src = source.ptr<float>();
     float* dst = result.ptr<float>();
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
     if (source.device() == Device::CUDA) {
         ::photara::tensor::pool_cuda(src, dst, result.numel(), window, result.stream());
         return result;

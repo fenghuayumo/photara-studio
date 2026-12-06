@@ -564,7 +564,7 @@ int main(const int argc, char** argv) {
                 // Interactive edits keep the same GPU model and scene. Only
                 // explicit export creates transformed Gaussian attributes.
                 const auto& source = app.gaussian_models.front().cached_model;
-                const auto exported = editor::load_export_model(app, tinytensor::Device::CPU);
+                const auto exported = editor::load_export_model(app, photara_tensor::Device::CPU);
                 if (!source || !app.composed_model) {
                     std::fprintf(stderr, "Gaussian transform smoke is missing model data\n");
                 } else {

@@ -3,7 +3,7 @@
 #include "splat_geometry.hlsl.embedded.hpp"
 #include "photara_vk/photara_vk.hpp"
 #include "splat_drender/vulkan_api.h"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,8 +14,8 @@
 
 namespace photara::splat::detail {
 namespace {
-using tinytensor::Tensor;
-constexpr auto device = tinytensor::Device::Vulkan;
+using photara_tensor::Tensor;
+constexpr auto device = photara_tensor::Device::Vulkan;
 struct Push {
     std::uint32_t mode{}, count{}, width{}, height{};
     float fx{}, fy{}, cx{}, cy{}, weight{}, focal{};
@@ -31,8 +31,8 @@ struct Backend {
     photara::vk::EncoderRing ring;
     std::array<std::unique_ptr<std::array<Tensor, 6>>, 4> retained;
     Backend() {
-        const auto handles = tinytensor::vulkan::device_handles();
-        const auto info = tinytensor::vulkan::device_info();
+        const auto handles = photara_tensor::vulkan::device_handles();
+        const auto info = photara_tensor::vulkan::device_info();
         photara::vk::ExternalDevice external;
         external.instance = handles.instance;
         external.physical = handles.physical_device;
@@ -47,7 +47,7 @@ struct Backend {
         ring = photara::vk::EncoderRing(device, 4, photara::vk::BarrierPolicy::after_compute);
     }
     ~Backend() {
-        // TinyTensor's buffer pool does not own these external submissions.
+        // Photara Tensor's buffer pool does not own these external submissions.
         // Keep their allocations alive until the corresponding fence retires.
         for (std::uint32_t i = 0; i < ring.size(); ++i)
             ring.at(i).wait();
@@ -61,7 +61,7 @@ Backend& backend() {
 void launch(Push push, const std::array<Tensor, 6>& tensors) {
     if (push.count == 0)
         return;
-    tinytensor::vulkan::submit_async();
+    photara_tensor::vulkan::submit_async();
     auto& vk = backend();
     std::array<photara::vk::BufferBinding, 6> bindings;
     const auto fallback = std::find_if(tensors.begin(), tensors.end(), [](const auto& t) {
@@ -71,7 +71,7 @@ void launch(Push push, const std::array<Tensor, 6>& tensors) {
         throw std::invalid_argument("Empty Vulkan geometry dispatch");
     for (std::size_t i = 0; i < tensors.size(); ++i) {
         const auto& t = tensors[i].is_valid() && tensors[i].numel() > 0 ? tensors[i] : *fallback;
-        const auto view = tinytensor::vulkan::buffer_view(t);
+        const auto view = photara_tensor::vulkan::buffer_view(t);
         bindings[i] = {view.buffer, view.offset, view.bytes};
     }
     const auto groups = (push.count + 255u) / 256u;
@@ -116,7 +116,7 @@ void geometry_gradients(const RenderResult& rendered, LossGradients& gradients) 
 splat_drender::vulkan::SplatBufferView buffer(const Tensor& tensor) {
     if (!tensor.is_valid())
         return {};
-    const auto view = tinytensor::vulkan::buffer_view(tensor);
+    const auto view = photara_tensor::vulkan::buffer_view(tensor);
     return {view.buffer, view.offset, view.bytes};
 }
 splat_drender::vulkan::SplatCamera camera_view(const Camera& camera) {
@@ -137,7 +137,7 @@ splat_drender::vulkan::SplatCamera camera_view(const Camera& camera) {
 namespace {
 void validate_normal_features(const Tensor& features) {
     if (!features.is_valid() || features.device() != device ||
-        features.dtype() != tinytensor::DataType::Float32 || !features.is_contiguous() ||
+        features.dtype() != photara_tensor::DataType::Float32 || !features.is_contiguous() ||
         features.shape().rank() != 2 || features.shape()[1] != 4)
         throw std::invalid_argument("Normal features must be contiguous Vulkan float32 [N,4]");
 }
@@ -166,7 +166,7 @@ Tensor normal_features_from_smallest_axis_vulkan(const GaussianModel& model) {
 Tensor normal_features_backward_vulkan(const Tensor& features, const Tensor& gradient) {
     validate_normal_features(features);
     if (!gradient.is_valid() || gradient.device() != device ||
-        gradient.dtype() != tinytensor::DataType::Float32 || !gradient.is_contiguous() ||
+        gradient.dtype() != photara_tensor::DataType::Float32 || !gradient.is_contiguous() ||
         gradient.shape().rank() != 2 || gradient.shape()[0] != features.shape()[0] ||
         gradient.shape()[1] != 3)
         throw std::invalid_argument(
@@ -251,7 +251,7 @@ void add_alpha_mask_loss_vulkan(
         throw std::invalid_argument("Invalid Vulkan transparent mask dimensions");
     for (const auto* tensor : {&rendered.alpha, &target.mask})
         if (!tensor->is_valid() || tensor->device() != device ||
-            tensor->dtype() != tinytensor::DataType::Float32 || !tensor->is_contiguous() ||
+            tensor->dtype() != photara_tensor::DataType::Float32 || !tensor->is_contiguous() ||
             tensor->numel() != count)
             throw std::invalid_argument(
                 "Missing or mismatched Vulkan transparent alpha/mask tensors");
@@ -281,7 +281,7 @@ static void add_supervision_loss_vulkan(
     auto push = camera_push(11, target.camera);
     const auto check = [&](const Tensor& tensor, std::size_t count) {
         if (!tensor.is_valid() || tensor.device() != device || !tensor.is_contiguous() ||
-            tensor.dtype() != tinytensor::DataType::Float32 || tensor.numel() != count)
+            tensor.dtype() != photara_tensor::DataType::Float32 || tensor.numel() != count)
             throw std::invalid_argument("Missing or mismatched Vulkan AI prior maps");
     };
     geometry_gradients(rendered, gradients);
@@ -341,7 +341,7 @@ Tensor compute_3d_filter_vulkan(
     const Tensor& means,
     const std::vector<Camera>& cameras,
     float minimum_scale_factor) {
-    if (means.dtype() != tinytensor::DataType::Float32 || means.shape().rank() != 2 ||
+    if (means.dtype() != photara_tensor::DataType::Float32 || means.shape().rank() != 2 ||
         means.shape()[1] != 3 || cameras.empty())
         throw std::invalid_argument("Vulkan 3D filter requires float32 [N,3] means and cameras");
     auto result = Tensor::empty({means.shape()[0], std::size_t{1}}, device);
@@ -414,7 +414,7 @@ MultiViewLoss add_multi_view_loss_vulkan(
     input.sampled_neighbour_points = buffer(points);
     input.sampled_inside = buffer(inside);
     // sample_depth's Vulkan mask is a uint32 array, unlike CUDA's byte bools.
-    if (inside.dtype() != tinytensor::DataType::Int32)
+    if (inside.dtype() != photara_tensor::DataType::Int32)
         throw std::invalid_argument("Vulkan multi-view inside flags must be int32");
     input.reference_mask =
         reference.has_mask ? buffer(reference.mask) : splat_drender::vulkan::SplatBufferView{};
@@ -427,14 +427,14 @@ MultiViewLoss add_multi_view_loss_vulkan(
     input.ncc_lambda_reference = options.multi_view_ncc_lambda_reference;
     input.ncc_sharpness = options.multi_view_ncc_sharpness;
     input.ncc_min_weight = options.multi_view_ncc_min_weight;
-    tinytensor::vulkan::submit_async();
+    photara_tensor::vulkan::submit_async();
     vulkan_multi_view_loss(
         rendered, input, {buffer(depth), buffer(normal), buffer(point_gradient), buffer(terms)});
     gradients.depth.copy_from(gradients.depth.add(depth));
     gradients.normal.copy_from(gradients.normal.add(normal));
     if (stability) {
         if (stability->device() != device || stability->numel() != 3 ||
-            stability->dtype() != tinytensor::DataType::Float32)
+            stability->dtype() != photara_tensor::DataType::Float32)
             throw std::invalid_argument("Vulkan stability accumulator must be float32[3]");
         Push push;
         push.mode = 5;

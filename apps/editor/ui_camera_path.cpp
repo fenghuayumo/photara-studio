@@ -965,7 +965,7 @@ bool start_video_render(App& app, const std::filesystem::path& output, const std
             // Export can start before the viewport has uploaded/synced its model.
             if (!model)
                 model = std::make_shared<photara::splat::GaussianModel>(
-                    load_export_model(app, tinytensor::Device::CPU));
+                    load_export_model(app, photara_tensor::Device::CPU));
             if (model->size() == 0) throw std::runtime_error("No 3DGS model is available to render");
         }
         if (view_mode==VisualizationMode::points && !point_scene)

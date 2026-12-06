@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/data_types.hpp"
+#include "photara_tensor/types.hpp"
 
 #include <array>
 #include <cstddef>
@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace tinytensor {
+namespace photara_tensor {
 
 class Tensor;
 class TensorShape;
@@ -251,4 +251,4 @@ Tensor select_topk_indices(
     std::uint32_t* emitted = nullptr);
 
 } // namespace vulkan
-} // namespace tinytensor
+} // namespace photara_tensor

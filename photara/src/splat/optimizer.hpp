@@ -11,15 +11,15 @@ namespace photara::splat::detail {
 // Backend-neutral Adam state. The tensor device selects the CUDA or Vulkan
 // implementation; callers use the same functions and training options.
 struct AdamState {
-    tinytensor::Tensor first;
-    tinytensor::Tensor second;
+    photara_tensor::Tensor first;
+    photara_tensor::Tensor second;
 };
 
-AdamState make_adam_state(const tinytensor::Tensor& parameter);
+AdamState make_adam_state(const photara_tensor::Tensor& parameter);
 
 void adam_step(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     float learning_rate,
     unsigned step,
@@ -47,8 +47,8 @@ void adam_step_structure(
 
 // Leave inactive higher-order SH coefficients and both moments untouched.
 void adam_step_active_prefix(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     float learning_rate,
     unsigned step,

@@ -20,7 +20,7 @@
 namespace photara::splat {
 
 struct RasterCameraConstants {
-    tinytensor::Tensor storage;
+    photara_tensor::Tensor storage;
     const float* view_matrix() const {
         return storage.ptr<float>();
     }
@@ -31,13 +31,13 @@ struct RasterCameraConstants {
 
 struct RasterContextImpl {
     RasterCameraConstants constants;
-    tinytensor::Tensor gaussian_buffer;
-    tinytensor::Tensor grad_buffer;
-    tinytensor::Tensor instance_buffer;
-    tinytensor::Tensor compact_instance_buffer;
-    tinytensor::Tensor pixel_buffer;
-    tinytensor::Tensor tile_buffer;
-    tinytensor::Tensor colors_precomp;
+    photara_tensor::Tensor gaussian_buffer;
+    photara_tensor::Tensor grad_buffer;
+    photara_tensor::Tensor instance_buffer;
+    photara_tensor::Tensor compact_instance_buffer;
+    photara_tensor::Tensor pixel_buffer;
+    photara_tensor::Tensor tile_buffer;
+    photara_tensor::Tensor colors_precomp;
     RasterizeOptions options;
     Camera camera;
     splat_drender::ForwardResult forward{};
@@ -49,17 +49,17 @@ struct RasterContextImpl {
 };
 
 struct DepthSampleContextImpl {
-    tinytensor::Tensor world_points;
+    photara_tensor::Tensor world_points;
     RasterCameraConstants constants;
-    tinytensor::Tensor gaussian_buffer;
-    tinytensor::Tensor grad_buffer;
-    tinytensor::Tensor instance_buffer;
-    tinytensor::Tensor compact_instance_buffer;
-    tinytensor::Tensor pixel_buffer;
-    tinytensor::Tensor tile_buffer;
-    tinytensor::Tensor point_buffer;
-    tinytensor::Tensor n_contrib;
-    tinytensor::Tensor median_depth;
+    photara_tensor::Tensor gaussian_buffer;
+    photara_tensor::Tensor grad_buffer;
+    photara_tensor::Tensor instance_buffer;
+    photara_tensor::Tensor compact_instance_buffer;
+    photara_tensor::Tensor pixel_buffer;
+    photara_tensor::Tensor tile_buffer;
+    photara_tensor::Tensor point_buffer;
+    photara_tensor::Tensor n_contrib;
+    photara_tensor::Tensor median_depth;
     RasterizeOptions options;
     Camera camera;
     splat_drender::Rasterizer::SampleCounts counts{};
@@ -69,7 +69,7 @@ struct OccupancyCacheImpl {
     struct View {
         Camera camera;
         RasterCameraConstants constants;
-        tinytensor::Tensor storage;
+        photara_tensor::Tensor storage;
         // Host overflow can reach many GiB. Keep it pageable instead of
         // pinning every immutable draw list for the cache's entire lifetime.
         std::vector<char> host_storage;
@@ -80,8 +80,8 @@ struct OccupancyCacheImpl {
     GaussianModel model;
     RasterizeOptions options;
     std::vector<View> views;
-    tinytensor::Tensor gaussian_buffer, instance_buffer, tile_buffer, point_buffer;
-    tinytensor::Tensor upload_buffer;
+    photara_tensor::Tensor gaussian_buffer, instance_buffer, tile_buffer, point_buffer;
+    photara_tensor::Tensor upload_buffer;
     std::size_t active_view = std::numeric_limits<std::size_t>::max();
     std::size_t device_budget{}, device_bytes{}, host_budget{};
     OccupancyCacheStats stats;
@@ -157,7 +157,7 @@ RasterCameraConstants prepare_camera_constants(const Camera& camera) {
     HostCameraConstants host;
     std::copy(camera.world_to_camera.begin(), camera.world_to_camera.end(), host.values);
     std::copy(camera.position.begin(), camera.position.end(), host.values + 16);
-    RasterCameraConstants result{tinytensor::Tensor::empty({19}, tinytensor::Device::CUDA)};
+    RasterCameraConstants result{photara_tensor::Tensor::empty({19}, photara_tensor::Device::CUDA)};
     write_camera_constants<<<1, 32>>>(host, result.storage.ptr<float>());
     const auto error = cudaGetLastError();
     if (error != cudaSuccess)
@@ -166,19 +166,19 @@ RasterCameraConstants prepare_camera_constants(const Camera& camera) {
     return result;
 }
 
-void require_cuda_float_contiguous(const tinytensor::Tensor& tensor, const char* name) {
-    if (!tensor.is_valid() || tensor.device() != tinytensor::Device::CUDA ||
-        tensor.dtype() != tinytensor::DataType::Float32 || !tensor.is_contiguous())
+void require_cuda_float_contiguous(const photara_tensor::Tensor& tensor, const char* name) {
+    if (!tensor.is_valid() || tensor.device() != photara_tensor::Device::CUDA ||
+        tensor.dtype() != photara_tensor::DataType::Float32 || !tensor.is_contiguous())
         throw std::invalid_argument(
             std::string(name) + " must be a contiguous CUDA float32 tensor");
 }
 
-std::function<char*(std::size_t)> resize_buffer(tinytensor::Tensor& buffer, const char* label) {
+std::function<char*(std::size_t)> resize_buffer(photara_tensor::Tensor& buffer, const char* label) {
     return [&buffer, label](const std::size_t bytes) -> char* {
-        tinytensor::VramScope scope(label);
+        photara_tensor::VramScope scope(label);
         if (!buffer.is_valid() || buffer.numel() < bytes)
-            buffer = tinytensor::Tensor::empty(
-                {bytes}, tinytensor::Device::CUDA, tinytensor::DataType::UInt8);
+            buffer = photara_tensor::Tensor::empty(
+                {bytes}, photara_tensor::Device::CUDA, photara_tensor::DataType::UInt8);
         return reinterpret_cast<char*>(buffer.data_ptr());
     };
 }
@@ -225,7 +225,7 @@ splat_drender::CameraView camera_view_of(
 splat_drender::Gaussians gaussians_of(
     const GaussianModel& model,
     const RasterizeOptions& options,
-    const tinytensor::Tensor& colors_precomp) {
+    const photara_tensor::Tensor& colors_precomp) {
     splat_drender::Gaussians g;
     g.primitive = static_cast<splat_drender::Primitive>(model.render_method);
     g.count = static_cast<int>(model.size());
@@ -342,7 +342,7 @@ RenderResult CudaRasterizer::forward(
     const RasterizeOptions& requested_options) const {
 
     if (model.render_method == RenderMethod::gaussian_3dgut &&
-        model.means.device() != tinytensor::Device::CUDA)
+        model.means.device() != photara_tensor::Device::CUDA)
         throw std::invalid_argument("CUDA 3DGUT requires a CUDA model");
     validate_model(model, requested_options);
     if (camera.width == 0 || camera.height == 0)
@@ -362,21 +362,21 @@ RenderResult CudaRasterizer::forward(
 
     const std::size_t pixels = static_cast<std::size_t>(camera.width) * camera.height;
     result.color =
-        tinytensor::Tensor::zeros({3, camera.height, camera.width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::zeros({3, camera.height, camera.width}, photara_tensor::Device::CUDA);
     result.alpha =
-        tinytensor::Tensor::zeros({camera.height, camera.width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::zeros({camera.height, camera.width}, photara_tensor::Device::CUDA);
     // Color-only renders (RasterizeOptions::require_depth off) neither write
     // nor read these two channels; allocating them meant two zeroed images per
     // render. The renderer receives null pointers for them in that case.
     if (context->options.require_depth) {
         result.median_depth =
-            tinytensor::Tensor::zeros({camera.height, camera.width}, tinytensor::Device::CUDA);
+            photara_tensor::Tensor::zeros({camera.height, camera.width}, photara_tensor::Device::CUDA);
         result.normal =
-            tinytensor::Tensor::zeros({3, camera.height, camera.width}, tinytensor::Device::CUDA);
+            photara_tensor::Tensor::zeros({3, camera.height, camera.width}, photara_tensor::Device::CUDA);
     }
-    result.radii = tinytensor::Tensor::zeros(
-        {model.size()}, tinytensor::Device::CUDA, tinytensor::DataType::Int32);
-    result.visibility = tinytensor::Tensor::zeros({model.size()}, tinytensor::Device::CUDA);
+    result.radii = photara_tensor::Tensor::zeros(
+        {model.size()}, photara_tensor::Device::CUDA, photara_tensor::DataType::Int32);
+    result.visibility = photara_tensor::Tensor::zeros({model.size()}, photara_tensor::Device::CUDA);
 
     if (model.size() != 0 && pixels != 0) {
         splat_drender::RenderOutputs out;
@@ -403,8 +403,8 @@ RenderResult CudaRasterizer::forward(
 RenderResult CudaRasterizer::forward_colors(
     const GaussianModel& model,
     RenderResult& source,
-    const tinytensor::Tensor& colors_precomp) const {
-    if (model.means.device() != tinytensor::Device::CUDA ||
+    const photara_tensor::Tensor& colors_precomp) const {
+    if (model.means.device() != photara_tensor::Device::CUDA ||
         model.render_method != RenderMethod::gaussian_3dgs || !source.context.impl)
         throw std::invalid_argument("Color reuse requires a live CUDA 3DGS forward");
     if (source.context.impl.use_count() != 1)
@@ -423,7 +423,7 @@ RenderResult CudaRasterizer::forward_colors(
         throw std::invalid_argument("Color reuse requires unchanged model geometry buffers");
 
     RenderResult result;
-    result.color = tinytensor::Tensor::zeros(source.color.shape(), tinytensor::Device::CUDA);
+    result.color = photara_tensor::Tensor::zeros(source.color.shape(), photara_tensor::Device::CUDA);
     // These channels depend only on geometry and alpha, not on feature colors.
     result.alpha = source.alpha;
     result.median_depth = source.median_depth;
@@ -447,21 +447,21 @@ RenderResult CudaRasterizer::forward_colors(
     return result;
 }
 
-tinytensor::Tensor CudaRasterizer::pruning_scores(
+photara_tensor::Tensor CudaRasterizer::pruning_scores(
     const GaussianModel& model,
     const Camera& camera,
     RasterizeOptions options, const bool gaussian_pop) const {
     if (model.render_method == RenderMethod::gaussian_3dgut)
         throw std::invalid_argument("3DGUT Speedy pruning is not implemented");
 
-    if (model.means.device() != tinytensor::Device::CUDA)
+    if (model.means.device() != photara_tensor::Device::CUDA)
         throw std::invalid_argument("CUDA Speedy-Splat pruning requires a CUDA model");
     options.require_depth = false;
     options.record_backward_state = false;
     options.record_contributor_counts = true;
     options.colors_precomp = {};
     const auto rendered = forward(model, camera, options);
-    auto scores = tinytensor::Tensor::zeros({model.size()}, model.means.device());
+    auto scores = photara_tensor::Tensor::zeros({model.size()}, model.means.device());
     auto& ctx = *static_cast<RasterContextImpl*>(rendered.context.impl.get());
     if (ctx.forward.instance_count == 0)
         return scores;
@@ -494,11 +494,11 @@ tinytensor::Tensor CudaRasterizer::pruning_scores(
 ModelGradients CudaRasterizer::backward(
     const GaussianModel& model,
     const RenderResult& rendered,
-    const tinytensor::Tensor& grad_color,
-    const tinytensor::Tensor& grad_alpha,
-    const tinytensor::Tensor& grad_depth,
-    const tinytensor::Tensor& grad_normal,
-    const tinytensor::Tensor& densify_map,
+    const photara_tensor::Tensor& grad_color,
+    const photara_tensor::Tensor& grad_alpha,
+    const photara_tensor::Tensor& grad_depth,
+    const photara_tensor::Tensor& grad_normal,
+    const photara_tensor::Tensor& densify_map,
     const SHAdamUpdate* sh_adam,
     const StructureAdamUpdate* structure_adam) const {
 
@@ -522,9 +522,9 @@ ModelGradients CudaRasterizer::backward(
     ModelGradients gradients;
     if (sh_adam && (context.colors_precomp.is_valid() || context.forward.instance_count <= 0 ||
                     model.sh.shape()[1] > 16 || sh_adam->first.numel() != model.sh.numel() ||
-                    sh_adam->first.dtype() != tinytensor::DataType::Float16 ||
+                    sh_adam->first.dtype() != photara_tensor::DataType::Float16 ||
                     sh_adam->packed.numel() != model.sh.numel() ||
-                    sh_adam->packed.dtype() != tinytensor::DataType::UInt8 ||
+                    sh_adam->packed.dtype() != photara_tensor::DataType::UInt8 ||
                     !sh_adam->bounds.is_valid() || sh_adam->bounds.numel() != count * 4))
         throw std::invalid_argument("Incompatible fused SH Adam context/state");
     if (structure_adam &&
@@ -553,32 +553,32 @@ ModelGradients CudaRasterizer::backward(
     const auto activated = (!fuse_structure || dump_selected)
         ? detail::activate_parameters(model) : detail::ActivatedParameters{};
     if (!fuse_structure)
-        gradients.means = tinytensor::Tensor::zeros_like(model.means);
+        gradients.means = photara_tensor::Tensor::zeros_like(model.means);
     // Precomputed feature colors bypass SH entirely (including normal-field
     // supervision); an N x SH gradient here is unused and can cost >500 MiB.
     if (!sh_adam && !context.colors_precomp.is_valid())
-        gradients.sh = tinytensor::Tensor::zeros_like(model.sh);
-    tinytensor::Tensor grad_opacities;
-    tinytensor::Tensor grad_scales;
-    tinytensor::Tensor grad_quaternions;
+        gradients.sh = photara_tensor::Tensor::zeros_like(model.sh);
+    photara_tensor::Tensor grad_opacities;
+    photara_tensor::Tensor grad_scales;
+    photara_tensor::Tensor grad_quaternions;
     if (!fuse_structure) {
-        grad_opacities = tinytensor::Tensor::zeros({count, 1}, tinytensor::Device::CUDA);
-        grad_scales = tinytensor::Tensor::zeros({count, 3}, tinytensor::Device::CUDA);
-        grad_quaternions = tinytensor::Tensor::zeros({count, 4}, tinytensor::Device::CUDA);
+        grad_opacities = photara_tensor::Tensor::zeros({count, 1}, photara_tensor::Device::CUDA);
+        grad_scales = photara_tensor::Tensor::zeros({count, 3}, photara_tensor::Device::CUDA);
+        grad_quaternions = photara_tensor::Tensor::zeros({count, 4}, photara_tensor::Device::CUDA);
     } else if (structure_adam->capture_opacity_gradient) {
-        gradients.opacity_logits = tinytensor::Tensor::zeros({count, 1}, tinytensor::Device::CUDA);
+        gradients.opacity_logits = photara_tensor::Tensor::zeros({count, 1}, photara_tensor::Device::CUDA);
     }
-    auto refine_weight = tinytensor::Tensor::zeros({count}, tinytensor::Device::CUDA);
-    tinytensor::Tensor densify_weight;
-    tinytensor::Tensor densify_weight_den;
+    auto refine_weight = photara_tensor::Tensor::zeros({count}, photara_tensor::Device::CUDA);
+    photara_tensor::Tensor densify_weight;
+    photara_tensor::Tensor densify_weight_den;
     const bool scatter_densify = densify_map.is_valid() && densify_map.numel() != 0;
     if (scatter_densify) {
-        densify_weight = tinytensor::Tensor::zeros({count}, tinytensor::Device::CUDA);
-        densify_weight_den = tinytensor::Tensor::zeros({count}, tinytensor::Device::CUDA);
+        densify_weight = photara_tensor::Tensor::zeros({count}, photara_tensor::Device::CUDA);
+        densify_weight_den = photara_tensor::Tensor::zeros({count}, photara_tensor::Device::CUDA);
     }
-    tinytensor::Tensor grad_colors;
+    photara_tensor::Tensor grad_colors;
     if (context.colors_precomp.is_valid())
-        grad_colors = tinytensor::Tensor::zeros({count, 3}, tinytensor::Device::CUDA);
+        grad_colors = photara_tensor::Tensor::zeros({count, 3}, photara_tensor::Device::CUDA);
 
     if (count != 0 && context.forward.instance_count > 0) {
         splat_drender::ForwardOutputsView fwd_out;
@@ -696,7 +696,7 @@ ModelGradients CudaRasterizer::backward(
         const unsigned calls = dump_call;
         if (dump_selected) {
 
-            auto dump = [&](const char* name, const tinytensor::Tensor& tensor) {
+            auto dump = [&](const char* name, const photara_tensor::Tensor& tensor) {
                 if (!tensor.is_valid())
                     return;
                 auto values = tensor.to_vector();
@@ -753,7 +753,7 @@ const float* CudaRasterizer::projected_mean2d(const RenderResult& rendered) cons
 
 DepthSampleResult CudaRasterizer::sample_depth(
     const GaussianModel& model,
-    const tinytensor::Tensor& world_points,
+    const photara_tensor::Tensor& world_points,
     const Camera& camera,
     const RasterizeOptions& requested_options) const {
 
@@ -773,12 +773,12 @@ DepthSampleResult CudaRasterizer::sample_depth(
     const std::size_t point_count = world_points.shape()[0];
     DepthSampleResult result;
     result.camera_points =
-        tinytensor::Tensor::zeros({point_count, std::size_t{3}}, tinytensor::Device::CUDA);
-    result.inside = tinytensor::Tensor::zeros(
-        {point_count}, tinytensor::Device::CUDA, tinytensor::DataType::Bool);
-    context->n_contrib = tinytensor::Tensor::zeros(
-        {point_count}, tinytensor::Device::CUDA, tinytensor::DataType::Int32);
-    context->median_depth = tinytensor::Tensor::zeros({point_count}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::zeros({point_count, std::size_t{3}}, photara_tensor::Device::CUDA);
+    result.inside = photara_tensor::Tensor::zeros(
+        {point_count}, photara_tensor::Device::CUDA, photara_tensor::DataType::Bool);
+    context->n_contrib = photara_tensor::Tensor::zeros(
+        {point_count}, photara_tensor::Device::CUDA, photara_tensor::DataType::Int32);
+    context->median_depth = photara_tensor::Tensor::zeros({point_count}, photara_tensor::Device::CUDA);
     splat_drender::SampleOutputs out;
     out.ray_points = reinterpret_cast<float3*>(result.camera_points.ptr<float>());
     out.median_depth = context->median_depth.ptr<float>();
@@ -797,7 +797,7 @@ DepthSampleResult CudaRasterizer::sample_depth(
 DepthSampleGradients CudaRasterizer::sample_depth_backward(
     const GaussianModel& model,
     const DepthSampleResult& sampled,
-    const tinytensor::Tensor& grad_camera_points) const {
+    const photara_tensor::Tensor& grad_camera_points) const {
     if (!sampled.context)
         throw std::invalid_argument("sample_depth backward requires a live context");
     require_cuda_float_contiguous(grad_camera_points, "grad_camera_points");
@@ -805,15 +805,15 @@ DepthSampleGradients CudaRasterizer::sample_depth_backward(
     const std::size_t point_count = context.world_points.shape()[0];
     const std::size_t count = model.size();
     DepthSampleGradients result;
-    result.model.means = tinytensor::Tensor::zeros_like(model.means);
-    result.model.sh = tinytensor::Tensor::zeros_like(model.sh);
-    result.model.refine_weight = tinytensor::Tensor::zeros({count}, tinytensor::Device::CUDA);
-    result.points = tinytensor::Tensor::zeros_like(context.world_points);
+    result.model.means = photara_tensor::Tensor::zeros_like(model.means);
+    result.model.sh = photara_tensor::Tensor::zeros_like(model.sh);
+    result.model.refine_weight = photara_tensor::Tensor::zeros({count}, photara_tensor::Device::CUDA);
+    result.points = photara_tensor::Tensor::zeros_like(context.world_points);
     auto grad_opacities =
-        tinytensor::Tensor::zeros({count, std::size_t{1}}, tinytensor::Device::CUDA);
-    auto grad_scales = tinytensor::Tensor::zeros({count, std::size_t{3}}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::zeros({count, std::size_t{1}}, photara_tensor::Device::CUDA);
+    auto grad_scales = photara_tensor::Tensor::zeros({count, std::size_t{3}}, photara_tensor::Device::CUDA);
     auto grad_quaternions =
-        tinytensor::Tensor::zeros({count, std::size_t{4}}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::zeros({count, std::size_t{4}}, photara_tensor::Device::CUDA);
     splat_drender::SampleOutputsView fwd;
     fwd.median_depth = context.median_depth.ptr<float>();
     fwd.n_contrib = reinterpret_cast<const unsigned*>(context.n_contrib.ptr<int>());
@@ -879,7 +879,7 @@ OccupancyCache CudaRasterizer::prepare_occupancy_cache(
 OccupancyResult CudaRasterizer::evaluate_occupancy(
     OccupancyCache& cache,
     std::size_t camera_index,
-    const tinytensor::Tensor& world_points) const {
+    const photara_tensor::Tensor& world_points) const {
     require_cuda_float_contiguous(world_points, "world_points");
     if (!cache.state || world_points.shape().rank() != 2 || world_points.shape()[1] != 3 ||
         world_points.shape()[0] == 0 ||
@@ -954,9 +954,9 @@ OccupancyResult CudaRasterizer::evaluate_occupancy(
     }
     const std::size_t count = world_points.shape()[0];
     OccupancyResult result;
-    result.occupancy = tinytensor::Tensor::empty({count}, tinytensor::Device::CUDA);
+    result.occupancy = photara_tensor::Tensor::empty({count}, photara_tensor::Device::CUDA);
     result.inside =
-        tinytensor::Tensor::empty({count}, tinytensor::Device::CUDA, tinytensor::DataType::Bool);
+        photara_tensor::Tensor::empty({count}, photara_tensor::Device::CUDA, photara_tensor::DataType::Bool);
     splat_drender::OccupancyOutputs out;
     out.occupancy = result.occupancy.ptr<float>();
     out.inside = result.inside.ptr<bool>();
@@ -978,7 +978,7 @@ OccupancyCacheStats CudaRasterizer::occupancy_cache_stats(const OccupancyCache& 
 
 OccupancyResult CudaRasterizer::evaluate_occupancy(
     const GaussianModel& model,
-    const tinytensor::Tensor& world_points,
+    const photara_tensor::Tensor& world_points,
     const Camera& camera,
     const RasterizeOptions& requested_options) const {
     require_cuda_float_contiguous(world_points, "world_points");
@@ -991,15 +991,15 @@ OccupancyResult CudaRasterizer::evaluate_occupancy(
     validate_model(model, requested_options);
 
     const auto constants = prepare_camera_constants(camera);
-    tinytensor::Tensor gaussian_buffer;
-    tinytensor::Tensor instance_buffer;
-    tinytensor::Tensor tile_buffer;
-    tinytensor::Tensor point_buffer;
+    photara_tensor::Tensor gaussian_buffer;
+    photara_tensor::Tensor instance_buffer;
+    photara_tensor::Tensor tile_buffer;
+    photara_tensor::Tensor point_buffer;
     const std::size_t point_count = world_points.shape()[0];
     OccupancyResult result;
-    result.occupancy = tinytensor::Tensor::zeros({point_count}, tinytensor::Device::CUDA);
-    result.inside = tinytensor::Tensor::zeros(
-        {point_count}, tinytensor::Device::CUDA, tinytensor::DataType::Bool);
+    result.occupancy = photara_tensor::Tensor::zeros({point_count}, photara_tensor::Device::CUDA);
+    result.inside = photara_tensor::Tensor::zeros(
+        {point_count}, photara_tensor::Device::CUDA, photara_tensor::DataType::Bool);
     splat_drender::WorkspacePools pools;
     pools.gaussian = resize_buffer(gaussian_buffer, "workspace.gaussian");
     pools.instance = resize_buffer(instance_buffer, "workspace.instance");

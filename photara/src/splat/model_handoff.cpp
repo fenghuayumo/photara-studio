@@ -20,11 +20,11 @@ using io::detail::publish_text;
 
 GaussianModel cpu_snapshot(const GaussianModel& model) {
     GaussianModel copy = model;
-    const auto cpu = [](const tinytensor::Tensor& tensor) {
+    const auto cpu = [](const photara_tensor::Tensor& tensor) {
         if (!tensor.is_valid())
-            return tinytensor::Tensor{};
-        return (tensor.device() == tinytensor::Device::CPU ? tensor
-                                                           : tensor.to(tinytensor::Device::CPU))
+            return photara_tensor::Tensor{};
+        return (tensor.device() == photara_tensor::Device::CPU ? tensor
+                                                           : tensor.to(photara_tensor::Device::CPU))
             .contiguous();
     };
     copy.means = cpu(model.means);
@@ -84,7 +84,7 @@ ModelHandoff::ModelHandoff(const GaussianModel& model, const std::filesystem::pa
     append(&stored_count, 8);
     append(&s.sh_degree, 4);
     append(&flags, 4);
-    const auto tensor = [&](const tinytensor::Tensor& t) {
+    const auto tensor = [&](const photara_tensor::Tensor& t) {
         const auto* data = t.ptr<float>();
         for (std::size_t i = 0; i < t.numel(); ++i)
             if (!std::isfinite(data[i]))
@@ -151,6 +151,6 @@ GaussianModel receive_model_handoff(const std::filesystem::path& ready) {
     // Acknowledging the open mapping lets the publisher finish without waiting
     // for CPU decoding or GPU upload. Our handle keeps its storage alive.
     publish_text(ack_path(ready), name + "\n");
-    return decode_gaussians(std::span<const std::uint8_t>(data, bytes), tinytensor::Device::CPU);
+    return decode_gaussians(std::span<const std::uint8_t>(data, bytes), photara_tensor::Device::CPU);
 }
 } // namespace photara::splat

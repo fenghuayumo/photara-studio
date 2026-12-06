@@ -1,6 +1,6 @@
 #include "photara_tensor/tensor.hpp"
-#include "vulkan/backend.hpp"
-#include "vulkan/runtime/runtime.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
+#include "photara_tensor/vulkan/runtime/runtime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,19 +20,19 @@
 #include <cuda_runtime_api.h>
 
 // Manual verification tool (not a ctest entry): measures what one tensor op
-// costs on the tinytensor Vulkan backend, split into the per-op fixed cost and
+// costs on the photara_tensor Vulkan backend, split into the per-op fixed cost and
 // the per-element cost. Both matter: the runtime submits and waits per op, so
 // the fixed part is a function of the op count, not of the tensor size.
 //
-// Usage: photara_tinytensor_vulkan_bench [REPEATS | --million [REPEATS] |
+// Usage: photara_tensor_vulkan_bench [REPEATS | --million [REPEATS] |
 //                                        --densify [COUNT] | --ops [REPEATS]]
 
 namespace {
 
-using tinytensor::DataType;
-using tinytensor::Device;
-using tinytensor::ScatterMode;
-using tinytensor::Tensor;
+using photara_tensor::DataType;
+using photara_tensor::Device;
+using photara_tensor::ScatterMode;
+using photara_tensor::Tensor;
 
 double median(std::vector<double>& samples) {
     if (samples.empty()) return 0.0;
@@ -42,7 +42,7 @@ double median(std::vector<double>& samples) {
 
 void sync_device(const Device device) {
     if (device == Device::Vulkan) {
-        tinytensor::vulkan::synchronize();
+        photara_tensor::vulkan::synchronize();
         return;
     }
     if (cudaDeviceSynchronize() != cudaSuccess)
@@ -105,7 +105,7 @@ double chain_sync_ms(const std::size_t count, const int ops, const int repeats,
         // device-to-host copy.  CUDA launches are asynchronous, while Vulkan
         // records the whole chain and submits it here.
         if (device == Device::Vulkan) {
-            tinytensor::vulkan::runtime::Context::get().flush();
+            photara_tensor::vulkan::runtime::Context::get().flush();
         } else {
             if (cudaDeviceSynchronize() != cudaSuccess)
                 throw std::runtime_error("cudaDeviceSynchronize failed");
@@ -130,7 +130,7 @@ double adam_expression_ms(const std::size_t count, const int repeats, const Devi
         Tensor update = next_first.div(next_second.sqrt().add(1e-8F)).mul(1e-3F);
         Tensor next_parameter = parameter.sub(update);
         if (device == Device::Vulkan) {
-            tinytensor::vulkan::synchronize();
+            photara_tensor::vulkan::synchronize();
         } else if (cudaDeviceSynchronize() != cudaSuccess) {
             throw std::runtime_error("cudaDeviceSynchronize failed");
         }
@@ -144,12 +144,12 @@ double adam_fused_vulkan_ms(const std::size_t count, const int repeats) {
     auto gradient = Tensor::from_vector(std::vector<float>(count, 0.01F), {count}, Device::Vulkan);
     auto first = Tensor::from_vector(std::vector<float>(count, 0.0F), {count}, Device::Vulkan);
     auto second = Tensor::from_vector(std::vector<float>(count, 0.0F), {count}, Device::Vulkan);
-    tinytensor::vulkan::AdamStepOptions options;
+    photara_tensor::vulkan::AdamStepOptions options;
     options.correction1 = 0.1F;
     options.correction2 = 0.001F;
     return median_ms([&] {
-        tinytensor::vulkan::adam_step(parameter, gradient, first, second, options);
-        tinytensor::vulkan::synchronize();
+        photara_tensor::vulkan::adam_step(parameter, gradient, first, second, options);
+        photara_tensor::vulkan::synchronize();
         return static_cast<float>(parameter.numel());
     }, repeats);
 }
@@ -181,11 +181,11 @@ bool million_correctness(const std::size_t count) {
     auto cu_a = Tensor::from_vector(host_a, {count}, Device::CUDA);
     auto cu_b = Tensor::from_vector(host_b, {count}, Device::CUDA);
 
-    const char* profile_env = std::getenv("TINYTENSOR_VULKAN_PROFILE_OPS");
+    const char* profile_env = std::getenv("PHOTARA_TENSOR_VULKAN_PROFILE_OPS");
     const bool profile = profile_env != nullptr && std::strtoul(profile_env, nullptr, 10) != 0;
     const auto dispatches = [](const char* shader) {
         std::uint64_t total = 0;
-        for (const auto& entry : tinytensor::vulkan::runtime::Context::get().op_profile())
+        for (const auto& entry : photara_tensor::vulkan::runtime::Context::get().op_profile())
             if (std::string(entry.name) == shader) total += entry.calls;
         return total;
     };
@@ -369,7 +369,7 @@ void densify_benchmark(const std::size_t count, const int repeats) {
         auto hard = Tensor::zeros_bool({rows}, Device::Vulkan);
         auto opacities = Tensor::empty({rows}, Device::Vulkan);
         const auto run = [&] {
-            tinytensor::vulkan::prune_masks(
+            photara_tensor::vulkan::prune_masks(
                 model_means, model_scales, model_rotations, model_logits,
                 model_sh, keep, hard, opacities, 0.01F, 1000.F, 0.F, 0.F, 0.F);
             return keep;
@@ -761,11 +761,11 @@ Diff check_sort(const Side& vulkan, const Side& cuda, const std::vector<float>& 
 
 int ops_sweep(const int repeats) {
     const auto started = std::chrono::steady_clock::now();
-    const auto& info = tinytensor::vulkan::device_info();
+    const auto& info = photara_tensor::vulkan::device_info();
     cudaDeviceProp prop{};
     const char* cuda_name = "unknown";
     if (cudaGetDeviceProperties(&prop, 0) == cudaSuccess) cuda_name = prop.name;
-    std::printf("=== tinytensor ops: %llu float32 elements, %d repeats ===\n",
+    std::printf("=== photara_tensor ops: %llu float32 elements, %d repeats ===\n",
                 static_cast<unsigned long long>(k_ops_count), repeats);
     std::printf("vulkan=%s cuda=%s\n", info.name.c_str(), cuda_name);
     std::printf("time is the median wall ms of the call plus device sync, without copying\n");
@@ -1211,8 +1211,8 @@ int ops_sweep(const int repeats) {
 
 int main(int argc, char** argv) {
     try {
-        if (!tinytensor::vulkan::available())
-            throw std::runtime_error("the tinytensor Vulkan backend is not available");
+        if (!photara_tensor::vulkan::available())
+            throw std::runtime_error("the photara_tensor Vulkan backend is not available");
         if (argc > 1 && std::string(argv[1]) == "--ops") {
             const int ops_repeats = argc > 2 ? std::stoi(argv[2]) : 5;
             if (ops_repeats < 1) throw std::runtime_error("repeats must be positive");
@@ -1225,7 +1225,7 @@ int main(int argc, char** argv) {
         const int repeats = million_only || densify_only ? 15 :
             (argc > 1 ? std::stoi(argv[1]) : 15);
         if (repeats < 1) throw std::runtime_error("repeats must be positive");
-        const auto& info = tinytensor::vulkan::device_info();
+        const auto& info = photara_tensor::vulkan::device_info();
         std::printf("device=%s api=%u subgroup=%u push_descriptors=%s\n", info.name.c_str(),
                     info.api_version, info.subgroup_size, info.push_descriptors ? "yes" : "no");
         if (million_only) {

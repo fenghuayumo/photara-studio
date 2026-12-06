@@ -310,7 +310,7 @@ initializers are listed in [the shared reference](types.md#trainingoptions).
 | `ProgressCallback` | `bool(const TrainingProgress&)`; return `false` to stop after this progress callback and finalize the current model. Copy values needed beyond the callback. |
 | `EvaluationCallback` | `void(unsigned iteration, const GaussianModel&)`; do not retain the borrowed model reference beyond the callback. |
 | `PreviewCallback` | `void(TrainingPreview)`; receives ownership of top-left-origin, interleaved 8-bit RGB plus dimensions and iteration. |
-| `DevicePreviewCallback` | `void(unsigned, size_t view_index, const Camera&, const tinytensor::Tensor& color)`; planar float RGB `[3,H,W]`, valid only during the callback. |
+| `DevicePreviewCallback` | `void(unsigned, size_t view_index, const Camera&, const photara_tensor::Tensor& color)`; planar float RGB `[3,H,W]`, valid only during the callback. |
 
 Keep objects captured by callbacks alive for their use. Do not assume callbacks
 run on the UI thread or that another thread can mutate the training scene.
@@ -339,7 +339,7 @@ All names below use `photara::splat`.
 | Function | Return / effects | Python counterpart |
 |---|---|---|
 | `save_gaussians(model, path, format=GaussianFormat::auto_detect)` | `void`; writes PLY/SOG/SPZ/GLB/USDC subject to compiled support. | `GaussianModel.save` |
-| `load_gaussians(path, format=GaussianFormat::auto_detect, device=tinytensor::Device::CUDA)` | Owning `GaussianModel`; format inferred from source when automatic. Native overload also accepts `(path, device)`. | `load_3dgs(path, format=GaussianFormat.AUTO, device=Device.CUDA)` |
+| `load_gaussians(path, format=GaussianFormat::auto_detect, device=photara_tensor::Device::CUDA)` | Owning `GaussianModel`; format inferred from source when automatic. Native overload also accepts `(path, device)`. | `load_3dgs(path, format=GaussianFormat.AUTO, device=Device.CUDA)` |
 | `transform_gaussians(model, transform)` | New model after positive uniform scale, Euler XYZ rotation and translation. | Same name; `GaussianTransform` fields use arrays of three values/degrees. |
 | `merge_gaussians(models)` | New concatenated model; zero-pads SH bands to the widest input degree. | Same name; accepts model handles. |
 | `restrict_sh_degree(model, degree)` | `void`; truncates SH bands in place, degree 0–3. | Same name. |
@@ -349,7 +349,7 @@ All names below use `photara::splat`.
 
 Headers: [formats.hpp](../../photara/include/splat/formats.hpp) and
 [trainer.hpp](../../photara/include/splat/trainer.hpp). The native model uses
-TinyTensor device storage; keeping many model copies/handles alive can retain
+Photara Tensor device storage; keeping many model copies/handles alive can retain
 device memory. Use explicit device selection when loading if needed. Model
 data, cameras, masks and extraction settings must describe the same scene.
 

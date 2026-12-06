@@ -9,8 +9,8 @@
 #include <string>
 
 using namespace photara::splat;
-using tinytensor::Device;
-using tinytensor::Tensor;
+using photara_tensor::Device;
+using photara_tensor::Tensor;
 
 void require(bool condition, const char* message) {
     if (!condition)
@@ -108,10 +108,10 @@ void device_dispatch(Device device) {
     for (float value : parameter.to_vector())
         require(
             std::abs(value - .99F) < 1e-4F, "Quantized Adam dispatch returned incorrect update");
-    auto indices = Tensor::from_vector({1.F}, {1}, device).to(tinytensor::DataType::Int32);
+    auto indices = Tensor::from_vector({1.F}, {1}, device).to(photara_tensor::DataType::Int32);
     detail::sh_adam_quant_select_rows(state, indices);
     require(state.first.shape()[0] == 1, "Quantized Adam row selection failed");
-    indices = Tensor::from_vector({0.F}, {1}, device).to(tinytensor::DataType::Int32);
+    indices = Tensor::from_vector({0.F}, {1}, device).to(photara_tensor::DataType::Int32);
     detail::sh_adam_quant_zero_rows(state, indices);
     for (float value : state.bounds.to_vector())
         require(value == 0.F, "Adam row reset failed");

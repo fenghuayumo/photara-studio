@@ -1,8 +1,8 @@
 #include "vulkan_backend.hpp"
 #include "geometry_vulkan.hpp"
 #include "rasterizer_vulkan.hpp"
-#include "vulkan/ops.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/ops.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -13,23 +13,23 @@
 namespace photara::splat::detail {
 
 std::array<float, 6> vulkan_backend::percentile_bounds(
-    const tinytensor::Tensor& means,
+    const photara_tensor::Tensor& means,
     const float percentile) {
 
     if (means.numel() == 0)
         return {-1.F, -1.F, -1.F, 1.F, 1.F, 1.F};
-    return tinytensor::vulkan::quantile_bounds(means, percentile);
+    return photara_tensor::vulkan::quantile_bounds(means, percentile);
 }
 
-tinytensor::Tensor vulkan_backend::normal_features_to_normals(
-    const tinytensor::Tensor& normal_features) {
+photara_tensor::Tensor vulkan_backend::normal_features_to_normals(
+    const photara_tensor::Tensor& normal_features) {
 
     return normal_features_to_normals_vulkan(normal_features);
 }
 
-tinytensor::Tensor vulkan_backend::normal_features_backward(
-    const tinytensor::Tensor& normal_features,
-    const tinytensor::Tensor& grad_normals) {
+photara_tensor::Tensor vulkan_backend::normal_features_backward(
+    const photara_tensor::Tensor& normal_features,
+    const photara_tensor::Tensor& grad_normals) {
 
     return normal_features_backward_vulkan(normal_features, grad_normals);
 }
@@ -43,26 +43,26 @@ PruneMasks vulkan_backend::prune_masks(
     const std::size_t count = model.size();
     const auto device = model.means.device();
     PruneMasks masks{
-        tinytensor::Tensor::zeros_bool({count}, device),
-        tinytensor::Tensor::zeros_bool({count}, device),
-        tinytensor::Tensor::empty({count}, device)};
+        photara_tensor::Tensor::zeros_bool({count}, device),
+        photara_tensor::Tensor::zeros_bool({count}, device),
+        photara_tensor::Tensor::empty({count}, device)};
     if (count == 0)
         return masks;
 
     // One fused dispatch, matching the CUDA implementation. The first
-    // version of this port composed ~30 TinyTensor ops; besides paying a
+    // version of this port composed ~30 Photara Tensor ops; besides paying a
     // barrier per dispatch it also tripped the [N] x [N, 3] broadcast
     // outer-product quirk (a 41 GB request). Row-local logic belongs in
     // one shader.
-    tinytensor::vulkan::prune_masks(
+    photara_tensor::vulkan::prune_masks(
         model.means, model.log_scales, model.quaternions, model.opacity_logits, model.sh,
         masks.keep, masks.hard, masks.opacities, minimum_opacity, maximum_bounds, scene_center[0],
         scene_center[1], scene_center[2]);
     return masks;
 }
 
-tinytensor::Tensor vulkan_backend::compute_3d_filter(
-    const tinytensor::Tensor& means,
+photara_tensor::Tensor vulkan_backend::compute_3d_filter(
+    const photara_tensor::Tensor& means,
     const std::vector<Camera>& cameras,
     const float minimum_scale_factor) {
 
@@ -70,16 +70,16 @@ tinytensor::Tensor vulkan_backend::compute_3d_filter(
 }
 
 MultiViewLoss vulkan_backend::add_multi_view_loss(
-    const tinytensor::Tensor& sampled_neighbour_points,
-    const tinytensor::Tensor& sampled_inside,
+    const photara_tensor::Tensor& sampled_neighbour_points,
+    const photara_tensor::Tensor& sampled_inside,
     const RenderResult& reference_render,
     const TrainingView& reference,
     const TrainingView& neighbour,
     const TrainingOptions& options,
     LossGradients& gradients,
-    tinytensor::Tensor& grad_sampled_points,
+    photara_tensor::Tensor& grad_sampled_points,
     const bool collect_scalar_terms,
-    tinytensor::Tensor* stability_accumulator) {
+    photara_tensor::Tensor* stability_accumulator) {
 
     const std::size_t pixels =
         static_cast<std::size_t>(reference.camera.width) * reference.camera.height;
@@ -98,8 +98,8 @@ GeometryDistributionSummary vulkan_backend::summarize_geometry_distribution(
     return summarize_geometry_distribution_vulkan(model);
 }
 
-tinytensor::Tensor vulkan_backend::unproject_depth_to_world(
-    const tinytensor::Tensor& depth,
+photara_tensor::Tensor vulkan_backend::unproject_depth_to_world(
+    const photara_tensor::Tensor& depth,
     const Camera& camera) {
 
     return unproject_depth_to_world_vulkan(depth, camera);
@@ -107,7 +107,7 @@ tinytensor::Tensor vulkan_backend::unproject_depth_to_world(
 
 void vulkan_backend::add_sample_depth_point_gradients(
     const Camera& reference_camera,
-    const tinytensor::Tensor& grad_world_points,
+    const photara_tensor::Tensor& grad_world_points,
     LossGradients& image_gradients) {
 
     add_sample_depth_point_gradients_vulkan(reference_camera, grad_world_points, image_gradients);
@@ -141,7 +141,7 @@ LossGradients vulkan_backend::compute_training_loss(
     const bool ai_prior_active) {
 
     LossGradients result;
-    result.alpha = tinytensor::Tensor::zeros_like(rendered.alpha);
+    result.alpha = photara_tensor::Tensor::zeros_like(rendered.alpha);
     if (options.photometric_weight > 0.F) {
         const bool mask = target.has_mask && (options.use_mask || target.mask_is_validity);
         result.rgb = vulkan_photometric_loss(
@@ -149,7 +149,7 @@ LossGradients vulkan_backend::compute_training_loss(
             options.photometric_weight, collect_scalar_terms, &result.color);
         result.total = result.rgb;
     } else {
-        result.color = tinytensor::Tensor::zeros_like(rendered.color);
+        result.color = photara_tensor::Tensor::zeros_like(rendered.color);
     }
     add_alpha_mask_loss_vulkan(rendered, target, options, result, collect_scalar_terms);
     if (need_geometry_gradients)
@@ -173,7 +173,7 @@ LossGradients vulkan_backend::compute_normal_field_loss(
 }
 
 void vulkan_backend::zero_adam_rows(
-    const tinytensor::Tensor& indices,
+    const photara_tensor::Tensor& indices,
     const std::array<AdamState*, 6>& states) {
 
     if (indices.numel() == 0)
@@ -220,19 +220,19 @@ void vulkan_backend::add_geometry_regularization(
     return;
 }
 
-tinytensor::Tensor vulkan_backend::panorama_densification_sizes(
+photara_tensor::Tensor vulkan_backend::panorama_densification_sizes(
     const GaussianModel& model,
     const std::array<float, 3>& camera_position,
     const float screen_threshold,
     const float scale_modifier) {
 
     const auto device = model.means.device();
-    auto sizes = tinytensor::Tensor::empty({model.size()}, device);
+    auto sizes = photara_tensor::Tensor::empty({model.size()}, device);
     if (model.size() == 0)
         return sizes;
     constexpr float k_angular_threshold_radians = 30.F * std::numbers::pi_v<float> / 180.F;
 
-    tinytensor::vulkan::panorama_sizes(
+    photara_tensor::vulkan::panorama_sizes(
         model.means, model.log_scales, model.quaternions, sizes, camera_position[0],
         camera_position[1], camera_position[2], screen_threshold / k_angular_threshold_radians,
         scale_modifier);
@@ -242,9 +242,9 @@ tinytensor::Tensor vulkan_backend::panorama_densification_sizes(
 void vulkan_backend::split_gaussians(
     GaussianModel& parents,
     GaussianModel& children,
-    const tinytensor::Tensor& parent_indices,
-    const tinytensor::Tensor& random_samples,
-    const tinytensor::Tensor& screen_sizes,
+    const photara_tensor::Tensor& parent_indices,
+    const photara_tensor::Tensor& random_samples,
+    const photara_tensor::Tensor& screen_sizes,
     const SplitMode mode,
     const float minimum_opacity,
     const float split_at_screen_size,
@@ -312,21 +312,21 @@ void vulkan_backend::split_gaussians(
         parent_opacity[parent] = logit;
         child_opacity[child] = logit;
     }
-    const auto device = tinytensor::Device::Vulkan;
-    children.means = tinytensor::Tensor::from_vector(child_means, children.means.shape(), device);
+    const auto device = photara_tensor::Device::Vulkan;
+    children.means = photara_tensor::Tensor::from_vector(child_means, children.means.shape(), device);
     children.log_scales =
-        tinytensor::Tensor::from_vector(child_scales, children.log_scales.shape(), device);
+        photara_tensor::Tensor::from_vector(child_scales, children.log_scales.shape(), device);
     children.opacity_logits =
-        tinytensor::Tensor::from_vector(child_opacity, children.opacity_logits.shape(), device);
-    tinytensor::vulkan::scatter(
+        photara_tensor::Tensor::from_vector(child_opacity, children.opacity_logits.shape(), device);
+    photara_tensor::vulkan::scatter(
         parents.means, parent_indices,
-        tinytensor::Tensor::from_vector(parent_means, {count, std::size_t{3}}, device), 0, false);
-    tinytensor::vulkan::scatter(
+        photara_tensor::Tensor::from_vector(parent_means, {count, std::size_t{3}}, device), 0, false);
+    photara_tensor::vulkan::scatter(
         parents.log_scales, parent_indices,
-        tinytensor::Tensor::from_vector(parent_scales, {count, std::size_t{3}}, device), 0, false);
-    tinytensor::vulkan::scatter(
+        photara_tensor::Tensor::from_vector(parent_scales, {count, std::size_t{3}}, device), 0, false);
+    photara_tensor::vulkan::scatter(
         parents.opacity_logits, parent_indices,
-        tinytensor::Tensor::from_vector(parent_opacity, {count}, device), 0, false);
+        photara_tensor::Tensor::from_vector(parent_opacity, {count}, device), 0, false);
     return;
 }
 
@@ -342,7 +342,7 @@ void vulkan_backend::apply_shape_regularizers(
     if (model.size() == 0)
         return;
 
-    tinytensor::vulkan::apply_shape_regularizers(
+    photara_tensor::vulkan::apply_shape_regularizers(
         model.log_scales, model.quaternions, gradients.log_scales, gradients.quaternions,
         erank_weight, erank_s3_weight, quat_weight, axis_ratio_weight, max_axis_ratio);
     return;
@@ -350,7 +350,7 @@ void vulkan_backend::apply_shape_regularizers(
 
 void vulkan_backend::apply_oversize_penalty(
     GaussianModel& model,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& radii,
     const float inverse_resolution,
     const float screen_limit,
     const float penalty,
@@ -360,7 +360,7 @@ void vulkan_backend::apply_oversize_penalty(
         !(screen_limit > 0.F) || !(penalty > 0.F))
         return;
 
-    tinytensor::vulkan::apply_oversize_penalty(
+    photara_tensor::vulkan::apply_oversize_penalty(
         model.log_scales, radii, inverse_resolution, screen_limit, penalty, scales_lr);
     return;
 }
@@ -382,8 +382,8 @@ void vulkan_backend::apply_adc_decay(
 }
 
 void vulkan_backend::clip_log_scale_by_screen(
-    tinytensor::Tensor& log_scales,
-    const tinytensor::Tensor& screens,
+    photara_tensor::Tensor& log_scales,
+    const photara_tensor::Tensor& screens,
     const float screen_threshold,
     const float hardness) {
 

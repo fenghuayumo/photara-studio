@@ -1,9 +1,9 @@
 // Included by splat_test.cpp, using its require() helper and test headers.
 void test_vulkan_rings_preview() {
     using namespace photara::splat;
-    using tinytensor::Device;
-    const auto tensor = [](std::vector<float> data, tinytensor::TensorShape shape) {
-        return tinytensor::Tensor::from_vector(data, shape, Device::Vulkan);
+    using photara_tensor::Device;
+    const auto tensor = [](std::vector<float> data, photara_tensor::TensorShape shape) {
+        return photara_tensor::Tensor::from_vector(data, shape, Device::Vulkan);
     };
     GaussianModel model;
     model.means = tensor({0,0,3}, {1,3});
@@ -122,7 +122,7 @@ void test_vulkan_rings_preview() {
             : p.iteration==3 ? VisualizationChannel::normal : VisualizationChannel::color;
         require(write_visualization_sidecar(options.preview_vis_file,vis,p.iteration+1), "Switch live visualization");
         return true;
-    }, {}, {}, [&](unsigned, std::size_t, const Camera& c, const tinytensor::Tensor& color) {
+    }, {}, {}, [&](unsigned, std::size_t, const Camera& c, const photara_tensor::Tensor& color) {
         require(color.device()==Device::Vulkan && color.numel()==3*c.width*c.height,
                 "Live Rings frame must stay on the Vulkan device");
         ++callbacks; frames.push_back(color.to_vector());
@@ -184,7 +184,7 @@ void test_vulkan_live_near_clip() {
         vis.rasterization.near_plane=progress.iteration==2 ? 10.F : .01F;
         require(write_visualization_sidecar(options.preview_vis_file,vis,progress.iteration+1), "Update near clip");
         return true;
-    }, {}, {}, [&](unsigned, std::size_t, const Camera&, const tinytensor::Tensor& image) {
+    }, {}, {}, [&](unsigned, std::size_t, const Camera&, const photara_tensor::Tensor& image) {
         const auto pixels=image.to_vector();
         maxima.push_back(*std::max_element(pixels.begin(),pixels.end()));
         return true;
@@ -202,7 +202,7 @@ void test_vulkan_live_near_clip() {
     const auto baseline=Trainer(baseline_options).train(scene,[&](const TrainingProgress& progress) {
         baseline_losses.push_back(progress.loss);
         return true;
-    }, {}, {}, [](unsigned, std::size_t, const Camera&, const tinytensor::Tensor&) { return true; });
+    }, {}, {}, [](unsigned, std::size_t, const Camera&, const photara_tensor::Tensor&) { return true; });
     require(changed_losses.size()==baseline_losses.size(), "Preview clip must not change training iterations");
     for(std::size_t i=0;i<baseline_losses.size();++i)
         require(std::abs(changed_losses[i]-baseline_losses[i]) < 1e-5,

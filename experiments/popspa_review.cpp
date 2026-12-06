@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
             RasterizeOptions raster_options;
             configure_rasterization(raster_options, options);
             raster_options.active_sh_degree = original.sh_degree;
-            auto scores = tinytensor::Tensor::zeros({original.size()}, original.means.device());
+            auto scores = photara_tensor::Tensor::zeros({original.size()}, original.means.device());
             std::vector<float> maximum(original.size(), 0.F), visible(original.size(), 0.F);
             for (std::size_t v = 0; v < scene.views.size(); ++v) {
                 if (v % options.evaluation_split_every == 0)
@@ -236,7 +236,7 @@ int main(int argc, char** argv) {
             std::sort(rows.begin(), rows.end());
             result = densification::gpu_detail::select_model_rows(
                 original,
-                tinytensor::Tensor::from_vector(rows, {rows.size()}, original.means.device()));
+                photara_tensor::Tensor::from_vector(rows, {rows.size()}, original.means.device()));
             if (refit) {
                 auto fitting = options;
                 fitting.popspa_keep_ratio = 1.F;

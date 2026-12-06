@@ -6,7 +6,7 @@
 #include "../../../photara/src/splat/optimizer.hpp"
 #include "../../../photara/src/splat/photometric_loss.hpp"
 #include "photara_tensor/tensor.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -786,24 +786,24 @@ void multi_view_loss_case() {
     }
 
     reference.gray =
-        tinytensor::Tensor::from_vector(reference_gray, {height, width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::from_vector(reference_gray, {height, width}, photara_tensor::Device::CUDA);
     neighbour.gray =
-        tinytensor::Tensor::from_vector(neighbour_gray, {height, width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::from_vector(neighbour_gray, {height, width}, photara_tensor::Device::CUDA);
     RenderResult reference_render;
     reference_render.median_depth =
-        tinytensor::Tensor::from_vector(depths, {height, width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::from_vector(depths, {height, width}, photara_tensor::Device::CUDA);
     reference_render.normal =
-        tinytensor::Tensor::from_vector(normals, {3, height, width}, tinytensor::Device::CUDA);
-    const auto cuda_sampled = tinytensor::Tensor::from_vector(
-        sampled_points, {pixels, std::size_t{3}}, tinytensor::Device::CUDA);
-    const auto cuda_inside = tinytensor::Tensor::ones_bool({pixels}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::from_vector(normals, {3, height, width}, photara_tensor::Device::CUDA);
+    const auto cuda_sampled = photara_tensor::Tensor::from_vector(
+        sampled_points, {pixels, std::size_t{3}}, photara_tensor::Device::CUDA);
+    const auto cuda_inside = photara_tensor::Tensor::ones_bool({pixels}, photara_tensor::Device::CUDA);
     detail::LossGradients cuda_gradients;
-    cuda_gradients.depth = tinytensor::Tensor::zeros({height, width}, tinytensor::Device::CUDA);
-    cuda_gradients.normal = tinytensor::Tensor::zeros({3, height, width}, tinytensor::Device::CUDA);
+    cuda_gradients.depth = photara_tensor::Tensor::zeros({height, width}, photara_tensor::Device::CUDA);
+    cuda_gradients.normal = photara_tensor::Tensor::zeros({3, height, width}, photara_tensor::Device::CUDA);
     TrainingOptions options;
     options.multi_view_geo_weight = 0.02F;
     options.multi_view_ncc_weight = 0.6F;
-    tinytensor::Tensor cuda_sampled_gradient;
+    photara_tensor::Tensor cuda_sampled_gradient;
     const auto cuda_loss = detail::add_multi_view_loss(cuda_sampled, cuda_inside, reference_render,
                                                        reference, neighbour, options,
                                                        cuda_gradients, cuda_sampled_gradient, true);
@@ -902,14 +902,14 @@ void ssim_loss_case() {
             if ((x + 2 * y) % 11 == 0)
                 mask[static_cast<std::size_t>(y) * width + x] = 0.0F;
     const auto cuda_prediction =
-        tinytensor::Tensor::from_vector(prediction, {3U, height, width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::from_vector(prediction, {3U, height, width}, photara_tensor::Device::CUDA);
     const auto cuda_target =
-        tinytensor::Tensor::from_vector(target, {3U, height, width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::from_vector(target, {3U, height, width}, photara_tensor::Device::CUDA);
     const auto cuda_mask =
-        tinytensor::Tensor::from_vector(mask, {height, width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::from_vector(mask, {height, width}, photara_tensor::Device::CUDA);
     for (int masked = 0; masked < 2; ++masked) {
         auto cuda_gradient =
-            tinytensor::Tensor::zeros({3U, height, width}, tinytensor::Device::CUDA);
+            photara_tensor::Tensor::zeros({3U, height, width}, photara_tensor::Device::CUDA);
         photara::splat::detail::photometric_loss(cuda_prediction, cuda_target, cuda_mask,
                                                  masked != 0, cuda_gradient, nullptr, width,
                                                  height);
@@ -928,16 +928,16 @@ void ssim_loss_case() {
 }
 
 void ssim_device_reporting_case() {
-    using tinytensor::Tensor;
-    using tinytensor::Device;
-    const auto handles = tinytensor::vulkan::device_handles();
+    using photara_tensor::Tensor;
+    using photara_tensor::Device;
+    const auto handles = photara_tensor::vulkan::device_handles();
     splat_drender::vulkan::ContextOptions options;
     options.external_device = {handles.instance, handles.physical_device, handles.device,
                                handles.queue, handles.queue_family};
     splat_drender::vulkan::Context context(options);
     splat_drender::vulkan::SplatRasterizer rasterizer(context);
     const auto view = [](const Tensor& tensor) {
-        const auto b = tinytensor::vulkan::buffer_view(tensor);
+        const auto b = photara_tensor::vulkan::buffer_view(tensor);
         return splat_drender::vulkan::SplatBufferView{b.buffer, b.offset, b.bytes};
     };
     Rng random{0x4e6a9u};
@@ -966,7 +966,7 @@ void ssim_device_reporting_case() {
             // an uninitialized destination so stale borders cannot pass.
             for (bool report : {false, true, false}) {
                 auto gradient = Tensor::empty({3u, height, width}, Device::Vulkan);
-                tinytensor::vulkan::submit_async();
+                photara_tensor::vulkan::submit_async();
                 const auto output = rasterizer.fused_l1_ssim_device(view(vp), view(vt),
                     width, height, weight, 0.7F, masked ? view(vm) :
                         splat_drender::vulkan::SplatBufferView{}, view(gradient), report);
@@ -996,9 +996,9 @@ void ssim_flat_image_case() {
     splat_drender::vulkan::SplatRasterizer rasterizer(context);
     for (float value : {0.F, 0.5F, 1.F}) {
         const std::vector<float> image(3u * width * height, value);
-        const auto input = tinytensor::Tensor::from_vector(
-            image, {3u, height, width}, tinytensor::Device::CUDA);
-        auto expected = tinytensor::Tensor::zeros({3u, height, width}, tinytensor::Device::CUDA);
+        const auto input = photara_tensor::Tensor::from_vector(
+            image, {3u, height, width}, photara_tensor::Device::CUDA);
+        auto expected = photara_tensor::Tensor::zeros({3u, height, width}, photara_tensor::Device::CUDA);
         photara::splat::detail::photometric_loss(input, input, {}, false, expected,
                                                nullptr, width, height);
         const auto reference = expected.to_vector();
@@ -1073,8 +1073,8 @@ void geometry_gradient_descent_case() {
 // parameter/moment trajectory after several non-identical gradients.
 void optimizer_parity_case() {
     namespace detail = photara::splat::detail;
-    using tinytensor::Device;
-    using tinytensor::Tensor;
+    using photara_tensor::Device;
+    using photara_tensor::Tensor;
 
     photara::splat::TrainingOptions options;
     options.beta1 = 0.9F;
@@ -1194,15 +1194,15 @@ void optimizer_parity_case() {
               << '/' << scales_error << '/' << rotations_error << '/' << opacity_error << '\n';
 }
 
-// TinyTensor owns the device and all loss/gradient storage; splat_drender
+// Photara Tensor owns the device and all loss/gradient storage; splat_drender
 // adopts that device and binds the tensor buffers directly. This is the path
 // training will use, and catches accidental host staging or cross-device use.
-void tinytensor_interop_case() {
-    require(tinytensor::vulkan::available(), "TinyTensor Vulkan backend is unavailable");
+void photara_tensor_interop_case() {
+    require(photara_tensor::vulkan::available(), "Photara Tensor Vulkan backend is unavailable");
     SingleGaussianScene scene;
     scene.settings.need_depth = false;
     scene.settings.pixel_snapshots = true;
-    const auto handles = tinytensor::vulkan::device_handles();
+    const auto handles = photara_tensor::vulkan::device_handles();
     splat_drender::vulkan::ContextOptions options;
     options.external_device.instance = handles.instance;
     options.external_device.physical_device = handles.physical_device;
@@ -1223,17 +1223,17 @@ void tinytensor_interop_case() {
     }
     const auto expected = rasterizer.backward_blend(color_loss, alpha_loss);
     const auto expected_model = rasterizer.backward(color_loss, alpha_loss);
-    auto device_color = tinytensor::Tensor::from_vector(color_loss, {color_loss.size()},
-                                                        tinytensor::Device::Vulkan);
-    auto device_alpha = tinytensor::Tensor::from_vector(alpha_loss, {alpha_loss.size()},
-                                                        tinytensor::Device::Vulkan);
-    auto device_gradient = tinytensor::Tensor::zeros(
+    auto device_color = photara_tensor::Tensor::from_vector(color_loss, {color_loss.size()},
+                                                        photara_tensor::Device::Vulkan);
+    auto device_alpha = photara_tensor::Tensor::from_vector(alpha_loss, {alpha_loss.size()},
+                                                        photara_tensor::Device::Vulkan);
+    auto device_gradient = photara_tensor::Tensor::zeros(
         {static_cast<std::size_t>(rasterizer.blend_gradient_float_count())},
-        tinytensor::Device::Vulkan, tinytensor::DataType::Float32);
-    tinytensor::vulkan::synchronize();
-    const auto color_view = tinytensor::vulkan::buffer_view(device_color);
-    const auto alpha_view = tinytensor::vulkan::buffer_view(device_alpha);
-    const auto gradient_view = tinytensor::vulkan::buffer_view(device_gradient);
+        photara_tensor::Device::Vulkan, photara_tensor::DataType::Float32);
+    photara_tensor::vulkan::synchronize();
+    const auto color_view = photara_tensor::vulkan::buffer_view(device_color);
+    const auto alpha_view = photara_tensor::vulkan::buffer_view(device_alpha);
+    const auto gradient_view = photara_tensor::vulkan::buffer_view(device_gradient);
     rasterizer.backward_blend_device(
         {color_view.buffer, color_view.offset, color_view.bytes},
         {alpha_view.buffer, alpha_view.offset, alpha_view.bytes},
@@ -1249,14 +1249,14 @@ void tinytensor_interop_case() {
     reference.insert(reference.end(), expected.normal.begin(), expected.normal.end());
     reference.insert(reference.end(), expected_model.refine_weight.begin(),
                      expected_model.refine_weight.end());
-    require(rel_l2(got, reference) < 1e-6, "TinyTensor zero-copy blend gradients differ");
-    auto device_model_gradient = tinytensor::Tensor::zeros(
+    require(rel_l2(got, reference) < 1e-6, "Photara Tensor zero-copy blend gradients differ");
+    auto device_model_gradient = photara_tensor::Tensor::zeros(
         {static_cast<std::size_t>(rasterizer.model_gradient_float_count())},
-        tinytensor::Device::Vulkan, tinytensor::DataType::Float32);
-    // Flush TinyTensor's initialization before another owner records writes
+        photara_tensor::Device::Vulkan, photara_tensor::DataType::Float32);
+    // Flush Photara Tensor's initialization before another owner records writes
     // against the shared queue and buffer.
-    tinytensor::vulkan::synchronize();
-    const auto model_gradient_view = tinytensor::vulkan::buffer_view(device_model_gradient);
+    photara_tensor::vulkan::synchronize();
+    const auto model_gradient_view = photara_tensor::vulkan::buffer_view(device_model_gradient);
     rasterizer.backward_device(
         {color_view.buffer, color_view.offset, color_view.bytes},
         {alpha_view.buffer, alpha_view.offset, alpha_view.bytes},
@@ -1273,9 +1273,9 @@ void tinytensor_interop_case() {
     append(expected_model.rotations);
     model_reference.insert(model_reference.end(), 8, 0.0F);
     append(expected_model.refine_weight);
-    require(got_model.size() == model_reference.size(), "TinyTensor model gradient layout differs");
+    require(got_model.size() == model_reference.size(), "Photara Tensor model gradient layout differs");
     require(rel_l2(got_model, model_reference) < 1e-6,
-            "TinyTensor zero-copy model gradients differ");
+            "Photara Tensor zero-copy model gradients differ");
 
     // Full training chain: render color -> fused L1+SSIM -> raster backward.
     // Only the final packed model gradient and one logging scalar cross to the
@@ -1290,17 +1290,17 @@ void tinytensor_interop_case() {
     const auto expected_photo_model = rasterizer.backward(expected_photo.gradient, zero_alpha);
 
     const auto device_frame = rasterizer.render_device(scene.camera, scene.settings);
-    auto device_target = tinytensor::Tensor::from_vector(photo_target, {photo_target.size()},
-                                                         tinytensor::Device::Vulkan);
-    auto device_zero_alpha = tinytensor::Tensor::zeros({pixels}, tinytensor::Device::Vulkan,
-                                                       tinytensor::DataType::Float32);
-    auto device_photo_model_gradient = tinytensor::Tensor::zeros(
+    auto device_target = photara_tensor::Tensor::from_vector(photo_target, {photo_target.size()},
+                                                         photara_tensor::Device::Vulkan);
+    auto device_zero_alpha = photara_tensor::Tensor::zeros({pixels}, photara_tensor::Device::Vulkan,
+                                                       photara_tensor::DataType::Float32);
+    auto device_photo_model_gradient = photara_tensor::Tensor::zeros(
         {static_cast<std::size_t>(rasterizer.model_gradient_float_count())},
-        tinytensor::Device::Vulkan, tinytensor::DataType::Float32);
-    tinytensor::vulkan::synchronize();
-    const auto target_view = tinytensor::vulkan::buffer_view(device_target);
-    const auto zero_alpha_view = tinytensor::vulkan::buffer_view(device_zero_alpha);
-    const auto photo_model_view = tinytensor::vulkan::buffer_view(device_photo_model_gradient);
+        photara_tensor::Device::Vulkan, photara_tensor::DataType::Float32);
+    photara_tensor::vulkan::synchronize();
+    const auto target_view = photara_tensor::vulkan::buffer_view(device_target);
+    const auto zero_alpha_view = photara_tensor::vulkan::buffer_view(device_zero_alpha);
+    const auto photo_model_view = photara_tensor::vulkan::buffer_view(device_photo_model_gradient);
     const auto device_photo = photara::splat::detail::photometric_loss(
         rasterizer, device_frame, {target_view.buffer, target_view.offset, target_view.bytes});
     const float device_photo_scalar =
@@ -1331,25 +1331,25 @@ void tinytensor_interop_case() {
     // sigmoid(opacity) directly from the same storage Adam updates in place.
     constexpr float sh_c0 = 0.28209479177387814F;
     auto raw_means =
-        tinytensor::Tensor::from_vector(scene.means, {1, 3}, tinytensor::Device::Vulkan);
-    auto raw_sh = tinytensor::Tensor::from_vector(
+        photara_tensor::Tensor::from_vector(scene.means, {1, 3}, photara_tensor::Device::Vulkan);
+    auto raw_sh = photara_tensor::Tensor::from_vector(
         std::vector<float>{(scene.colors[0] - 0.5F) / sh_c0, (scene.colors[1] - 0.5F) / sh_c0,
                            (scene.colors[2] - 0.5F) / sh_c0},
-        {1, 1, 3}, tinytensor::Device::Vulkan);
-    auto raw_scales = tinytensor::Tensor::from_vector(std::vector<float>{std::log(scene.scales[0]),
+        {1, 1, 3}, photara_tensor::Device::Vulkan);
+    auto raw_scales = photara_tensor::Tensor::from_vector(std::vector<float>{std::log(scene.scales[0]),
                                                                          std::log(scene.scales[1]),
                                                                          std::log(scene.scales[2])},
-                                                      {1, 3}, tinytensor::Device::Vulkan);
+                                                      {1, 3}, photara_tensor::Device::Vulkan);
     auto raw_rotations =
-        tinytensor::Tensor::from_vector(scene.rotation, {1, 4}, tinytensor::Device::Vulkan);
-    auto raw_opacity = tinytensor::Tensor::from_vector(
+        photara_tensor::Tensor::from_vector(scene.rotation, {1, 4}, photara_tensor::Device::Vulkan);
+    auto raw_opacity = photara_tensor::Tensor::from_vector(
         std::vector<float>{std::log(scene.opacity[0] / (1.0F - scene.opacity[0]))}, {1},
-        tinytensor::Device::Vulkan);
+        photara_tensor::Device::Vulkan);
     auto raw_filter =
-        tinytensor::Tensor::zeros({1}, tinytensor::Device::Vulkan, tinytensor::DataType::Float32);
-    tinytensor::vulkan::synchronize();
-    const auto splat_view = [](const tinytensor::Tensor& tensor) {
-        const auto view = tinytensor::vulkan::buffer_view(tensor);
+        photara_tensor::Tensor::zeros({1}, photara_tensor::Device::Vulkan, photara_tensor::DataType::Float32);
+    photara_tensor::vulkan::synchronize();
+    const auto splat_view = [](const photara_tensor::Tensor& tensor) {
+        const auto view = photara_tensor::vulkan::buffer_view(tensor);
         return splat_drender::vulkan::SplatBufferView{view.buffer, view.offset, view.bytes};
     };
     splat_drender::vulkan::SplatDeviceGaussians raw_model;
@@ -1370,7 +1370,7 @@ void tinytensor_interop_case() {
                 rel_l2(raw_forward.alpha, forward.alpha) < 2.0e-6 &&
                 rel_l2(raw_forward.median_depth, forward.median_depth) < 2.0e-6,
             "raw device model activation differs from the uploaded model");
-    std::cout << "tinytensor zero-copy backward: device=" << context.device_info().name
+    std::cout << "photara_tensor zero-copy backward: device=" << context.device_info().name
               << " gradients=" << got.size() << " rel_l2=" << rel_l2(got, reference)
               << " model_rel_l2=" << rel_l2(got_model, model_reference)
               << " photo_model_rel_l2=" << rel_l2(got_photo_model, photo_model_reference)
@@ -1438,7 +1438,7 @@ int main(int argc, char** argv) {
         ssim_flat_image_case();
         geometry_gradient_descent_case();
         optimizer_parity_case();
-        tinytensor_interop_case();
+        photara_tensor_interop_case();
         adopted_device_case();
         auto color_backward = pinhole_scene("pinhole-color", 24, 0.08F, false);
         color_backward.check_backward = true;

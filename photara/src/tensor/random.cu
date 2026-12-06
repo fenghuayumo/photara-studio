@@ -8,8 +8,9 @@
 #include <thrust/functional.h>
 #include <thrust/sort.h>
 #include <algorithm>
+#include <limits>
 
-namespace tinytensor::tensor_ops {
+namespace photara_tensor::tensor_ops {
 namespace {
 using Engine = curandStatePhilox4_32_10_t;
 using Seed = unsigned long long;
@@ -75,7 +76,8 @@ void launch_multinomial(const float* weights, int64_t* dst, unsigned long n,
     auto policy = thrust::cuda::par.on(stream);
     if (replacement) {
         thrust::transform_inclusive_scan(policy, weights, weights + n, keys,
-            [] __device__(float w) { return static_cast<double>(w); }, thrust::plus<double>{});
+            [] __device__(float w) -> double { return static_cast<double>(w); },
+            thrust::plus<double>{});
         draw(count, seed, stream, [=] __device__(size_t i, Engine& rng) {
             const double point = (1.0 - curand_uniform_double(&rng)) * keys[n - 1];
             size_t lo = 0, hi = n;
@@ -92,7 +94,8 @@ void launch_multinomial(const float* weights, int64_t* dst, unsigned long n,
     // Ordering independent exponential arrival times samples weighted items without replacement.
     ::photara::tensor::DeviceScratch<int64_t> indices(n, stream);
     draw(n, seed, stream, [=] __device__(size_t i, Engine& rng) {
-        keys[i] = weights[i] > 0 ? -log(curand_uniform_double(&rng)) / weights[i] : HUGE_VAL;
+        keys[i] = weights[i] > 0 ? -log(curand_uniform_double(&rng)) / weights[i]
+                                 : std::numeric_limits<double>::infinity();
     });
     thrust::sequence(policy, indices.get(), indices.get() + n, int64_t{0});
     thrust::sort_by_key(policy, keys, keys + n, indices.get());

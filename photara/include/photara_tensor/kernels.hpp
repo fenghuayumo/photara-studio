@@ -1,13 +1,13 @@
 #pragma once
-#include "core/cuda_runtime_api.hpp"
-#include "core/data_types.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
+#include "photara_tensor/types.hpp"
 #include <stdexcept>
 #include <vector>
 
-namespace tinytensor {
+namespace photara_tensor {
 enum class ReduceOp : uint8_t;
 namespace tensor_ops {
-#ifdef TINYTENSOR_NO_CUDA
+#ifdef PHOTARA_TENSOR_NO_CUDA
 #define PHOTARA_KERNEL(name, args)                                                                 \
     inline void name args {                                                                        \
         throw std::runtime_error("CUDA tensor backend unavailable");                               \
@@ -114,4 +114,4 @@ PHOTARA_KERNEL(
      cudaStream_t stream));
 #undef PHOTARA_KERNEL
 } // namespace tensor_ops
-} // namespace tinytensor
+} // namespace photara_tensor

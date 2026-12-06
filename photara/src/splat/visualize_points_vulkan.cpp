@@ -1,7 +1,7 @@
 #include "visualize_diagnostics.hpp"
 #include "visualize_points.hlsl.embedded.hpp"
 #include "photara_vk/photara_vk.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 #include <array>
 #include <cmath>
 #include <limits>
@@ -19,14 +19,14 @@ struct Backend {
     photara::vk::ComputePipeline pipeline;
     photara::vk::CommandEncoder encoder;
     Backend() {
-        auto h = tinytensor::vulkan::device_handles();
+        auto h = photara_tensor::vulkan::device_handles();
         photara::vk::ExternalDevice e;
         e.instance = h.instance;
         e.physical = h.physical_device;
         e.device = h.device;
         e.queue = h.queue;
         e.queue_family = h.queue_family;
-        e.enabled.push_descriptors = tinytensor::vulkan::device_info().push_descriptors;
+        e.enabled.push_descriptors = photara_tensor::vulkan::device_info().push_descriptors;
         device = photara::vk::Device::adopt(e);
         pipeline = device.create_compute(
             std::as_bytes(std::span{visualize_points_hlsl_spv}), 5, sizeof(Push));
@@ -34,12 +34,12 @@ struct Backend {
     }
 };
 } // namespace
-tinytensor::Tensor visualize_points_vulkan(
+photara_tensor::Tensor visualize_points_vulkan(
     const GaussianModel& model,
     const Camera& c,
     const VisualizeOptions& o) {
-    using tinytensor::Tensor;
-    constexpr auto vk = tinytensor::Device::Vulkan;
+    using photara_tensor::Tensor;
+    constexpr auto vk = photara_tensor::Device::Vulkan;
     const std::uint64_t pixels = std::uint64_t(c.width) * c.height;
     if (!pixels || pixels > std::numeric_limits<unsigned>::max() / 4 ||
         model.size() > std::numeric_limits<unsigned>::max() / 48 ||
@@ -48,7 +48,7 @@ tinytensor::Tensor visualize_points_vulkan(
         !std::isfinite(o.rasterization.near_plane) || o.rasterization.near_plane < 0)
         throw std::invalid_argument("Invalid Vulkan points camera, size, or SH degree");
     for (const auto* t : {&model.means, &model.sh})
-        if (!t->is_valid() || t->device() != vk || t->dtype() != tinytensor::DataType::Float32 ||
+        if (!t->is_valid() || t->device() != vk || t->dtype() != photara_tensor::DataType::Float32 ||
             !t->is_contiguous())
             throw std::invalid_argument("Vulkan points requires contiguous float32 tensors");
     if (model.means.numel() != model.size() * 3 || model.sh.shape().rank() != 3 ||
@@ -79,12 +79,12 @@ tinytensor::Tensor visualize_points_vulkan(
     std::array<photara::vk::BufferBinding, 5> bindings;
     const std::array tensors{model.means, model.sh, camera, accum, output};
     for (unsigned i = 0; i < 5; ++i) {
-        auto v = tinytensor::vulkan::buffer_view(tensors[i]);
+        auto v = photara_tensor::vulkan::buffer_view(tensors[i]);
         p.offsets[i] = unsigned(v.offset / 4);
         bindings[i] = {v.buffer, 0, v.offset + v.bytes};
     }
     static thread_local Backend b;
-    tinytensor::vulkan::synchronize();
+    photara_tensor::vulkan::synchronize();
     auto dispatch = [&](unsigned n) {
         auto groups = (n + 255) / 256;
         b.encoder.dispatch(

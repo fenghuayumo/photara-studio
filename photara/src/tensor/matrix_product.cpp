@@ -1,12 +1,12 @@
 #include "photara_tensor/tensor.hpp"
 #include "photara_tensor/kernels.hpp"
-#ifdef TINYTENSOR_HAS_VULKAN
-#include "vulkan/ops.hpp"
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+#include "photara_tensor/vulkan/ops.hpp"
 #endif
 
 #include <Eigen/Core>
 
-namespace tinytensor {
+namespace photara_tensor {
 namespace {
 
 // Inputs have a matrix on their last two axes. A missing batch axis
@@ -26,7 +26,7 @@ Tensor multiply_matrices(const Tensor& left, const Tensor& right) {
     if (shape.elements() == 0 || inner == 0)
         return Tensor::zeros(shape, left.device(), DataType::Float32);
 
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (left.device() == Device::Vulkan)
         return vulkan::matmul(left, right, false, batches);
 #endif
@@ -86,4 +86,4 @@ Tensor Tensor::bmm(const Tensor& rhs) const {
 Tensor Tensor::dot(const Tensor& rhs) const {
     return ndim() == 1 && rhs.ndim() == 1 ? matmul(rhs) : Tensor{};
 }
-} // namespace tinytensor
+} // namespace photara_tensor

@@ -4,9 +4,9 @@
 #include "training_data_loader.hpp"
 #include "ops.hpp"
 #include "checkpoint.hpp"
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
 #include "geometry_vulkan.hpp"
-#include "vulkan/ops.hpp"
+#include "photara_tensor/vulkan/ops.hpp"
 #endif
 #include "io/image.hpp"
 #include <chrono>
@@ -20,7 +20,7 @@
 #include <thread>
 
 using namespace photara::splat;
-using tinytensor::Tensor;
+using photara_tensor::Tensor;
 namespace {
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 void close(float a, float b) { if (!std::isfinite(a) || std::abs(a-b) > 2e-5F) {
@@ -91,7 +91,7 @@ void native_priors() {
     // Delete only the known files created by this fixture.
     std::filesystem::remove(directory/"native.prior");std::filesystem::remove(source);std::filesystem::remove(directory);
 }
-void losses(tinytensor::Device device, photara::CameraModel camera_model=photara::CameraModel::pinhole) {
+void losses(photara_tensor::Device device, photara::CameraModel camera_model=photara::CameraModel::pinhole) {
     constexpr std::size_t n = 64;
     std::vector<float> d(n,4.5F), td(n,4.F), normal(3*n), target(3*n), mask(n,1.F);
     for (std::size_t i=0;i<n;++i) { normal[2*n+i]=-.9F; target[i]=-.6F; target[2*n+i]=-.8F; }
@@ -107,7 +107,7 @@ void losses(tinytensor::Device device, photara::CameraModel camera_model=photara
     view.normal=Tensor::from_vector(target,{3,8,8},device); view.mask=Tensor::from_vector(mask,{8,8},device);
     view.has_mask=true;
     for (const auto weights : {std::pair{0.F,0.F},std::pair{.05F,0.F},std::pair{0.F,.02F},std::pair{.05F,.02F}}) {
-        std::cout << "Checking " << (device==tinytensor::Device::CUDA?"CUDA":"Vulkan")
+        std::cout << "Checking " << (device==photara_tensor::Device::CUDA?"CUDA":"Vulkan")
             << " lambda_d=" << weights.first << " lambda_n=" << weights.second << '\n';
         TrainingOptions options; options.photometric_weight=0; options.lambda_d=weights.first;
         options.lambda_n=weights.second; options.use_mask=true;
@@ -149,9 +149,9 @@ void losses(tinytensor::Device device, photara::CameraModel camera_model=photara
     close(inactive.depth_value,0); close(inactive.normal_value,0); close(inactive.total,0);
     check(!inactive.depth.is_valid() && !inactive.normal.is_valid(),
         "Inactive priors allocated geometry gradients during warmup");
-    std::cout << "Prior loss/gradient checks passed on " << (device==tinytensor::Device::CUDA?"CUDA":"Vulkan") << '\n';
+    std::cout << "Prior loss/gradient checks passed on " << (device==photara_tensor::Device::CUDA?"CUDA":"Vulkan") << '\n';
 }
-void parameter_gradients(tinytensor::Device device, photara::CameraModel camera_model=photara::CameraModel::pinhole) {
+void parameter_gradients(photara_tensor::Device device, photara::CameraModel camera_model=photara::CameraModel::pinhole) {
     // Audit the complete AI loss -> rasterizer -> Gaussian parameter chain.
     // A rotated camera and overlapping anisotropic splats exercise camera
     // coordinates, normal blending, median depth and opacity derivatives.
@@ -238,7 +238,7 @@ void parameter_gradients(tinytensor::Device device, photara::CameraModel camera_
             }
         }
         const double relative_error=std::sqrt(error2/std::max(numeric2,1e-20));
-        std::cout<<"Prior parameter FD backend="<<(device==tinytensor::Device::CUDA?"CUDA":"Vulkan")
+        std::cout<<"Prior parameter FD backend="<<(device==photara_tensor::Device::CUDA?"CUDA":"Vulkan")
             <<" mode="<<mode<<" relative_l2="<<relative_error<<'\n';
         check(relative_error<.02,"Prior parameter gradient relative error exceeded two percent");
         check(dot>0,"Prior gradient is not a descent direction");
@@ -276,7 +276,7 @@ void prefetch_image_parity() {
         "Background packing changed RGB or mask pixels");
 }
 
-void packed_priors(tinytensor::Device device = tinytensor::Device::CUDA) {
+void packed_priors(photara_tensor::Device device = photara_tensor::Device::CUDA) {
     const auto directory = std::filesystem::temp_directory_path() /
         ("photara-packed-prior-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(directory);
@@ -304,12 +304,12 @@ void packed_priors(tinytensor::Device device = tinytensor::Device::CUDA) {
     check(packed.depth == prior.depth && packed.normals.size() == count, "Packed prior shape/depth");
     auto words = Tensor::from_vector(packed.normals, {17, 33}, device);
     Tensor normal_image;
-    if (device == tinytensor::Device::CUDA)
+    if (device == photara_tensor::Device::CUDA)
         normal_image = detail::decode_packed_training_normals(words, 33, 17);
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
     else {
         normal_image = Tensor::empty({3, 17, 33}, device);
-        tinytensor::vulkan::unpack_training_normals(words, normal_image);
+        photara_tensor::vulkan::unpack_training_normals(words, normal_image);
     }
 #endif
     const auto decoded = normal_image.to_vector();
@@ -329,7 +329,7 @@ void packed_priors(tinytensor::Device device = tinytensor::Device::CUDA) {
     check(std::filesystem::file_size(encoded_path) < std::filesystem::file_size(path), "Packed cache did not shrink");
     {
         options.lambda_d = options.lambda_n = .01F;
-        options.backend = device == tinytensor::Device::CUDA ? TrainingBackend::cuda : TrainingBackend::vulkan;
+        options.backend = device == photara_tensor::Device::CUDA ? TrainingBackend::cuda : TrainingBackend::vulkan;
         options.prior_directory = directory;
         options.adaptive_training_cache = false;
         options.training_device_cache_bytes = 1024 * 1024;
@@ -340,7 +340,7 @@ void packed_priors(tinytensor::Device device = tinytensor::Device::CUDA) {
         check(loader.get(0).normal.to_vector() == decoded, "Packed resident normal decode changed");
         check(loader.get(0).normal.to_vector() == decoded && loader.stats().device_hits > 0,
               "Packed device cache did not retain the encoded normals");
-        if (device == tinytensor::Device::CUDA) {
+        if (device == photara_tensor::Device::CUDA) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         do {
             loader.prefetch(1);
@@ -475,7 +475,7 @@ void cache() {
     // with the same options as the supervised training run.
     options.prior_directory=directory/"missing-held-out-cache";
     GaussianModel model;
-    const auto device=tinytensor::Device::CUDA;
+    const auto device=photara_tensor::Device::CUDA;
     model.means=Tensor::from_vector(std::vector<float>{0,0,4},{1,3},device);
     model.log_scales=Tensor::from_vector(std::vector<float>{-2,-2,-2},{1,3},device);
     model.quaternions=Tensor::from_vector(std::vector<float>{1,0,0,0},{1,4},device);
@@ -490,19 +490,19 @@ void cache() {
 int main(int argc, char** argv) {
     try {
         if (argc == 1) {
-            prefetch_image_parity(); native_priors(); cache(); packed_priors(); losses(tinytensor::Device::CUDA);
-            losses(tinytensor::Device::CUDA,photara::CameraModel::opencv_fisheye);
-            losses(tinytensor::Device::CUDA,photara::CameraModel::equirectangular); parameter_gradients(tinytensor::Device::CUDA);
-            parameter_gradients(tinytensor::Device::CUDA,photara::CameraModel::opencv_fisheye);
-            parameter_gradients(tinytensor::Device::CUDA,photara::CameraModel::equirectangular);
+            prefetch_image_parity(); native_priors(); cache(); packed_priors(); losses(photara_tensor::Device::CUDA);
+            losses(photara_tensor::Device::CUDA,photara::CameraModel::opencv_fisheye);
+            losses(photara_tensor::Device::CUDA,photara::CameraModel::equirectangular); parameter_gradients(photara_tensor::Device::CUDA);
+            parameter_gradients(photara_tensor::Device::CUDA,photara::CameraModel::opencv_fisheye);
+            parameter_gradients(photara_tensor::Device::CUDA,photara::CameraModel::equirectangular);
         } else if (argc == 2 && std::string_view(argv[1]) == "--vulkan") {
-#if defined(TINYTENSOR_HAS_VULKAN)
-            packed_priors(tinytensor::Device::Vulkan);
-            losses(tinytensor::Device::Vulkan,photara::CameraModel::opencv_fisheye);
-            losses(tinytensor::Device::Vulkan,photara::CameraModel::equirectangular);
-            losses(tinytensor::Device::Vulkan); parameter_gradients(tinytensor::Device::Vulkan);
-            parameter_gradients(tinytensor::Device::Vulkan,photara::CameraModel::opencv_fisheye);
-            parameter_gradients(tinytensor::Device::Vulkan,photara::CameraModel::equirectangular);
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+            packed_priors(photara_tensor::Device::Vulkan);
+            losses(photara_tensor::Device::Vulkan,photara::CameraModel::opencv_fisheye);
+            losses(photara_tensor::Device::Vulkan,photara::CameraModel::equirectangular);
+            losses(photara_tensor::Device::Vulkan); parameter_gradients(photara_tensor::Device::Vulkan);
+            parameter_gradients(photara_tensor::Device::Vulkan,photara::CameraModel::opencv_fisheye);
+            parameter_gradients(photara_tensor::Device::Vulkan,photara::CameraModel::equirectangular);
 #else
             throw std::runtime_error("Vulkan is unavailable in this build");
 #endif

@@ -1,7 +1,7 @@
 #pragma once
 #include "splat/rasterizer.hpp"
 #include "../src/splat/photometric_loss.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 #include <algorithm>
 #include <numeric>
 #include <map>
@@ -9,8 +9,8 @@
 
 namespace gut_validation {
 using namespace photara::splat;
-using tinytensor::Device;
-using tinytensor::Tensor;
+using photara_tensor::Device;
+using photara_tensor::Tensor;
 inline std::map<std::string,std::pair<double,double>> parity_errors;
 
 inline void compare(const char* name, const std::vector<float>& a,
@@ -110,7 +110,7 @@ inline void finite_difference(GaussianModel model, const Camera& camera, Rasteri
 }
 
 inline void run() {
-    require(tinytensor::vulkan::available(), "GUT Vulkan validation needs a Vulkan device");
+    require(photara_tensor::vulkan::available(), "GUT Vulkan validation needs a Vulkan device");
     for(unsigned mode : {0U,1U,3U,4U}) for(bool filter : {false,true}) {
         std::cout<<"GUT parity camera="<<mode<<" filter="<<filter<<std::endl;
         Camera camera;camera.width=35;camera.height=29;camera.fx=24;camera.fy=25;camera.cx=17;camera.cy=14;

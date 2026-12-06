@@ -18,38 +18,38 @@ struct AdcNoiseOptions {
 };
 
 void accumulate_densification_stats_cuda(
-    const tinytensor::Tensor& refine_weight,
-    const tinytensor::Tensor& visibility,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& refine_weight,
+    const photara_tensor::Tensor& visibility,
+    const photara_tensor::Tensor& radii,
     DensificationStats& stats,
     const AdcStatsOptions& options,
-    const tinytensor::Tensor& geometry_gradient,
-    const tinytensor::Tensor& image_error,
-    const tinytensor::Tensor& normalized_size);
+    const photara_tensor::Tensor& geometry_gradient,
+    const photara_tensor::Tensor& image_error,
+    const photara_tensor::Tensor& normalized_size);
 void inject_adc_noise_cuda(
     GaussianModel& model,
-    const tinytensor::Tensor& visibility,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& visibility,
+    const photara_tensor::Tensor& radii,
     const AdcNoiseOptions& options);
 
 void accumulate_densification_stats_vulkan(
-    const tinytensor::Tensor& refine_weight,
-    const tinytensor::Tensor& visibility,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& refine_weight,
+    const photara_tensor::Tensor& visibility,
+    const photara_tensor::Tensor& radii,
     DensificationStats& stats,
     const AdcStatsOptions& options,
-    const tinytensor::Tensor& geometry_gradient,
-    const tinytensor::Tensor& image_error,
-    const tinytensor::Tensor& normalized_size);
+    const photara_tensor::Tensor& geometry_gradient,
+    const photara_tensor::Tensor& image_error,
+    const photara_tensor::Tensor& normalized_size);
 
 void inject_adc_revised_noise_vulkan(
     GaussianModel&,
-    const tinytensor::Tensor& visibility,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& visibility,
+    const photara_tensor::Tensor& radii,
     const AdcNoiseOptions&);
 void inject_adc_noise_vulkan(
     GaussianModel& model,
-    const tinytensor::Tensor& visibility,
+    const photara_tensor::Tensor& visibility,
     const AdcNoiseOptions& options);
 
 } // namespace photara::splat::detail

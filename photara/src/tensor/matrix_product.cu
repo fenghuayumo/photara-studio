@@ -7,7 +7,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace tinytensor::tensor_ops {
+namespace photara_tensor::tensor_ops {
 namespace {
 
 void check(cublasStatus_t status) {
@@ -106,4 +106,4 @@ void launch_diag(const float* diagonal, float* out, size_t n, cudaStream_t strea
 void launch_extract_diag(const float* matrix, float* out, size_t n, cudaStream_t stream) {
     for_elements(n, stream, [=] __device__(size_t i) { out[i] = matrix[i * n + i]; });
 }
-} // namespace tinytensor::tensor_ops
+} // namespace photara_tensor::tensor_ops

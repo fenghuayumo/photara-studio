@@ -79,11 +79,11 @@ GaussianModel transform_gaussians(const GaussianModel& model, const GaussianTran
 GaussianModel load_gaussians(
     const std::filesystem::path& path,
     GaussianFormat format = GaussianFormat::auto_detect,
-    tinytensor::Device device = tinytensor::Device::CUDA);
+    photara_tensor::Device device = photara_tensor::Device::CUDA);
 
 inline GaussianModel load_gaussians(
     const std::filesystem::path& path,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     return load_gaussians(path, GaussianFormat::auto_detect, device);
 }
 

@@ -8,7 +8,7 @@ CudaVulkanPreview::CudaVulkanPreview(const CudaVulkanPreviewOptions&) {
 CudaVulkanPreview::~CudaVulkanPreview() = default;
 CudaVulkanPreview::CudaVulkanPreview(CudaVulkanPreview&&) noexcept = default;
 CudaVulkanPreview& CudaVulkanPreview::operator=(CudaVulkanPreview&&) noexcept = default;
-void CudaVulkanPreview::submit(const tinytensor::Tensor&, std::uint32_t, std::uint32_t) {
+void CudaVulkanPreview::submit(const photara_tensor::Tensor&, std::uint32_t, std::uint32_t) {
     throw std::runtime_error("CUDA/Vulkan interop is unavailable in this build");
 }
 std::uint64_t CudaVulkanPreview::frame_count() const noexcept { return 0; }

@@ -1,4 +1,4 @@
-#include "vulkan/runtime/runtime.hpp"
+#include "photara_tensor/vulkan/runtime/runtime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -50,7 +50,7 @@
 #include "strided_copy.hlsl.embedded.hpp"
 #include "unpack_rgba.hlsl.embedded.hpp"
 
-namespace tinytensor::vulkan::runtime {
+namespace photara_tensor::vulkan::runtime {
 namespace {
 
 constexpr std::size_t kMinBufferBytes = 16;
@@ -503,8 +503,8 @@ Context::Context() {
     adopt_runtime();
     create_pools();
     // Recycled buffers are held up to this budget; override with
-    // TINYTENSOR_VULKAN_POOL_BYTES for a workload with much larger tensors.
-    const std::uint32_t pool_budget_override = env_u32("TINYTENSOR_VULKAN_POOL_BYTES").value_or(0);
+    // PHOTARA_TENSOR_VULKAN_POOL_BYTES for a workload with much larger tensors.
+    const std::uint32_t pool_budget_override = env_u32("PHOTARA_TENSOR_VULKAN_POOL_BYTES").value_or(0);
     const std::size_t adaptive_budget = static_cast<std::size_t>(
         std::min<VkDeviceSize>(device_local_heap_bytes(physical_) / 32, kMaxPoolBudgetBytes));
     pool_budget_bytes_ = pool_budget_override != 0
@@ -514,10 +514,10 @@ Context::Context() {
     dummy_ =
         std::make_unique<Buffer>(physical_, device_, kMinBufferBytes, MemoryKind::device_local);
     create_pipelines();
-    op_profile_.enabled = env_flag("TINYTENSOR_VULKAN_PROFILE_OPS");
+    op_profile_.enabled = env_flag("PHOTARA_TENSOR_VULKAN_PROFILE_OPS");
     if (op_profile_.enabled) {
         op_profile_.interval =
-            std::max(1U, env_u32_or("TINYTENSOR_VULKAN_PROFILE_OPS_INTERVAL", 200));
+            std::max(1U, env_u32_or("PHOTARA_TENSOR_VULKAN_PROFILE_OPS_INTERVAL", 200));
         create_op_profile_locked();
     }
 }
@@ -527,13 +527,13 @@ Context::~Context() {
 }
 
 void Context::create_instance() {
-    validation_ = env_flag("TINYTENSOR_VULKAN_VALIDATION");
+    validation_ = env_flag("PHOTARA_TENSOR_VULKAN_VALIDATION");
     std::vector<const char*> layers;
     std::vector<const char*> extensions;
     if (validation_) {
         if (!has_instance_layer("VK_LAYER_KHRONOS_validation")) {
             throw std::runtime_error(
-                "TINYTENSOR_VULKAN_VALIDATION is set but the validation layer is missing");
+                "PHOTARA_TENSOR_VULKAN_VALIDATION is set but the validation layer is missing");
         }
         layers.push_back("VK_LAYER_KHRONOS_validation");
         if (has_instance_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
@@ -548,9 +548,9 @@ void Context::create_instance() {
 #endif
 
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    app.pApplicationName = "tinytensor";
+    app.pApplicationName = "photara_tensor";
     app.applicationVersion = VK_MAKE_API_VERSION(0, 1, 0, 0);
-    app.pEngineName = "tinytensor";
+    app.pEngineName = "photara_tensor";
     app.engineVersion = VK_MAKE_API_VERSION(0, 1, 0, 0);
     app.apiVersion = VK_API_VERSION_1_2;
 
@@ -640,9 +640,9 @@ void Context::pick_device() {
         if (physical_ == VK_NULL_HANDLE) {
             throw std::runtime_error("No Vulkan device matches PHOTARA_VULKAN_DEVICE_UUID");
         }
-    } else if (const auto index = env_u32("TINYTENSOR_VULKAN_DEVICE")) {
+    } else if (const auto index = env_u32("PHOTARA_TENSOR_VULKAN_DEVICE")) {
         if (*index >= count) {
-            throw std::out_of_range("TINYTENSOR_VULKAN_DEVICE is out of range");
+            throw std::out_of_range("PHOTARA_TENSOR_VULKAN_DEVICE is out of range");
         }
         physical_ = devices[*index];
     } else {
@@ -669,7 +669,7 @@ void Context::pick_device() {
         properties.limits.maxComputeWorkGroupSize[0] < 256 ||
         properties.limits.maxPushConstantsSize < 128) {
         throw std::runtime_error(
-            "The selected Vulkan device cannot run TinyTensor compute shaders");
+            "The selected Vulkan device cannot run Photara Tensor compute shaders");
     }
 
     VkPhysicalDeviceSubgroupProperties subgroup{
@@ -714,7 +714,7 @@ void Context::create_device() {
     // from every tensor op.  This matters much more than shader time for the
     // small, numerous elementwise ops in an optimizer/backward pass.  Keep the
     // descriptor-pool path below as a portability fallback and as an A/B knob.
-    push_descriptors_ = !env_flag("TINYTENSOR_VULKAN_DISABLE_PUSH_DESCRIPTORS") &&
+    push_descriptors_ = !env_flag("PHOTARA_TENSOR_VULKAN_DISABLE_PUSH_DESCRIPTORS") &&
                         has_device_extension(physical_, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
     if (push_descriptors_) {
         extensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
@@ -808,10 +808,10 @@ void Context::adopt_runtime() {
     // scheduling. Normal execution can record ahead without recycling an
     // in-flight command buffer or its host-written upload staging.
     compute_slot_count_ =
-        env_flag("TINYTENSOR_VULKAN_PROFILE_OPS")
+        env_flag("PHOTARA_TENSOR_VULKAN_PROFILE_OPS")
             ? 1u
             : std::clamp<std::size_t>(
-                  env_u32("TINYTENSOR_VULKAN_COMPUTE_SLOTS").value_or(kComputeSlotCount), 1u,
+                  env_u32("PHOTARA_TENSOR_VULKAN_COMPUTE_SLOTS").value_or(kComputeSlotCount), 1u,
                   kComputeSlotCount);
     for (std::size_t i = 0; i < compute_slot_count_; ++i)
         compute_slots_[i].encoder = runtime_.encoder(photara::vk::BarrierPolicy::none);
@@ -891,10 +891,10 @@ void Context::destroy() {
         }
         op_profile_.enabled = false;
     }
-    if (env_flag("TINYTENSOR_VULKAN_PROFILE_BATCHES")) {
+    if (env_flag("PHOTARA_TENSOR_VULKAN_PROFILE_BATCHES")) {
         std::fprintf(
             stderr,
-            "tinytensor_vulkan_compute_slots=%zu retired_batches=%llu "
+            "photara_tensor_vulkan_compute_slots=%zu retired_batches=%llu "
             "fence_wait_ms=%.3f\n",
             compute_slot_count_, static_cast<unsigned long long>(op_profile_.batches),
             op_profile_.wait_ms);
@@ -1140,7 +1140,7 @@ void Context::create_op_profile_locked() {
     op_profile_.period = properties.limits.timestampPeriod;
     if (op_profile_.valid_bits == 0) {
         std::fprintf(
-            stderr, "tinytensor_vulkan_op_profile disabled: queue has timestampValidBits=0\n");
+            stderr, "photara_tensor_vulkan_op_profile disabled: queue has timestampValidBits=0\n");
         op_profile_.enabled = false;
         return;
     }
@@ -1185,7 +1185,7 @@ void Context::collect_op_profile_locked() {
 void Context::report_op_profile_locked() {
     const std::uint32_t flushes = op_profile_.flushes;
     std::fprintf(
-        stderr, "tinytensor_vulkan_op_profile flushes=%u cumulative_from_start=1\n", flushes);
+        stderr, "photara_tensor_vulkan_op_profile flushes=%u cumulative_from_start=1\n", flushes);
     const std::size_t slots = op_profile_.calls.size();
     double total_ms = 0.0;
     for (std::size_t slot = 0; slot < slots; ++slot)
@@ -1211,7 +1211,7 @@ void Context::report_op_profile_locked() {
     std::fprintf(stderr, "  %-16s calls=%-8s total_ms=%-9.4f\n", "TOTAL", "-", total_ms);
     std::fprintf(
         stderr,
-        "tinytensor_vulkan_batches batches=%llu dispatches=%llu "
+        "photara_tensor_vulkan_batches batches=%llu dispatches=%llu "
         "gpu_busy_ms=%.1f fence_wait_ms=%.1f\n",
         static_cast<unsigned long long>(op_profile_.batches),
         static_cast<unsigned long long>(op_profile_.dispatches), total_ms, op_profile_.wait_ms);
@@ -1532,9 +1532,9 @@ void Context::dispatch(
     }
 }
 
-} // namespace tinytensor::vulkan::runtime
+} // namespace photara_tensor::vulkan::runtime
 
-namespace tinytensor::vulkan {
+namespace photara_tensor::vulkan {
 
 bool available() {
     return runtime::Context::available();
@@ -1582,4 +1582,4 @@ void shutdown() {
     runtime::Context::shutdown();
 }
 
-} // namespace tinytensor::vulkan
+} // namespace photara_tensor::vulkan

@@ -18,8 +18,8 @@ LossGradients compute_step_loss(
     bool allocate_geometry_gradients,
     bool ai_prior_active,
     bool owned_color_gradient) {
-#if defined(TINYTENSOR_HAS_VULKAN)
-    if (target.rgb.device() == tinytensor::Device::Vulkan)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (target.rgb.device() == photara_tensor::Device::Vulkan)
         return compute_step_loss_vulkan(
             rasterizer, rendered, loss_render, target, geometry_target, options, report_progress,
             depth_normal_active, allocate_geometry_gradients, ai_prior_active,
@@ -29,9 +29,9 @@ LossGradients compute_step_loss(
         loss_render, geometry_target, options, report_progress, depth_normal_active,
         allocate_geometry_gradients, ai_prior_active);
 }
-tinytensor::Tensor normal_features_from_smallest_axis(const GaussianModel& model) {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (model.means.device() == tinytensor::Device::Vulkan)
+photara_tensor::Tensor normal_features_from_smallest_axis(const GaussianModel& model) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (model.means.device() == photara_tensor::Device::Vulkan)
         return normal_features_from_smallest_axis_vulkan(model);
 #endif
     const ActivatedParameters activated = activate_parameters(model);
@@ -53,7 +53,7 @@ tinytensor::Tensor normal_features_from_smallest_axis(const GaussianModel& model
         // GaussianWrapping resets the learnable orientation sign to zero.
         features[4 * index + 3] = 0.F;
     }
-    return tinytensor::Tensor::from_vector(
+    return photara_tensor::Tensor::from_vector(
         features, {model.size(), std::size_t{4}}, model.means.device());
 }
 
@@ -62,7 +62,7 @@ void configure_training_raster(
     const TrainingOptions& options_,
     const TrainingView& target,
     bool owned_color) {
-    const bool vulkan_backend = target.rgb.device() == tinytensor::Device::Vulkan;
+    const bool vulkan_backend = target.rgb.device() == photara_tensor::Device::Vulkan;
     raster_options.copy_attachments = !vulkan_backend || owned_color;
     raster_options.copy_color_only = vulkan_backend && owned_color;
     raster_options.copy_alpha =
@@ -76,20 +76,20 @@ RenderResult render_normal_field(
     RenderResult& primary,
     const Camera& camera,
     RasterizeOptions options) {
-    if (model.means.device() == tinytensor::Device::Vulkan) {
+    if (model.means.device() == photara_tensor::Device::Vulkan) {
         options.reuse_projection = true;
         return rasterizer.forward(model, camera, options);
     }
     return rasterizer.forward_colors(model, primary, options.colors_precomp);
 }
-tinytensor::Tensor reference_color_gradient(
+photara_tensor::Tensor reference_color_gradient(
     const Rasterizer& rasterizer,
     const RenderResult& rendered,
     const RenderResult& teacher,
     const TrainingView& target,
     const TrainingOptions& options) {
-    if (target.rgb.device() == tinytensor::Device::Vulkan) {
-        tinytensor::Tensor gradient;
+    if (target.rgb.device() == photara_tensor::Device::Vulkan) {
+        photara_tensor::Tensor gradient;
         rasterizer.photometric_loss(
             rendered, teacher.color, target.mask,
             target.has_mask && (options.use_mask || target.mask_is_validity), options.ssim_weight,
@@ -111,7 +111,7 @@ void step_training_sh(
     unsigned active_sh_degree,
     const TrainingOptions& options_,
     unsigned iteration) {
-    const bool vulkan_backend = model.sh.device() == tinytensor::Device::Vulkan;
+    const bool vulkan_backend = model.sh.device() == photara_tensor::Device::Vulkan;
     const std::size_t full_sh_stride = model.sh.shape()[1] * 3;
     const float vulkan_sh_regularization =
         vulkan_backend && full_sh_stride > 3 && options_.sh_regularization_weight > 0.F

@@ -7,7 +7,7 @@ class CudaRasterizer {
     // Faster-GS / Speedy-Splat. Evaluates canonical colours, independent of
     // training residuals, and does not update parameters or Adam moments.
     // GaussianPOP sums the squared per-channel counterfactual deletion change.
-    tinytensor::Tensor pruning_scores(
+    photara_tensor::Tensor pruning_scores(
         const GaussianModel& model,
         const Camera& camera,
         RasterizeOptions options = {}, bool gaussian_pop = false) const;
@@ -24,33 +24,33 @@ class CudaRasterizer {
     RenderResult forward_colors(
         const GaussianModel& model,
         RenderResult& source,
-        const tinytensor::Tensor& colors_precomp) const;
+        const photara_tensor::Tensor& colors_precomp) const;
 
     ModelGradients backward(
         const GaussianModel& model,
         const RenderResult& rendered,
-        const tinytensor::Tensor& grad_color,
-        const tinytensor::Tensor& grad_alpha,
-        const tinytensor::Tensor& grad_depth,
-        const tinytensor::Tensor& grad_normal,
-        const tinytensor::Tensor& densify_map = {},
+        const photara_tensor::Tensor& grad_color,
+        const photara_tensor::Tensor& grad_alpha,
+        const photara_tensor::Tensor& grad_depth,
+        const photara_tensor::Tensor& grad_normal,
+        const photara_tensor::Tensor& densify_map = {},
         const SHAdamUpdate* sh_adam = nullptr,
         const StructureAdamUpdate* structure_adam = nullptr) const;
 
     DepthSampleResult sample_depth(
         const GaussianModel& model,
-        const tinytensor::Tensor& world_points,
+        const photara_tensor::Tensor& world_points,
         const Camera& camera,
         const RasterizeOptions& options = {}) const;
 
     DepthSampleGradients sample_depth_backward(
         const GaussianModel& model,
         const DepthSampleResult& sampled,
-        const tinytensor::Tensor& grad_camera_points) const;
+        const photara_tensor::Tensor& grad_camera_points) const;
 
     OccupancyResult evaluate_occupancy(
         const GaussianModel& model,
-        const tinytensor::Tensor& world_points,
+        const photara_tensor::Tensor& world_points,
         const Camera& camera,
         const RasterizeOptions& options = {}) const;
 
@@ -69,7 +69,7 @@ class CudaRasterizer {
     OccupancyResult evaluate_occupancy(
         OccupancyCache& cache,
         std::size_t camera_index,
-        const tinytensor::Tensor& world_points) const;
+        const photara_tensor::Tensor& world_points) const;
     OccupancyCacheStats occupancy_cache_stats(const OccupancyCache& cache) const;
 
     // Packed [N,2] xy pixel centres from the last forward, or null.

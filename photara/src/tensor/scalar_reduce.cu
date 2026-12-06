@@ -3,7 +3,7 @@
 #include <thrust/functional.h>
 #include <cfloat>
 
-namespace tinytensor::tensor_ops {
+namespace photara_tensor::tensor_ops {
 namespace {
 constexpr int threads = 256;
 template <class Combine>
@@ -78,4 +78,4 @@ void launch_warp_strided_reduce(
     cudaStream_t stream) {
     reduce(input, output, outer * inner, count, inner, op, stream);
 }
-} // namespace tinytensor::tensor_ops
+} // namespace photara_tensor::tensor_ops

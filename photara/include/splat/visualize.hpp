@@ -298,7 +298,7 @@ inline bool load_preview_camera_sidecar(
 // CUDA points/rings use a dedicated non-differentiable kernel.
 // Splat Depth/Normal converts geometry attachments on the model device;
 // automatic depth uses a 256-bin approximation of the 1st/99th percentiles.
-[[nodiscard]] tinytensor::Tensor visualize(
+[[nodiscard]] photara_tensor::Tensor visualize(
     const GaussianModel& model,
     const Camera& camera,
     const VisualizeOptions& options = {});

@@ -5,8 +5,8 @@
 namespace photara::splat::detail {
 
 void adam_step_cuda(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     float learning_rate,
     unsigned step,
@@ -28,8 +28,8 @@ void adam_step_structure_cuda(
     float minimum_log_scale,
     float maximum_log_scale);
 void adam_step_reduced_second_cuda(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     float learning_rate,
     unsigned step,
@@ -37,8 +37,8 @@ void adam_step_reduced_second_cuda(
     std::size_t row_stride,
     float secondary_learning_rate);
 void adam_step_active_prefix_cuda(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     float learning_rate,
     unsigned step,
@@ -47,10 +47,10 @@ void adam_step_active_prefix_cuda(
     std::size_t active_row_stride,
     float secondary_learning_rate);
 
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
 void adam_step_vulkan(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     float learning_rate,
     unsigned step,

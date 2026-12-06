@@ -2,7 +2,7 @@
 #include "photara_tensor/pointwise.hpp"
 #include "photara_tensor/stream.hpp"
 
-namespace tinytensor {
+namespace photara_tensor {
 Tensor Tensor::pointwise(vulkan::ElementwiseOp op, const Tensor* rhs, float scalar) const {
     using Operation = vulkan::ElementwiseOp;
     if (!is_valid())
@@ -14,7 +14,7 @@ Tensor Tensor::pointwise(vulkan::ElementwiseOp op, const Tensor* rhs, float scal
     const auto type = rhs ? promote_dtypes(dtype(), rhs->dtype()) : dtype();
     Tensor a = type == dtype() ? *this : to(type);
     Tensor b = !rhs ? Tensor{} : rhs->dtype() == type ? *rhs : rhs->to(type);
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan) {
         if (rhs)
             return vulkan::elementwise_binary(a, b, op);
@@ -43,7 +43,7 @@ Tensor Tensor::pointwise(vulkan::ElementwiseOp op, const Tensor* rhs, float scal
     auto apply = [&]<class T, class Out>() {
         ::photara::tensor::EvaluateAt<T, Out> operation{
             op, left.ptr<T>(), rhs ? right.ptr<T>() : nullptr, output.ptr<Out>(), static_cast<T>(scalar)};
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
         if (device() == Device::CUDA) {
             ::photara::tensor::evaluate_cuda(operation, output.numel(), stream);
             return;

@@ -486,7 +486,7 @@ void append_json_float_array(std::ostringstream& output, const std::vector<float
     const std::vector<float>& rotations,
     const std::vector<float>& opacities,
     const std::vector<float>& sh,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     if (count == 0 || degree > 3)
         throw std::runtime_error("Splat model has an unsupported point count or SH degree");
     const auto bases = static_cast<std::size_t>(degree + 1U) * (degree + 1U);
@@ -503,11 +503,11 @@ void append_json_float_array(std::ostringstream& output, const std::vector<float
         throw std::runtime_error("Decoded splat model contains non-finite values");
 
     GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(means, {count, 3U}, device);
-    model.log_scales = tinytensor::Tensor::from_vector(scales, {count, 3U}, device);
-    model.quaternions = tinytensor::Tensor::from_vector(rotations, {count, 4U}, device);
-    model.opacity_logits = tinytensor::Tensor::from_vector(opacities, {count, 1U}, device);
-    model.sh = tinytensor::Tensor::from_vector(sh, {count, bases, 3U}, device);
+    model.means = photara_tensor::Tensor::from_vector(means, {count, 3U}, device);
+    model.log_scales = photara_tensor::Tensor::from_vector(scales, {count, 3U}, device);
+    model.quaternions = photara_tensor::Tensor::from_vector(rotations, {count, 4U}, device);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(opacities, {count, 1U}, device);
+    model.sh = photara_tensor::Tensor::from_vector(sh, {count, bases, 3U}, device);
     model.sh_degree = degree;
     // SOG/SPZ do not carry Photara's optional normal field. Seed it from the
     // thinnest Gaussian axis so a subsequently extracted surface remains usable.
@@ -533,7 +533,7 @@ void append_json_float_array(std::ostringstream& output, const std::vector<float
                 columns[static_cast<std::size_t>(axis)][static_cast<std::size_t>(component)];
         normal_features[4U * index + 3U] = 1.F;
     }
-    model.normal_features = tinytensor::Tensor::from_vector(normal_features, {count, 4U}, device);
+    model.normal_features = photara_tensor::Tensor::from_vector(normal_features, {count, 4U}, device);
     return model;
 }
 
@@ -554,7 +554,7 @@ void validate_model_shape(const GaussianModel& model, std::size_t& count, std::s
 
 [[nodiscard]] GaussianModel load_sog(
     const std::filesystem::path& path,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     const SogAssets assets = read_sog_assets(path);
     std::istringstream json(assets.meta);
     ptree meta;
@@ -997,7 +997,7 @@ void append_bytes(Bytes& target, const std::uint8_t* source, const std::size_t c
     const Bytes& scales,
     const Bytes& rotations,
     const Bytes& sh,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     if (count == 0 || degree > 3 || fractional_bits > 23)
         throw std::runtime_error("Unsupported SPZ point count, degree, or precision");
     const auto bases = static_cast<std::size_t>(degree + 1U) * (degree + 1U);
@@ -1088,7 +1088,7 @@ void append_bytes(Bytes& target, const std::uint8_t* source, const std::size_t c
 
 [[nodiscard]] GaussianModel load_spz(
     const std::filesystem::path& path,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     const Bytes file = read_file(path);
     if (file.size() < 2)
         throw std::runtime_error("SPZ file is truncated");
@@ -1313,7 +1313,7 @@ void append_bytes(Bytes& target, const std::uint8_t* source, const std::size_t c
             for (std::size_t i = 0; i < count; ++i)
                 palette.labels[i] = static_cast<std::uint32_t>(i);
         } else {
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
             if (count > std::numeric_limits<unsigned>::max())
                 throw std::runtime_error("SOG Gaussian count exceeds Vulkan index range");
             palette = detail::cluster_sog_vulkan(
@@ -1531,9 +1531,9 @@ void bake_gaussian_3d_filter(GaussianModel& model) {
             opacity[i] = static_cast<float>(std::log(clamped / (1.0 - clamped)));
         }
         model.log_scales =
-            tinytensor::Tensor::from_vector(scales, {n, 3}, model.log_scales.device());
+            photara_tensor::Tensor::from_vector(scales, {n, 3}, model.log_scales.device());
         model.opacity_logits =
-            tinytensor::Tensor::from_vector(opacity, {n, 1}, model.opacity_logits.device());
+            photara_tensor::Tensor::from_vector(opacity, {n, 1}, model.opacity_logits.device());
     }
     model.filter_3d = {};
     model.filter_mode = model.filter_mode == SplatFilterMode::mip ? SplatFilterMode::mip_2d
@@ -1661,8 +1661,8 @@ GaussianModel transform_gaussians(const GaussianModel& model, const GaussianTran
         value += log_scale;
 
     GaussianModel placed;
-    placed.means = tinytensor::Tensor::from_vector(means, {count, 3U}, device);
-    placed.log_scales = tinytensor::Tensor::from_vector(scales, {count, 3U}, device);
+    placed.means = photara_tensor::Tensor::from_vector(means, {count, 3U}, device);
+    placed.log_scales = photara_tensor::Tensor::from_vector(scales, {count, 3U}, device);
     placed.quaternions = model.quaternions;
     if (rotated) {
         auto quaternions = model.quaternions.to_vector();
@@ -1678,7 +1678,7 @@ GaussianModel transform_gaussians(const GaussianModel& model, const GaussianTran
             quaternions[4 * i + 2] = r.y();
             quaternions[4 * i + 3] = r.z();
         }
-        placed.quaternions = tinytensor::Tensor::from_vector(quaternions, {count, 4U}, device);
+        placed.quaternions = photara_tensor::Tensor::from_vector(quaternions, {count, 4U}, device);
     }
     placed.opacity_logits = model.opacity_logits;
     placed.sh = model.sh;
@@ -1704,7 +1704,7 @@ GaussianModel transform_gaussians(const GaussianModel& model, const GaussianTran
                     sh[(n * bases + i) * 3 + c] = value;
                 }
             }
-        placed.sh = tinytensor::Tensor::from_vector(sh, {count, bases, 3U}, device);
+        placed.sh = photara_tensor::Tensor::from_vector(sh, {count, bases, 3U}, device);
     }
     if (rotated && model.normal_features.is_valid()) {
         auto normals = model.normal_features.to_vector();
@@ -1716,7 +1716,7 @@ GaussianModel transform_gaussians(const GaussianModel& model, const GaussianTran
             for (int axis = 0; axis < 3; ++axis)
                 normals[4 * i + axis] = result[axis];
         }
-        placed.normal_features = tinytensor::Tensor::from_vector(normals, {count, 4U}, device);
+        placed.normal_features = photara_tensor::Tensor::from_vector(normals, {count, 4U}, device);
     }
     placed.sh_degree = model.sh_degree;
     placed.render_method = model.render_method;
@@ -1727,7 +1727,7 @@ GaussianModel transform_gaussians(const GaussianModel& model, const GaussianTran
         auto filter = model.filter_3d.to_vector();
         for (float& value : filter)
             value *= transform.scale;
-        placed.filter_3d = tinytensor::Tensor::from_vector(filter, {count, 1U}, device);
+        placed.filter_3d = photara_tensor::Tensor::from_vector(filter, {count, 1U}, device);
     }
     return placed;
 }
@@ -1811,18 +1811,18 @@ GaussianModel merge_gaussians(const std::vector<GaussianModel>& models) {
         throw std::runtime_error("Merged Gaussian layout is inconsistent");
 
     GaussianModel merged;
-    merged.means = tinytensor::Tensor::from_vector(means, {total, 3U}, device);
-    merged.log_scales = tinytensor::Tensor::from_vector(scales, {total, 3U}, device);
-    merged.quaternions = tinytensor::Tensor::from_vector(rotations, {total, 4U}, device);
-    merged.opacity_logits = tinytensor::Tensor::from_vector(opacities, {total, 1U}, device);
-    merged.sh = tinytensor::Tensor::from_vector(sh, {total, max_bases, 3U}, device);
+    merged.means = photara_tensor::Tensor::from_vector(means, {total, 3U}, device);
+    merged.log_scales = photara_tensor::Tensor::from_vector(scales, {total, 3U}, device);
+    merged.quaternions = photara_tensor::Tensor::from_vector(rotations, {total, 4U}, device);
+    merged.opacity_logits = photara_tensor::Tensor::from_vector(opacities, {total, 1U}, device);
+    merged.sh = photara_tensor::Tensor::from_vector(sh, {total, max_bases, 3U}, device);
     merged.sh_degree = degree;
     merged.render_method = models.front().render_method;
     merged.filter_mode = models.front().filter_mode;
     if (all_normals)
-        merged.normal_features = tinytensor::Tensor::from_vector(normals, {total, 4U}, device);
+        merged.normal_features = photara_tensor::Tensor::from_vector(normals, {total, 4U}, device);
     if (all_filter)
-        merged.filter_3d = tinytensor::Tensor::from_vector(filter, {total, 1U}, device);
+        merged.filter_3d = photara_tensor::Tensor::from_vector(filter, {total, 1U}, device);
     return merged;
 }
 
@@ -1894,7 +1894,7 @@ void save_gaussians_with_progress(
 GaussianModel load_gaussians(
     const std::filesystem::path& path,
     GaussianFormat format,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     if (format == GaussianFormat::auto_detect) {
         if (path.filename() == "container_meta.yaml" ||
             (std::filesystem::is_directory(path) && std::filesystem::exists(path / "container_meta.yaml")))

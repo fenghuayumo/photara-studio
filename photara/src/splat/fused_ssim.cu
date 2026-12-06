@@ -2,7 +2,7 @@
 // Ported from fused-ssim/ssim.cu (MIT, Copyright (c) 2024 Rahul Goel).
 // The CUDA math and 11x11 Gaussian separable forward/backward kernels are kept
 // intact; only the PyTorch allocation/dispatch wrapper is replaced by
-// TinyTensor tensors and raw CUDA launch code.
+// Photara Tensor tensors and raw CUDA launch code.
 
 #include "fused_ssim.hpp"
 
@@ -471,13 +471,13 @@ __global__ void fused_l1_ssim_backward_kernel(
 } // namespace
 
 void cuda_backend::fused_l1_ssim_loss(
-    const tinytensor::Tensor& prediction,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     const bool mask_enabled,
     const float ssim_weight,
     const float photometric_weight,
-    tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& gradient,
     float* scalar_terms,
     const std::uint32_t width,
     const std::uint32_t height) {
@@ -486,19 +486,19 @@ void cuda_backend::fused_l1_ssim_loss(
     constexpr int channels = 3;
     const std::size_t count = static_cast<std::size_t>(channels) * width * height;
     const auto shape = prediction.shape();
-    auto dm_dmu1 = tinytensor::Tensor::empty(shape, tinytensor::Device::CUDA);
-    auto dm_dsigma1_sq = tinytensor::Tensor::empty(shape, tinytensor::Device::CUDA);
-    auto dm_dsigma12 = tinytensor::Tensor::empty(shape, tinytensor::Device::CUDA);
+    auto dm_dmu1 = photara_tensor::Tensor::empty(shape, photara_tensor::Device::CUDA);
+    auto dm_dsigma1_sq = photara_tensor::Tensor::empty(shape, photara_tensor::Device::CUDA);
+    auto dm_dsigma12 = photara_tensor::Tensor::empty(shape, photara_tensor::Device::CUDA);
     const std::size_t loss_block_count =
         ((width + k_block_x - 1) / k_block_x) * ((height + k_block_y - 1) / k_block_y);
-    tinytensor::Tensor loss_blocks;
+    photara_tensor::Tensor loss_blocks;
     if (scalar_terms != nullptr)
-        loss_blocks = tinytensor::Tensor::empty({loss_block_count}, tinytensor::Device::CUDA);
-    tinytensor::Tensor masked_prediction;
-    tinytensor::Tensor masked_target;
+        loss_blocks = photara_tensor::Tensor::empty({loss_block_count}, photara_tensor::Device::CUDA);
+    photara_tensor::Tensor masked_prediction;
+    photara_tensor::Tensor masked_target;
     if (mask_enabled) {
-        masked_prediction = tinytensor::Tensor::empty(shape, tinytensor::Device::CUDA);
-        masked_target = tinytensor::Tensor::empty(shape, tinytensor::Device::CUDA);
+        masked_prediction = photara_tensor::Tensor::empty(shape, photara_tensor::Device::CUDA);
+        masked_target = photara_tensor::Tensor::empty(shape, photara_tensor::Device::CUDA);
     }
 
     const char* graph_env = std::getenv("PHOTARA_SPLAT_SSIM_GRAPH");
@@ -555,9 +555,9 @@ void cuda_backend::fused_l1_ssim_loss(
 }
 
 float cuda_backend::fused_ssim_metric(
-    const tinytensor::Tensor& prediction,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     const bool mask_enabled,
     const std::uint32_t width,
     const std::uint32_t height) {
@@ -567,17 +567,17 @@ float cuda_backend::fused_ssim_metric(
     const std::size_t count = static_cast<std::size_t>(channels) * width * height;
     const auto shape = prediction.shape();
     const bool use_mask = mask_enabled && mask.is_valid();
-    tinytensor::Tensor masked_prediction;
-    tinytensor::Tensor masked_target;
+    photara_tensor::Tensor masked_prediction;
+    photara_tensor::Tensor masked_target;
     if (use_mask) {
-        masked_prediction = tinytensor::Tensor::empty(shape, tinytensor::Device::CUDA);
-        masked_target = tinytensor::Tensor::empty(shape, tinytensor::Device::CUDA);
+        masked_prediction = photara_tensor::Tensor::empty(shape, photara_tensor::Device::CUDA);
+        masked_target = photara_tensor::Tensor::empty(shape, photara_tensor::Device::CUDA);
     }
     const std::size_t blocks =
         ((width + k_block_x - 1) / k_block_x) * ((height + k_block_y - 1) / k_block_y);
-    auto sum = tinytensor::Tensor::empty({blocks}, tinytensor::Device::CUDA);
-    auto count_t = tinytensor::Tensor::empty({blocks}, tinytensor::Device::CUDA);
-    auto result = tinytensor::Tensor::empty({1}, tinytensor::Device::CUDA);
+    auto sum = photara_tensor::Tensor::empty({blocks}, photara_tensor::Device::CUDA);
+    auto count_t = photara_tensor::Tensor::empty({blocks}, photara_tensor::Device::CUDA);
+    auto result = photara_tensor::Tensor::empty({1}, photara_tensor::Device::CUDA);
 
     constexpr int threads = 256;
     const float* image1 = prediction.ptr<float>();

@@ -457,7 +457,7 @@ __global__ void composite_background_kernel(
     color[2 * pixels + pixel] = fminf(color[2 * pixels + pixel] * inv + bb * (1.F - coverage), 1.F);
 }
 
-tinytensor::Tensor render_debug_overlay(
+photara_tensor::Tensor render_debug_overlay(
     const GaussianModel& model,
     const Camera& camera,
     const VisualizeOptions& options) {
@@ -466,15 +466,15 @@ tinytensor::Tensor render_debug_overlay(
     const int count = static_cast<int>(model.size());
     const int pixels = width * height;
     auto color =
-        tinytensor::Tensor::zeros({3, camera.height, camera.width}, tinytensor::Device::CUDA);
-    auto alpha = tinytensor::Tensor::zeros({camera.height, camera.width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::zeros({3, camera.height, camera.width}, photara_tensor::Device::CUDA);
+    auto alpha = photara_tensor::Tensor::zeros({camera.height, camera.width}, photara_tensor::Device::CUDA);
     if (count == 0 || pixels == 0)
         return color;
 
     const auto activated = detail::activate_parameters(model);
-    const auto view = tinytensor::Tensor::from_vector(
+    const auto view = photara_tensor::Tensor::from_vector(
         std::vector<float>(camera.world_to_camera.begin(), camera.world_to_camera.end()), {4, 4},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     const int bases = static_cast<int>(model.sh.shape()[1]);
     const int sh_degree = static_cast<int>(std::min(options.active_sh_degree, model.sh_degree));
     const int blocks = (count + k_threads - 1) / k_threads;
@@ -599,17 +599,17 @@ __global__ void diagnostic_kernel(
         color[c * pc.pixels + p] = rgb[c];
 }
 
-tinytensor::Tensor diagnostic_color(
+photara_tensor::Tensor diagnostic_color(
     const RenderResult& rendered,
     const Camera& camera,
     const VisualizeOptions& options) {
     auto color =
-        tinytensor::Tensor::empty({3, camera.height, camera.width}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::empty({3, camera.height, camera.width}, photara_tensor::Device::CUDA);
     std::vector<float> initial(260, 0.F);
     initial[1] = std::numeric_limits<float>::max();
     initial[2] = options.depth_near;
     initial[3] = options.depth_far;
-    auto stats = tinytensor::Tensor::from_vector(initial, {260}, tinytensor::Device::CUDA);
+    auto stats = photara_tensor::Tensor::from_vector(initial, {260}, photara_tensor::Device::CUDA);
     auto pc = detail::diagnostic_push(camera, options);
     const unsigned groups = (pc.pixels + 255) / 256;
     if (options.channel == VisualizationChannel::depth && options.automatic_depth) {
@@ -630,14 +630,14 @@ tinytensor::Tensor diagnostic_color(
 }
 } // namespace
 
-tinytensor::Tensor detail::visualize_diagnostics_cuda(
+photara_tensor::Tensor detail::visualize_diagnostics_cuda(
     const RenderResult& rendered,
     const Camera& camera,
     const VisualizeOptions& options) {
     return diagnostic_color(rendered, camera, options);
 }
 
-tinytensor::Tensor detail::visualize_overlay_cuda(
+photara_tensor::Tensor detail::visualize_overlay_cuda(
     const GaussianModel& model,
     const Camera& camera,
     const VisualizeOptions& options) {

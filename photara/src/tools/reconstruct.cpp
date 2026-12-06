@@ -34,9 +34,9 @@
 #include "splat/prior_prepare.hpp"
 #endif
 #endif
-#if defined(PHOTARA_HAS_SPLAT) && defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_HAS_SPLAT) && defined(PHOTARA_TENSOR_HAS_VULKAN)
 #include "splat_drender/vulkan_api.h"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 #endif
 #if defined(PHOTARA_HAS_TEXTURE)
 #include "texture/bake.hpp"
@@ -2439,7 +2439,7 @@ void run_splat_view(
         model, cli.splat_preview_camera_file,
         [&vulkan_preview](
             unsigned, std::size_t, const photara::splat::Camera& camera,
-            const tinytensor::Tensor& color) {
+            const photara_tensor::Tensor& color) {
             vulkan_preview->submit(color, camera.width, camera.height);
             return true;
         },
@@ -2449,7 +2449,7 @@ void run_splat_view(
 photara::splat::GaussianModel load_trained_gaussians(
     const ReconstructCli& cli, photara::project::Archive* archive) {
     const auto device=cli.backend=="vulkan" && cli.mesh_method=="pam"
-        ? tinytensor::Device::Vulkan : tinytensor::Device::CUDA;
+        ? photara_tensor::Device::Vulkan : photara_tensor::Device::CUDA;
     std::error_code exists_error;
     std::vector<std::filesystem::path> candidates;
     if (!cli.working_splat.empty())
@@ -4160,7 +4160,7 @@ std::optional<photara::mvs::Mesh> run_splat_training(
     photara::splat::PreviewCallback preview;
     photara::splat::DevicePreviewCallback device_preview;
     std::unique_ptr<photara::splat::CudaVulkanPreview> cuda_preview;
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
     std::unique_ptr<splat_drender::vulkan::ExternalImagePreview> vulkan_preview;
 #endif
     const bool has_vulkan_preview =
@@ -4172,11 +4172,11 @@ std::optional<photara::mvs::Mesh> run_splat_training(
     const auto preview_handles = make_preview_options(cli);
     if (options.preview_interval != 0 && has_vulkan_preview &&
         options.backend == photara::splat::TrainingBackend::vulkan) {
-#if !defined(TINYTENSOR_HAS_VULKAN)
+#if !defined(PHOTARA_TENSOR_HAS_VULKAN)
         throw std::runtime_error(
             "Vulkan training preview requires the Vulkan compute backend");
 #else
-        const auto handles = tinytensor::vulkan::device_handles();
+        const auto handles = photara_tensor::vulkan::device_handles();
         vulkan_preview =
             std::make_unique<splat_drender::vulkan::ExternalImagePreview>(
                 splat_drender::vulkan::PreviewDevice{
@@ -4200,11 +4200,11 @@ std::optional<photara::mvs::Mesh> run_splat_training(
                              const unsigned iteration,
                              const std::size_t view_index,
                              const photara::splat::Camera& camera,
-                             const tinytensor::Tensor& color) {
-            if (color.device() != tinytensor::Device::Vulkan)
+                             const photara_tensor::Tensor& color) {
+            if (color.device() != photara_tensor::Device::Vulkan)
                 throw std::runtime_error(
                     "Vulkan training preview only supports the splat view");
-            const auto view = tinytensor::vulkan::buffer_view(color);
+            const auto view = photara_tensor::vulkan::buffer_view(color);
             const bool published = vulkan_preview->submit(
                 {view.buffer, view.offset, view.bytes}, camera.width,
                 camera.height);
@@ -4234,7 +4234,7 @@ std::optional<photara::mvs::Mesh> run_splat_training(
                              const unsigned iteration,
                              const std::size_t view_index,
                              const photara::splat::Camera& camera,
-                             const tinytensor::Tensor& color) {
+                             const photara_tensor::Tensor& color) {
             cuda_preview->submit(color, camera.width, camera.height);
             photara::core::Logger::instance().debug(
                 "splat_preview_iteration=", iteration,
@@ -4616,7 +4616,7 @@ int main(int argc, char** argv) {
         if (!cli.splat_simplify.empty()) {
             auto model = photara::splat::load_gaussians(
                 cli.splat_simplify, photara::splat::GaussianFormat::auto_detect,
-                tinytensor::Device::CPU);
+                photara_tensor::Device::CPU);
             photara::core::Logger::instance().info(
                 "splat simplify input=", cli.splat_simplify,
                 " gaussians=", model.size());

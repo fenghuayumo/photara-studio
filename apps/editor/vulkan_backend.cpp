@@ -344,12 +344,12 @@ void create_context(ImVector<const char*> extensions, const std::string& preferr
                 entry.uuid.substr(16,4) + "-" + entry.uuid.substr(20);
 #if defined(_WIN32)
             _putenv_s("PHOTARA_VULKAN_DEVICE_UUID", entry.uuid.c_str());
-            _putenv_s("TINYTENSOR_VULKAN_DEVICE", index.c_str());
+            _putenv_s("PHOTARA_TENSOR_VULKAN_DEVICE", index.c_str());
             _putenv_s("GGML_VK_VISIBLE_DEVICES", index.c_str());
             _putenv_s("CUDA_VISIBLE_DEVICES", cuda_uuid.c_str());
 #else
             setenv("PHOTARA_VULKAN_DEVICE_UUID", entry.uuid.c_str(), 1);
-            setenv("TINYTENSOR_VULKAN_DEVICE", index.c_str(), 1);
+            setenv("PHOTARA_TENSOR_VULKAN_DEVICE", index.c_str(), 1);
             setenv("GGML_VK_VISIBLE_DEVICES", index.c_str(), 1);
             setenv("CUDA_VISIBLE_DEVICES", cuda_uuid.c_str(), 1);
 #endif

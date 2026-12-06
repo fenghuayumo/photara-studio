@@ -6,7 +6,7 @@
 
 #include <vulkan/vulkan.h>
 
-namespace tinytensor::vulkan::runtime {
+namespace photara_tensor::vulkan::runtime {
 
 inline void check(VkResult result, const char* operation) {
     if (result != VK_SUCCESS) {
@@ -30,4 +30,4 @@ inline std::size_t align_up_size(std::size_t value, std::size_t alignment) {
     return (value + alignment - 1U) & ~(alignment - 1U);
 }
 
-} // namespace tinytensor::vulkan::runtime
+} // namespace photara_tensor::vulkan::runtime

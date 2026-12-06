@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace tinytensor {
+namespace photara_tensor {
 struct AllocationGroup {
     std::string scope, label;
     std::size_t live_bytes{}, peak_bytes{}, allocated_bytes{}, freed_bytes{};
@@ -83,4 +83,4 @@ class TraceScope {
     std::string name_;
     std::chrono::steady_clock::time_point start_;
 };
-} // namespace tinytensor
+} // namespace photara_tensor

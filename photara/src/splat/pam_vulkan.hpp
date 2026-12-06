@@ -1,14 +1,14 @@
 #pragma once
 #include "pam_ops.hpp"
 namespace photara::splat::detail {
-tinytensor::Tensor pam_field_gradients_vulkan(
+photara_tensor::Tensor pam_field_gradients_vulkan(
     const PamGpuField&,
-    const tinytensor::Tensor&,
+    const photara_tensor::Tensor&,
     unsigned);
 void pam_refine_points_vulkan(
     const PamGpuField&,
-    tinytensor::Tensor&,
-    const tinytensor::Tensor&,
+    photara_tensor::Tensor&,
+    const photara_tensor::Tensor&,
     unsigned,
     float,
     float,

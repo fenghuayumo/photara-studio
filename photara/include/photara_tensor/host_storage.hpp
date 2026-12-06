@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 #include <cstddef>
 #include <memory>
 

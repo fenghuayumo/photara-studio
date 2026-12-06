@@ -95,7 +95,7 @@ SceneGeometry splat_scene_geometry(const std::vector<float>& xyz, const float pe
     return {2.F * extents[1], 0.5F * (minimum + maximum), extents[2]};
 }
 
-SceneGeometry splat_scene_geometry_device(const tinytensor::Tensor& means, const float percentile) {
+SceneGeometry splat_scene_geometry_device(const photara_tensor::Tensor& means, const float percentile) {
     const auto bounds = detail::percentile_bounds(means, percentile);
     const mvs::Vec3f minimum(bounds[0], bounds[1], bounds[2]);
     const mvs::Vec3f maximum(bounds[3], bounds[4], bounds[5]);

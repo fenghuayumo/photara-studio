@@ -18,9 +18,9 @@ class AdcPlusStrategy {
         const AdamStates& states) const;
 
   protected:
-    virtual tinytensor::Tensor growth_candidates(
-        const tinytensor::Tensor& eligible,
-        const tinytensor::Tensor& selected) const;
+    virtual photara_tensor::Tensor growth_candidates(
+        const photara_tensor::Tensor& eligible,
+        const photara_tensor::Tensor& selected) const;
     virtual const char* name() const {
         return "adc_plus";
     }

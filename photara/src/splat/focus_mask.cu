@@ -23,9 +23,9 @@ __global__ void focus_view_mask_kernel(const FocusMaskFrame frame, float* mask) 
 
 } // namespace
 
-tinytensor::Tensor focus_view_mask_cuda(const FocusMaskFrame& frame) {
+photara_tensor::Tensor focus_view_mask_cuda(const FocusMaskFrame& frame) {
     const std::size_t pixels = static_cast<std::size_t>(frame.width) * frame.height;
-    auto mask = tinytensor::Tensor::empty({frame.height, frame.width}, tinytensor::Device::CUDA);
+    auto mask = photara_tensor::Tensor::empty({frame.height, frame.width}, photara_tensor::Device::CUDA);
     if (pixels == 0)
         return mask;
     constexpr unsigned threads = 256;

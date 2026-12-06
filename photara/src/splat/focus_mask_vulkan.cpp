@@ -2,7 +2,7 @@
 
 #include "focus_mask.hlsl.embedded.hpp"
 #include "photara_vk/photara_vk.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 
 #include <array>
 #include <cstddef>
@@ -81,10 +81,10 @@ struct FocusMaskVulkan {
     photara::vk::CommandEncoder encoder;
 
     FocusMaskVulkan() {
-        if (!tinytensor::vulkan::available())
+        if (!photara_tensor::vulkan::available())
             throw std::runtime_error("Vulkan focus mask needs a compute device");
-        const auto handles = tinytensor::vulkan::device_handles();
-        const auto info = tinytensor::vulkan::device_info();
+        const auto handles = photara_tensor::vulkan::device_handles();
+        const auto info = photara_tensor::vulkan::device_info();
         photara::vk::ExternalDevice external;
         external.instance = handles.instance;
         external.physical = handles.physical_device;
@@ -107,14 +107,14 @@ FocusMaskVulkan& backend() {
 
 } // namespace
 
-tinytensor::Tensor focus_view_mask_vulkan(const FocusMaskFrame& frame) {
+photara_tensor::Tensor focus_view_mask_vulkan(const FocusMaskFrame& frame) {
     const std::size_t pixels = static_cast<std::size_t>(frame.width) * frame.height;
-    auto mask = tinytensor::Tensor::empty({frame.height, frame.width}, tinytensor::Device::Vulkan);
+    auto mask = photara_tensor::Tensor::empty({frame.height, frame.width}, photara_tensor::Device::Vulkan);
     if (pixels == 0)
         return mask;
-    tinytensor::vulkan::submit_async();
+    photara_tensor::vulkan::submit_async();
     auto& vulkan = backend();
-    const auto view = tinytensor::vulkan::buffer_view(mask);
+    const auto view = photara_tensor::vulkan::buffer_view(mask);
     const photara::vk::BufferBinding binding{view.buffer, view.offset, view.bytes};
     const FocusMaskPush push = make_push(frame);
     const std::uint32_t groups = static_cast<std::uint32_t>((pixels + 255) / 256);

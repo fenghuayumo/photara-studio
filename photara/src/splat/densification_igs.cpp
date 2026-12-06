@@ -11,9 +11,9 @@
 #include <limits>
 #include <vector>
 
-#ifdef TINYTENSOR_HAS_VULKAN
-#include "vulkan/backend.hpp"
-#include "vulkan/ops.hpp"
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+#include "photara_tensor/vulkan/backend.hpp"
+#include "photara_tensor/vulkan/ops.hpp"
 #endif
 
 namespace photara::splat::densification {
@@ -55,12 +55,12 @@ struct DeviceCounters {
 };
 
 DeviceCounters device_counters() {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (tinytensor::vulkan::available()) {
-        const auto pool = tinytensor::vulkan::buffer_pool_stats();
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (photara_tensor::vulkan::available()) {
+        const auto pool = photara_tensor::vulkan::buffer_pool_stats();
         return {
-            tinytensor::vulkan::device_wait_ms(),
-            tinytensor::vulkan::dispatch_count(),
+            photara_tensor::vulkan::device_wait_ms(),
+            photara_tensor::vulkan::dispatch_count(),
             pool.hits,
             pool.misses,
             pool.miss_bytes,
@@ -77,9 +77,9 @@ DeviceCounters device_counters() {
 // the number that says whether the next fix belongs in a shader or in the
 // runtime.
 double device_busy_ms() {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (tinytensor::vulkan::available())
-        return tinytensor::vulkan::device_busy_ms();
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (photara_tensor::vulkan::available())
+        return photara_tensor::vulkan::device_busy_ms();
 #endif
     return 0.0;
 }
@@ -89,9 +89,9 @@ double device_busy_ms() {
 // final count readback and no sort. It preserves the bitonic-selected set and caps
 // itself at the number of qualifying rows, so the caller never needs a
 // separate count. CUDA uses its device Tensor sort; CPU retains host sorting.
-tinytensor::Tensor select_front(
-    const tinytensor::Tensor& values,
-    const tinytensor::Tensor& mask,
+photara_tensor::Tensor select_front(
+    const photara_tensor::Tensor& values,
+    const photara_tensor::Tensor& mask,
     const std::size_t count,
     const bool descending,
     std::size_t* selected = nullptr) {
@@ -99,10 +99,10 @@ tinytensor::Tensor select_front(
         *selected = 0;
     if (count == 0 || values.numel() == 0)
         return {};
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (values.device() == tinytensor::Device::Vulkan) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (values.device() == photara_tensor::Device::Vulkan) {
         std::uint32_t emitted = 0;
-        auto picked = tinytensor::vulkan::select_topk_indices(
+        auto picked = photara_tensor::vulkan::select_topk_indices(
             values, mask, static_cast<std::uint32_t>(count), descending, &emitted);
         if (selected != nullptr)
             *selected = emitted;
@@ -117,21 +117,21 @@ tinytensor::Tensor select_front(
         *selected = found;
     if (found == 0)
         return {};
-    return ranked.second.slice(0, 0, found).to(tinytensor::DataType::Int32);
+    return ranked.second.slice(0, 0, found).to(photara_tensor::DataType::Int32);
 }
 
 // Device form of the same selection restricted to one order statistic. The
 // caller only needs the value, never the indices.
 bool device_select_nth(
-    const tinytensor::Tensor& values,
-    const tinytensor::Tensor& mask,
+    const photara_tensor::Tensor& values,
+    const photara_tensor::Tensor& mask,
     const std::size_t rank,
     const bool descending,
     float* value) {
-    if (values.device() != tinytensor::Device::Vulkan || rank == 0)
+    if (values.device() != photara_tensor::Device::Vulkan || rank == 0)
         return false;
-#ifdef TINYTENSOR_HAS_VULKAN
-    return tinytensor::vulkan::select_nth_value(
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    return photara_tensor::vulkan::select_nth_value(
         values, mask, static_cast<std::uint32_t>(rank), descending, value);
 #else
     (void)value;
@@ -145,8 +145,8 @@ bool device_select_nth(
 // they cannot enter the prefix, and NaN inputs (never positive, never finite)
 // are replaced on the way in.
 float positive_upper_median(
-    const tinytensor::Tensor& values,
-    const tinytensor::Tensor& positive,
+    const photara_tensor::Tensor& values,
+    const photara_tensor::Tensor& positive,
     const std::size_t positive_count) {
     if (positive_count == 0)
         return 0.F;
@@ -162,31 +162,31 @@ float positive_upper_median(
     auto sorted = ranked.sort(0, false);
     const std::size_t middle = positive_count / 2;
     const auto value =
-        sorted.first.slice(0, middle, middle + 1).to(tinytensor::Device::CPU).to_vector();
+        sorted.first.slice(0, middle, middle + 1).to(photara_tensor::Device::CPU).to_vector();
     return value.empty() ? 0.F : value.front();
 }
 
-tinytensor::Tensor weighted_gumbel_sample(
-    const tinytensor::Tensor& weights,
+photara_tensor::Tensor weighted_gumbel_sample(
+    const photara_tensor::Tensor& weights,
     const std::size_t requested,
     std::mt19937& random,
     double* count_ms = nullptr,
     double* sort_ms = nullptr) {
     if (requested == 0 || weights.numel() == 0)
         return {};
-    if (weights.device() == tinytensor::Device::CUDA) {
+    if (weights.device() == photara_tensor::Device::CUDA) {
         const std::uint64_t high = random();
         const std::uint64_t low = random();
         const auto seed = (high << 32) | low;
         return gpu_detail::igs_weighted_sample_cuda(weights, requested, seed, count_ms, sort_ms);
     }
-    if (weights.device() == tinytensor::Device::Vulkan) {
+    if (weights.device() == photara_tensor::Device::Vulkan) {
         // Keep the million-row selection on the GPU. Downloading all weights
         // for a host partial_sort left the queue idle at every IGS refinement.
         const auto eligible = weights.isfinite().logical_and(weights.gt(0.F));
         PhaseClock clock;
         clock.start();
-        const auto uniform = tinytensor::Tensor::rand(weights.shape(), weights.device())
+        const auto uniform = photara_tensor::Tensor::rand(weights.shape(), weights.device())
                                  .clamp_min(1e-7F)
                                  .clamp_max(1.F - 1e-7F);
         auto scores = weights.log().sub(uniform.log().mul(-1.F).log());
@@ -219,15 +219,15 @@ tinytensor::Tensor weighted_gumbel_sample(
     std::vector<int> indices(count);
     for (std::size_t i = 0; i < count; ++i)
         indices[i] = scores[i].second;
-    return tinytensor::Tensor::from_vector(indices, {count}, weights.device());
+    return photara_tensor::Tensor::from_vector(indices, {count}, weights.device());
 }
 
 } // namespace
 
 IgsSelection select_igs_parents(
-    const tinytensor::Tensor& replacement_weights,
-    const tinytensor::Tensor& oversize_scores,
-    const tinytensor::Tensor& growth_weights,
+    const photara_tensor::Tensor& replacement_weights,
+    const photara_tensor::Tensor& oversize_scores,
+    const photara_tensor::Tensor& growth_weights,
     const std::size_t replacement_slots,
     const std::size_t desired_growth,
     const std::size_t capacity,
@@ -237,7 +237,7 @@ IgsSelection select_igs_parents(
     const auto device = replacement_weights.device();
     std::mt19937 fallback_random(0);
     std::mt19937& selection_random = random ? *random : fallback_random;
-    auto chosen = tinytensor::Tensor::zeros_bool({replacement_weights.numel()}, device);
+    auto chosen = photara_tensor::Tensor::zeros_bool({replacement_weights.numel()}, device);
     PhaseClock clock;
     clock.start();
     const auto replacement = weighted_gumbel_sample(
@@ -278,7 +278,7 @@ IgsSelection select_igs_parents(
     if (profile)
         profile->growth_gumbel_ms = clock.split();
     clock.start();
-    result.parents = chosen.nonzero().squeeze(1).to(tinytensor::DataType::Int32);
+    result.parents = chosen.nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
     if (profile)
         profile->compact_ms = clock.split();
     return result;
@@ -362,8 +362,8 @@ RefinementCounts IgsStrategy::refine(
                 masks.opacities.isfinite().logical_not(), -std::numeric_limits<float>::infinity())
             .argmax()
             .reshape({1})
-            .to(tinytensor::DataType::Int32);
-    auto best_mask = tinytensor::Tensor::zeros_bool({old_count}, model.means.device());
+            .to(photara_tensor::DataType::Int32);
+    auto best_mask = photara_tensor::Tensor::zeros_bool({old_count}, model.means.device());
     if (best.numel() != 0)
         best_mask.index_fill_(0, best, 1.F);
     keep = keep.logical_or(best_mask.logical_and(masks.hard.logical_not()));
@@ -387,19 +387,19 @@ RefinementCounts IgsStrategy::refine(
 
     // A zero-prune refinement keeps storage order unchanged. When pruning,
     // compact only the row map now; defer model/Adam copies until append.
-    tinytensor::Tensor keep_indices;
+    photara_tensor::Tensor keep_indices;
     if (retained != old_count) {
-#ifdef TINYTENSOR_HAS_VULKAN
-        if (model.means.device() == tinytensor::Device::Vulkan)
-            keep_indices = tinytensor::vulkan::nonzero(keep, retained)
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+        if (model.means.device() == photara_tensor::Device::Vulkan)
+            keep_indices = photara_tensor::vulkan::nonzero(keep, retained)
                                .squeeze(1)
-                               .to(tinytensor::DataType::Int32);
+                               .to(photara_tensor::DataType::Int32);
         else
 #endif
-            keep_indices = keep.nonzero().squeeze(1).to(tinytensor::DataType::Int32);
+            keep_indices = keep.nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
     }
     const std::size_t pruned = old_count - retained;
-    const auto retain = [&](const tinytensor::Tensor& tensor) {
+    const auto retain = [&](const photara_tensor::Tensor& tensor) {
         return keep_indices.is_valid() ? tensor.index_select(0, keep_indices) : tensor;
     };
     const auto retained_screen = retain(stats.max_screen_radius);
@@ -443,11 +443,11 @@ RefinementCounts IgsStrategy::refine(
     const auto growth_mask =
         candidate.logical_and(retained_gradient.gt(options.densify_gradient_threshold));
     std::size_t positive_count = 0, growth_candidates = 0, oversized_count = 0;
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (model.means.device() == tinytensor::Device::Vulkan) {
-        const auto counts = tinytensor::vulkan::count_masks(
-            allow_growth ? std::vector<tinytensor::Tensor>{positive, growth_mask, oversized}
-                         : std::vector<tinytensor::Tensor>{positive});
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (model.means.device() == photara_tensor::Device::Vulkan) {
+        const auto counts = photara_tensor::vulkan::count_masks(
+            allow_growth ? std::vector<photara_tensor::Tensor>{positive, growth_mask, oversized}
+                         : std::vector<photara_tensor::Tensor>{positive});
         positive_count = counts[0];
         if (allow_growth) {
             growth_candidates = counts[1];
@@ -480,11 +480,11 @@ RefinementCounts IgsStrategy::refine(
     const auto replacement_weights =
         retained_opacity.mul(edge_factor).masked_fill(candidate.logical_not(), 0.F);
 
-    tinytensor::Tensor growth_weights;
+    photara_tensor::Tensor growth_weights;
     std::size_t desired_growth = 0;
     if (allow_growth) {
         // On-screen oversize rows are sampled twice as often as the rest.
-        const auto screen_factor = tinytensor::Tensor::full({retained}, 1.F, model.means.device())
+        const auto screen_factor = photara_tensor::Tensor::full({retained}, 1.F, model.means.device())
                                        .masked_fill(oversized, 2.F);
         growth_weights = retained_gradient.mul(edge_factor)
                              .mul(screen_factor)
@@ -496,7 +496,7 @@ RefinementCounts IgsStrategy::refine(
 
     const auto oversize_scores =
         allow_growth ? retained_screen.mul(edge_factor).masked_fill(oversized.logical_not(), 0.F)
-                     : tinytensor::Tensor{};
+                     : photara_tensor::Tensor{};
     const double edge_ms = profile_refine ? phase_ms() : 0.0;
     const double edge_gpu = phase_gpu();
     IgsSelectionProfile selection_profile;

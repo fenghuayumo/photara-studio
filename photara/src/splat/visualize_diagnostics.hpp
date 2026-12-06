@@ -22,18 +22,18 @@ inline DiagnosticPush diagnostic_push(const Camera& camera, const VisualizeOptio
     return push;
 }
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
-tinytensor::Tensor visualize_overlay_cuda(
+photara_tensor::Tensor visualize_overlay_cuda(
     const GaussianModel&,
     const Camera&,
     const VisualizeOptions&);
-tinytensor::Tensor visualize_diagnostics_cuda(
+photara_tensor::Tensor visualize_diagnostics_cuda(
     const RenderResult&,
     const Camera&,
     const VisualizeOptions&);
 #endif
-#if defined(TINYTENSOR_HAS_VULKAN)
-tinytensor::Tensor visualize_points_vulkan(const GaussianModel&, const Camera&, const VisualizeOptions&);
-tinytensor::Tensor visualize_diagnostics_vulkan(
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+photara_tensor::Tensor visualize_points_vulkan(const GaussianModel&, const Camera&, const VisualizeOptions&);
+photara_tensor::Tensor visualize_diagnostics_vulkan(
     const RenderResult& rendered,
     const Camera& camera,
     const VisualizeOptions& options);

@@ -24,7 +24,7 @@ struct Backend {
     photara::vk::EncoderRing ring;
     Backend() {
         photara::vk::DeviceRequest request;
-        if (const char* validation = std::getenv("TINYTENSOR_VULKAN_VALIDATION"))
+        if (const char* validation = std::getenv("PHOTARA_TENSOR_VULKAN_VALIDATION"))
             request.validation = *validation && std::string_view(validation) != "0";
         std::optional<std::array<std::uint8_t, VK_UUID_SIZE>> wanted;
         const char* uuid = std::getenv("PHOTARA_VULKAN_DEVICE_UUID");
@@ -41,12 +41,12 @@ struct Backend {
                     throw std::invalid_argument("Invalid PHOTARA_VULKAN_DEVICE_UUID");
                 (*wanted)[i] = static_cast<std::uint8_t>(byte);
             }
-        } else if (const char* index = std::getenv("TINYTENSOR_VULKAN_DEVICE")) {
+        } else if (const char* index = std::getenv("PHOTARA_TENSOR_VULKAN_DEVICE")) {
             const std::string_view value(index);
             const auto parsed =
                 std::from_chars(value.data(), value.data() + value.size(), request.device_index);
             if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size())
-                throw std::invalid_argument("Invalid TINYTENSOR_VULKAN_DEVICE index");
+                throw std::invalid_argument("Invalid PHOTARA_TENSOR_VULKAN_DEVICE index");
         }
         // The export owns its compute device and all its buffers. In Python a
         // process-global adopted runtime can be torn down after the Vulkan

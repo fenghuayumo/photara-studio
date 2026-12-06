@@ -29,13 +29,13 @@
 #include "io/image.hpp"
 #include "sfm/export_mvs.hpp"
 #include "sfm/asfm.hpp"
-#ifdef TINYTENSOR_HAS_VULKAN
-#include "vulkan/backend.hpp"
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+#include "photara_tensor/vulkan/backend.hpp"
 #endif
 
 #include <FreeImage.h>
 
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -139,7 +139,7 @@ void write_binary(std::ostream& stream, const T value) {
 }
 
 void require_finite(
-    const tinytensor::Tensor& tensor, const char* message) {
+    const photara_tensor::Tensor& tensor, const char* message) {
     const std::vector<float> values = tensor.to_vector();
     require(!values.empty(), message);
     require(
@@ -182,38 +182,38 @@ void test_gggs_3d_filter() {
     camera.fx = camera.fy = 50.F;
     camera.width = camera.height = 100;
     camera.cx = camera.cy = 50.F;
-    const auto means = tinytensor::Tensor::from_vector(
+    const auto means = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.F, 0.F, 2.F, 0.F, 0.F, 4.F,
                            100.F, 0.F, 1.F},
-        {3, 3}, tinytensor::Device::CUDA);
+        {3, 3}, photara_tensor::Device::CUDA);
     const auto filter = detail::compute_3d_filter(means, {camera}).to_vector();
     const float unit = std::sqrt(0.1F) / 50.F;
     require(filter.size() == 3 && std::abs(filter[0] - 2.F * unit) < 1e-6F &&
             std::abs(filter[1] - 4.F * unit) < 1e-6F &&
             std::abs(filter[2] - std::sqrt(10001.F) * unit) < 1e-5F,
             "3D filter must use Euclidean distance to each camera");
-    const auto behind = tinytensor::Tensor::from_vector(
-        std::vector<float>{0.F, 0.F, -2.F}, {1, 3}, tinytensor::Device::CUDA);
+    const auto behind = photara_tensor::Tensor::from_vector(
+        std::vector<float>{0.F, 0.F, -2.F}, {1, 3}, photara_tensor::Device::CUDA);
     require(std::abs(detail::compute_3d_filter(behind, {camera}).to_vector()[0] -
                      2.F * unit) < 1e-6F,
             "3D filter must include cameras behind the Gaussian");
 
     GaussianModel model;
     model.means = means;
-    model.log_scales = tinytensor::Tensor::from_vector(
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{std::log(0.1F), std::log(0.2F), std::log(0.3F),
                            std::log(0.1F), std::log(0.2F), std::log(0.3F),
                            std::log(0.1F), std::log(0.2F), std::log(0.3F)},
-        {3, 3}, tinytensor::Device::CUDA);
-    model.quaternions = tinytensor::Tensor::from_vector(
+        {3, 3}, photara_tensor::Device::CUDA);
+    model.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F,
                            1.F, 0.F, 0.F, 0.F},
-        {3, 4}, tinytensor::Device::CUDA);
-    model.opacity_logits = tinytensor::Tensor::zeros(
-        {3, 1}, tinytensor::Device::CUDA);
+        {3, 4}, photara_tensor::Device::CUDA);
+    model.opacity_logits = photara_tensor::Tensor::zeros(
+        {3, 1}, photara_tensor::Device::CUDA);
     model.filter_3d = filter.size() == 3
-        ? tinytensor::Tensor::from_vector(filter, {3, 1}, tinytensor::Device::CUDA)
-        : tinytensor::Tensor{};
+        ? photara_tensor::Tensor::from_vector(filter, {3, 1}, photara_tensor::Device::CUDA)
+        : photara_tensor::Tensor{};
     const auto activated = detail::activate_parameters(model);
     const auto scales = activated.scales.to_vector();
     const auto opacities = activated.opacities.to_vector();
@@ -232,11 +232,11 @@ void test_gggs_3d_filter() {
     ModelGradients chained;
     detail::chain_parameter_gradients(
         model, activated,
-        tinytensor::Tensor::from_vector(
-            std::vector<float>(9, 1.F), {3, 3}, tinytensor::Device::CUDA),
-        tinytensor::Tensor::zeros({3, 4}, tinytensor::Device::CUDA),
-        tinytensor::Tensor::from_vector(
-            std::vector<float>(3, 1.F), {3, 1}, tinytensor::Device::CUDA),
+        photara_tensor::Tensor::from_vector(
+            std::vector<float>(9, 1.F), {3, 3}, photara_tensor::Device::CUDA),
+        photara_tensor::Tensor::zeros({3, 4}, photara_tensor::Device::CUDA),
+        photara_tensor::Tensor::from_vector(
+            std::vector<float>(3, 1.F), {3, 1}, photara_tensor::Device::CUDA),
         chained);
     const auto scale_gradients = chained.log_scales.to_vector();
     const auto opacity_gradients = chained.opacity_logits.to_vector();
@@ -271,7 +271,7 @@ void test_gggs_3d_filter() {
             "GGGS 3D-filter bake changed the rendered opacity");
 }
 
-void test_gggs_multi_view_geometry_and_ncc(tinytensor::Device device = tinytensor::Device::CUDA) {
+void test_gggs_multi_view_geometry_and_ncc(photara_tensor::Device device = photara_tensor::Device::CUDA) {
     using namespace photara::splat;
     constexpr std::uint32_t width = 32;
     constexpr std::uint32_t height = 32;
@@ -335,28 +335,28 @@ void test_gggs_multi_view_geometry_and_ncc(tinytensor::Device device = tinytenso
             }
         }
     }
-    reference.rgb = tinytensor::Tensor::from_vector(
+    reference.rgb = photara_tensor::Tensor::from_vector(
         reference_rgb, {3, height, width}, device);
-    neighbour.rgb = tinytensor::Tensor::from_vector(
+    neighbour.rgb = photara_tensor::Tensor::from_vector(
         neighbour_rgb, {3, height, width}, device);
-    reference.gray = tinytensor::Tensor::from_vector(
+    reference.gray = photara_tensor::Tensor::from_vector(
         reference_gray,
         {height, width}, device);
-    neighbour.gray = tinytensor::Tensor::from_vector(
+    neighbour.gray = photara_tensor::Tensor::from_vector(
         neighbour_gray,
         {height, width}, device);
     RenderResult reference_render;
-    reference_render.median_depth = tinytensor::Tensor::from_vector(
+    reference_render.median_depth = photara_tensor::Tensor::from_vector(
         std::vector<float>(pixels, 2.F), {height, width},
         device);
     std::vector<float> normals(3 * pixels, 0.F);
     std::fill(normals.begin() + 2 * pixels, normals.end(), 1.F);
-    reference_render.normal = tinytensor::Tensor::from_vector(
+    reference_render.normal = photara_tensor::Tensor::from_vector(
         normals, {3, height, width}, device);
     detail::LossGradients gradients;
-    gradients.depth = tinytensor::Tensor::zeros(
+    gradients.depth = photara_tensor::Tensor::zeros(
         {height, width}, device);
-    gradients.normal = tinytensor::Tensor::zeros(
+    gradients.normal = photara_tensor::Tensor::zeros(
         {3, height, width}, device);
     TrainingOptions options;
     options.multi_view_geo_weight = 0.02F;
@@ -372,14 +372,14 @@ void test_gggs_multi_view_geometry_and_ncc(tinytensor::Device device = tinytenso
             sampled_points[3 * pixel + 2] = 2.F;
         }
     }
-    const auto sampled = tinytensor::Tensor::from_vector(
+    const auto sampled = photara_tensor::Tensor::from_vector(
         sampled_points, {pixels, std::size_t{3}}, device);
-    const auto inside = device == tinytensor::Device::Vulkan
-        ? tinytensor::Tensor::full({pixels}, 1.F, device, tinytensor::DataType::Int32)
-        : tinytensor::Tensor::ones_bool({pixels}, device);
-    auto stability_accumulator = tinytensor::Tensor::zeros(
+    const auto inside = device == photara_tensor::Device::Vulkan
+        ? photara_tensor::Tensor::full({pixels}, 1.F, device, photara_tensor::DataType::Int32)
+        : photara_tensor::Tensor::ones_bool({pixels}, device);
+    auto stability_accumulator = photara_tensor::Tensor::zeros(
         {std::size_t{3}}, device);
-    tinytensor::Tensor grad_sampled;
+    photara_tensor::Tensor grad_sampled;
     const auto loss = detail::add_multi_view_loss(
         sampled, inside, reference_render, reference, neighbour,
         options, gradients, grad_sampled, true,
@@ -406,11 +406,11 @@ void test_gggs_multi_view_geometry_and_ncc(tinytensor::Device device = tinytenso
 
     reference.has_mask = true;
     neighbour.has_mask = true;
-    reference.mask = tinytensor::Tensor::zeros(
+    reference.mask = photara_tensor::Tensor::zeros(
         {height, width}, device);
-    neighbour.mask = tinytensor::Tensor::ones(
+    neighbour.mask = photara_tensor::Tensor::ones(
         {height, width}, device);
-    tinytensor::Tensor masked_grad_sampled;
+    photara_tensor::Tensor masked_grad_sampled;
     const auto masked_loss = detail::add_multi_view_loss(
         sampled, inside, reference_render, reference, neighbour,
         options, gradients, masked_grad_sampled, true);
@@ -424,19 +424,19 @@ void test_gggs_multi_view_geometry_and_ncc(tinytensor::Device device = tinytenso
 void test_geometry_stability_scheduler() {
     using namespace photara::splat;
     GaussianModel model;
-    model.means = tinytensor::Tensor::zeros(
-        {std::size_t{2}, std::size_t{3}}, tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(
+    model.means = photara_tensor::Tensor::zeros(
+        {std::size_t{2}, std::size_t{3}}, photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{
             std::log(0.1F), std::log(0.2F), std::log(0.4F),
             std::log(0.2F), std::log(0.2F), std::log(0.2F)},
-        {std::size_t{2}, std::size_t{3}}, tinytensor::Device::CUDA);
+        {std::size_t{2}, std::size_t{3}}, photara_tensor::Device::CUDA);
     const auto logit = [](const float value) {
         return std::log(value / (1.F - value));
     };
-    model.opacity_logits = tinytensor::Tensor::from_vector(
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
         std::vector<float>{logit(0.2F), logit(0.8F)},
-        {std::size_t{2}, std::size_t{1}}, tinytensor::Device::CUDA);
+        {std::size_t{2}, std::size_t{1}}, photara_tensor::Device::CUDA);
     const detail::GeometryDistributionSummary distribution =
         detail::summarize_geometry_distribution(model);
     require(
@@ -646,21 +646,21 @@ void test_equirect_depth_convention() {
           std::array<float, 3>{0.F, 0.F, -2.F},
           std::array<float, 3>{0.F, 1.5F, 0.5F}}) {
         GaussianModel model;
-        model.means = tinytensor::Tensor::from_vector(
+        model.means = photara_tensor::Tensor::from_vector(
             std::vector<float>(position.begin(), position.end()), {1, 3},
-            tinytensor::Device::CUDA);
-        model.log_scales = tinytensor::Tensor::from_vector(
+            photara_tensor::Device::CUDA);
+        model.log_scales = photara_tensor::Tensor::from_vector(
             std::vector<float>{std::log(0.04F), std::log(0.04F),
                                std::log(0.04F)},
-            {1, 3}, tinytensor::Device::CUDA);
-        model.quaternions = tinytensor::Tensor::from_vector(
+            {1, 3}, photara_tensor::Device::CUDA);
+        model.quaternions = photara_tensor::Tensor::from_vector(
             std::vector<float>{1.F, 0.F, 0.F, 0.F}, {1, 4},
-            tinytensor::Device::CUDA);
-        model.opacity_logits = tinytensor::Tensor::from_vector(
-            std::vector<float>{3.F}, {1, 1}, tinytensor::Device::CUDA);
-        model.sh = tinytensor::Tensor::from_vector(
+            photara_tensor::Device::CUDA);
+        model.opacity_logits = photara_tensor::Tensor::from_vector(
+            std::vector<float>{3.F}, {1, 1}, photara_tensor::Device::CUDA);
+        model.sh = photara_tensor::Tensor::from_vector(
             std::vector<float>{0.5F, 0.25F, 0.1F}, {1, 1, 3},
-            tinytensor::Device::CUDA);
+            photara_tensor::Device::CUDA);
         model.sh_degree = 0;
         RasterizeOptions options;
         options.require_depth = true;
@@ -692,20 +692,20 @@ void test_fisheye_equirect_rasterize() {
         return camera;
     };
     GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(
+    model.means = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.F, 0.F, 2.F}, {1, 3},
-        tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(
+        photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{std::log(0.08F), std::log(0.08F), std::log(0.08F)},
-        {1, 3}, tinytensor::Device::CUDA);
-    model.quaternions = tinytensor::Tensor::from_vector(
+        {1, 3}, photara_tensor::Device::CUDA);
+    model.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 0.F, 0.F}, {1, 4},
-        tinytensor::Device::CUDA);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
-        std::vector<float>{2.F}, {1, 1}, tinytensor::Device::CUDA);
-    model.sh = tinytensor::Tensor::from_vector(
+        photara_tensor::Device::CUDA);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
+        std::vector<float>{2.F}, {1, 1}, photara_tensor::Device::CUDA);
+    model.sh = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.5F, 0.25F, 0.1F}, {1, 1, 3},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     model.sh_degree = 0;
     Rasterizer rasterizer;
 
@@ -726,13 +726,13 @@ void test_fisheye_equirect_rasterize() {
         "fisheye on-axis splat should peak at the principal point");
     const std::size_t fish_pixels =
         static_cast<std::size_t>(fisheye.width) * fisheye.height;
-    const auto fish_grad = tinytensor::Tensor::from_vector(
+    const auto fish_grad = photara_tensor::Tensor::from_vector(
         std::vector<float>(3 * fish_pixels, 1.F / static_cast<float>(fish_pixels)),
-        {3, fisheye.height, fisheye.width}, tinytensor::Device::CUDA);
-    const auto zero_a = tinytensor::Tensor::zeros(
-        {fisheye.height, fisheye.width}, tinytensor::Device::CUDA);
-    const auto zero_n = tinytensor::Tensor::zeros(
-        {3, fisheye.height, fisheye.width}, tinytensor::Device::CUDA);
+        {3, fisheye.height, fisheye.width}, photara_tensor::Device::CUDA);
+    const auto zero_a = photara_tensor::Tensor::zeros(
+        {fisheye.height, fisheye.width}, photara_tensor::Device::CUDA);
+    const auto zero_n = photara_tensor::Tensor::zeros(
+        {3, fisheye.height, fisheye.width}, photara_tensor::Device::CUDA);
     const auto fish_grad_out = rasterizer.backward(
         model, fish_render, fish_grad, zero_a, zero_a, zero_n);
     require_finite(fish_grad_out.means, "fisheye mean gradient");
@@ -754,9 +754,9 @@ void test_fisheye_equirect_rasterize() {
             eq_alpha[eq_peak] > 0.F,
         "equirect +Z splat should peak at the image center");
 
-    model.means = tinytensor::Tensor::from_vector(
+    model.means = photara_tensor::Tensor::from_vector(
         std::vector<float>{2.F, 0.F, 0.F}, {1, 3},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     const auto right_render = rasterizer.forward(model, equirect);
     const auto right_alpha = right_render.alpha.to_vector();
     std::size_t right_peak = 0;
@@ -777,8 +777,8 @@ void test_fisheye_equirect_rasterize() {
             0.3F * static_cast<float>(pixel / equirect.width) / equirect.height) /
             static_cast<float>(fish_pixels);
     }
-    const auto probe_tensor = tinytensor::Tensor::from_vector(
-        probe, {3, equirect.height, equirect.width}, tinytensor::Device::CUDA);
+    const auto probe_tensor = photara_tensor::Tensor::from_vector(
+        probe, {3, equirect.height, equirect.width}, photara_tensor::Device::CUDA);
     const auto check_color_only_parity = [&](const Camera& camera) {
         RasterizeOptions full_options;
         full_options.require_depth = true;
@@ -792,8 +792,8 @@ void test_fisheye_equirect_rasterize() {
             model, full, probe_tensor, zero_a, zero_a, zero_n);
         const auto color_grad = rasterizer.backward(
             model, color, probe_tensor, zero_a, {}, {});
-        const auto compare = [](const tinytensor::Tensor& a,
-                                const tinytensor::Tensor& b) {
+        const auto compare = [](const photara_tensor::Tensor& a,
+                                const photara_tensor::Tensor& b) {
             const auto left = a.to_vector();
             const auto right = b.to_vector();
             require(left.size() == right.size(), "Color-only parity shape mismatch");
@@ -817,9 +817,9 @@ void test_fisheye_equirect_rasterize() {
           std::array<float, 3>{-0.7F, -0.2F, 0.6F},
           std::array<float, 3>{0.3F, 1.5F, 0.8F}}) {
         const auto set_position = [&](const std::array<float, 3>& value) {
-            model.means = tinytensor::Tensor::from_vector(
+            model.means = photara_tensor::Tensor::from_vector(
                 std::vector<float>(value.begin(), value.end()), {1, 3},
-                tinytensor::Device::CUDA);
+                photara_tensor::Device::CUDA);
         };
         set_position(position);
         check_color_only_parity(equirect);
@@ -880,8 +880,8 @@ void test_fisheye_equirect_rasterize() {
 
 void test_thin_splat_rgb_backward() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    const auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    const auto gpu = photara_tensor::Device::CUDA;
     Camera camera;
     camera.width = 640; camera.height = 360;
     camera.fx = camera.fy = 581.1552124F;
@@ -947,8 +947,8 @@ void test_thin_splat_rgb_backward() {
 
 void test_pinhole_geometry_finite_differences() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    const auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    const auto gpu = photara_tensor::Device::CUDA;
     Camera camera;
     camera.width = 48; camera.height = 32;
     camera.fx = 38.F; camera.fy = 36.F; camera.cx = 23.2F; camera.cy = 15.1F;
@@ -1040,8 +1040,8 @@ void test_pinhole_geometry_finite_differences() {
 
 void test_fisheye_parameter_finite_differences() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    const auto gpu=tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    const auto gpu=photara_tensor::Device::CUDA;
     Camera camera;
     camera.model=photara::CameraModel::opencv_fisheye;
     camera.width=80; camera.height=64;
@@ -1233,8 +1233,8 @@ void test_fisheye_filter_and_supervision() {
     camera.world_to_camera={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     camera.width=128; camera.height=128;
     camera.fx=camera.fy=30.F;camera.cx=camera.cy=63.5F;
-    const auto means=tinytensor::Tensor::from_vector(
-        std::vector<float>{2.F,0.F,.1F}, {1,3},tinytensor::Device::CUDA);
+    const auto means=photara_tensor::Tensor::from_vector(
+        std::vector<float>{2.F,0.F,.1F}, {1,3},photara_tensor::Device::CUDA);
     const auto filtered=detail::compute_3d_filter(means,{camera},.2F).to_vector();
     const float expected=std::sqrt(.2F)*std::sqrt(4.F+.01F)/30.F;
     require(std::abs(filtered[0]-expected)<1e-5F,"3D filter did not use camera distance and focal length");
@@ -1434,11 +1434,11 @@ void cpu_sh_adam_quant_step(
 }
 
 void test_vulkan_sh_adam_quant() {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    using tinytensor::Device;
-    if (!tinytensor::vulkan::available()) {
+    using photara_tensor::Tensor;
+    using photara_tensor::Device;
+    if (!photara_tensor::vulkan::available()) {
         std::cout << "SKIP: no Vulkan device for quantized SH Adam\n";
         return;
     }
@@ -1504,13 +1504,13 @@ void test_vulkan_sh_adam_quant() {
                 // differences can cross a Q8 rounding boundary. Repeated
                 // decode/re-encode amplifies differences in internal u/v;
                 // compare the actual parameter trajectory, not raw state.
-                const auto updates = vk_state.first.to(tinytensor::DataType::Float32).to_vector();
+                const auto updates = vk_state.first.to(photara_tensor::DataType::Float32).to_vector();
                 const auto codec_bounds = vk_state.bounds.to_vector();
                 require(std::all_of(updates.begin(), updates.end(), [](float x) { return std::isfinite(x); }) &&
                         std::all_of(codec_bounds.begin(), codec_bounds.end(), [](float x) { return std::isfinite(x); }),
                     "Vulkan SH codec produced non-finite state");
                 if (step == 1) {
-                    compare(cuda_state.first.to(tinytensor::DataType::Float32).to_vector(),
+                    compare(cuda_state.first.to(photara_tensor::DataType::Float32).to_vector(),
                         updates, 1e-5F, 1e-3F, "Vulkan SH first update differs from CUDA");
                     compare(cuda_state.bounds.to_vector(), codec_bounds, 2e-5F, 2e-6F,
                         "Vulkan SH first codec bounds differ from CUDA");
@@ -1522,14 +1522,14 @@ void test_vulkan_sh_adam_quant() {
             }
             // Topology remapping must be bit-preserving, including odd row
             // strides, reordered/duplicated parents and CPU Int64 indices.
-            const auto old_first = vk_state.first.to(tinytensor::DataType::Float32).to_vector();
+            const auto old_first = vk_state.first.to(photara_tensor::DataType::Float32).to_vector();
             const auto old_packed = vk_state.packed.to_vector_uint8();
             const auto old_bounds = vk_state.bounds.to_vector();
             const std::vector<int> keep{16, 1, 4, 1};
             const auto indices = Tensor::from_vector(keep, {keep.size()}, Device::CPU)
-                .to(tinytensor::DataType::Int64);
+                .to(photara_tensor::DataType::Int64);
             detail::sh_adam_quant_select_rows(vk_state, indices);
-            const auto selected_first = vk_state.first.to(tinytensor::DataType::Float32).to_vector();
+            const auto selected_first = vk_state.first.to(photara_tensor::DataType::Float32).to_vector();
             const auto selected_packed = vk_state.packed.to_vector_uint8();
             const auto selected_bounds = vk_state.bounds.to_vector();
             for (std::size_t row = 0; row < keep.size(); ++row) {
@@ -1546,7 +1546,7 @@ void test_vulkan_sh_adam_quant() {
             detail::sh_adam_quant_zero_rows(vk_state,
                 Tensor::from_vector(std::vector<int>{1, 1}, {2}, Device::CPU));
             detail::sh_adam_quant_append_zeros(vk_state, 3);
-            const auto final_first = vk_state.first.to(tinytensor::DataType::Float32).to_vector();
+            const auto final_first = vk_state.first.to(photara_tensor::DataType::Float32).to_vector();
             const auto final_packed = vk_state.packed.to_vector_uint8();
             const auto final_bounds = vk_state.bounds.to_vector();
             require(final_first.size() == 7 * stride, "Vulkan SH append lost rows");
@@ -1633,7 +1633,7 @@ void test_vulkan_sh_adam_quant() {
     });
     require(completed == training.iterations && trained.size() > scene.dense_cloud.points.size(),
         "Vulkan quantized trainer did not complete training with densification");
-    require(trained.sh.device() == Device::Vulkan && trained.sh.dtype() == tinytensor::DataType::Float32,
+    require(trained.sh.device() == Device::Vulkan && trained.sh.dtype() == photara_tensor::DataType::Float32,
         "Vulkan quantized trainer changed SH parameter storage");
     const auto trained_sh = trained.sh.to_vector();
     require(std::all_of(trained_sh.begin(), trained_sh.end(), [](float x) { return std::isfinite(x); }),
@@ -1647,8 +1647,8 @@ void test_vulkan_sh_adam_quant() {
 void test_sh_adam_quant() {
     using namespace photara::splat;
     using photara::CameraModel;
-    using tinytensor::Tensor;
-    constexpr auto device = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto device = photara_tensor::Device::CUDA;
     const auto compare = [](const std::vector<float>& reference,
                             const std::vector<float>& actual, float abs_tol,
                             float rel_tol, const char* message) {
@@ -1737,7 +1737,7 @@ void test_sh_adam_quant() {
     for (int col = 0; col < stride; ++col)
         second_gradient[(rows - 1) * stride + col] = 0.F;
     auto host_param = quant_param;
-    auto host_first = quant.first.to(tinytensor::DataType::Float32).to_vector();
+    auto host_first = quant.first.to(photara_tensor::DataType::Float32).to_vector();
     auto host_packed = packed_step;
     auto host_bounds = quant.bounds.to_vector();
     const float correction1_b = 1.F - std::pow(options.beta1, float(step + 1));
@@ -1789,7 +1789,7 @@ void test_sh_adam_quant() {
         3e-5F, 5e-3F,
         "FP16 normalized-update codec diverged from FP32 Adam");
     const auto stored_u = normalized_state.first
-        .to(tinytensor::DataType::Float32).to_vector();
+        .to(photara_tensor::DataType::Float32).to_vector();
     require(std::all_of(stored_u.begin(), stored_u.end(),
                 [](float value) { return std::isfinite(value); }) &&
             std::any_of(stored_u.begin(), stored_u.end(),
@@ -1862,7 +1862,7 @@ void test_sh_adam_quant() {
             "FP16 normalized update destabilized a tiny-gradient Adam step");
 
     std::vector<int> keep{1, 4, rows - 1};
-    const auto kept_first = quant.first.to(tinytensor::DataType::Float32).to_vector();
+    const auto kept_first = quant.first.to(photara_tensor::DataType::Float32).to_vector();
     const auto kept_packed = quant.packed.to_vector_uint8();
     const auto kept_bounds = quant.bounds.to_vector();
     GaussianModel model;
@@ -1888,7 +1888,7 @@ void test_sh_adam_quant() {
     require(quant.packed.shape()[0] == keep.size(),
         "quant densify did not compact packed moments");
     const auto selected_first =
-        quant.first.to(tinytensor::DataType::Float32).to_vector();
+        quant.first.to(photara_tensor::DataType::Float32).to_vector();
     const auto selected_packed = quant.packed.to_vector_uint8();
     const auto selected_bounds = quant.bounds.to_vector();
     for (std::size_t row = 0; row < keep.size(); ++row) {
@@ -1910,7 +1910,7 @@ void test_sh_adam_quant() {
     const auto zero_index = Tensor::from_vector(std::vector<int>{0}, {1}, device);
     detail::sh_adam_quant_zero_rows(quant, zero_index);
     const auto zeroed_first =
-        quant.first.to(tinytensor::DataType::Float32).to_vector();
+        quant.first.to(photara_tensor::DataType::Float32).to_vector();
     const auto zeroed_packed = quant.packed.to_vector_uint8();
     const auto zeroed_bounds = quant.bounds.to_vector();
     require(std::all_of(zeroed_first.begin(), zeroed_first.begin() + stride,
@@ -1928,7 +1928,7 @@ void test_sh_adam_quant() {
     require(quant.packed.shape()[0] == keep.size() + 2,
         "quant append did not grow the packed rows");
     const auto appended_first =
-        quant.first.to(tinytensor::DataType::Float32).to_vector();
+        quant.first.to(photara_tensor::DataType::Float32).to_vector();
     const auto appended = quant.packed.to_vector_uint8();
     require(std::equal(appended.begin(), appended.begin() + zeroed_packed.size(),
                 zeroed_packed.begin()),
@@ -2033,12 +2033,12 @@ void test_sh_adam_quant() {
 }
 
 void test_vulkan_fused_sh_adam() {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     using namespace photara::splat;
     using photara::CameraModel;
-    using tinytensor::Tensor;
-    constexpr auto device = tinytensor::Device::Vulkan;
-    if (!tinytensor::vulkan::available()) return;
+    using photara_tensor::Tensor;
+    constexpr auto device = photara_tensor::Device::Vulkan;
+    if (!photara_tensor::vulkan::available()) return;
     const auto compare = [](const std::vector<float>& reference,
                             const std::vector<float>& actual, float abs_tol,
                             float rel_tol, const char* message) {
@@ -2148,8 +2148,8 @@ void test_vulkan_fused_sh_adam() {
                 "fused SH changed the scale gradient layout");
             compare(grads.quaternions.to_vector(), fused_grads.quaternions.to_vector(), 2e-6F, 1e-4F,
                 "fused SH changed the rotation gradient layout");
-            compare(reference_quant.first.to(tinytensor::DataType::Float32).to_vector(),
-                fused_quant.first.to(tinytensor::DataType::Float32).to_vector(), 2e-3F, 2e-3F,
+            compare(reference_quant.first.to(photara_tensor::DataType::Float32).to_vector(),
+                fused_quant.first.to(photara_tensor::DataType::Float32).to_vector(), 2e-3F, 2e-3F,
                 "fused SH first state diverged");
             compare(reference_quant.bounds.to_vector(), fused_quant.bounds.to_vector(), 2e-4F, 1e-4F,
                 "fused SH bounds diverged");
@@ -2162,13 +2162,13 @@ void test_vulkan_fused_sh_adam() {
 }
 
 photara::splat::GaussianModel test_fused_structure_adam(
-    tinytensor::Device device = tinytensor::Device::CUDA, unsigned sh_degree = 1,
+    photara_tensor::Device device = photara_tensor::Device::CUDA, unsigned sh_degree = 1,
     std::size_t storage_bases = 0, bool shape_penalties = false, bool geometry = false,
     bool extreme_shapes = false) {
     using namespace photara::splat;
     using photara::CameraModel;
-    using tinytensor::Tensor;
-    const bool vk = device == tinytensor::Device::Vulkan;
+    using photara_tensor::Tensor;
+    const bool vk = device == photara_tensor::Device::Vulkan;
     constexpr std::size_t n = 257;
     std::cout << "fused_structure_adam device=" << static_cast<int>(device)
               << " degree=" << sh_degree << " shape=" << shape_penalties
@@ -2369,21 +2369,21 @@ photara::splat::GaussianModel test_fused_structure_adam(
 void test_forward_backward() {
     using namespace photara::splat;
     GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(
+    model.means = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.5F, 0.F, 2.F}, {1, 3},
-        tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(
+        photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{std::log(0.15F), std::log(0.15F),
                            std::log(0.15F)},
-        {1, 3}, tinytensor::Device::CUDA);
-    model.quaternions = tinytensor::Tensor::from_vector(
+        {1, 3}, photara_tensor::Device::CUDA);
+    model.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 0.F, 0.F}, {1, 4},
-        tinytensor::Device::CUDA);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
-        std::vector<float>{2.F}, {1, 1}, tinytensor::Device::CUDA);
-    model.sh = tinytensor::Tensor::from_vector(
+        photara_tensor::Device::CUDA);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
+        std::vector<float>{2.F}, {1, 1}, photara_tensor::Device::CUDA);
+    model.sh = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.5F, 0.25F, 0.1F}, {1, 1, 3},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     model.sh_degree = 0;
 
     Camera camera;
@@ -2434,8 +2434,8 @@ void test_forward_backward() {
             "Speedy-Splat sensitivity differs from single-primitive analytic score");
     }
     auto rear = densification::clone_model(model);
-    rear.means = tinytensor::Tensor::from_vector(std::vector<float>{0.5F, 0.F, 2.2F}, {1,3}, tinytensor::Device::CUDA);
-    rear.sh = tinytensor::Tensor::zeros({1,1,3}, tinytensor::Device::CUDA);
+    rear.means = photara_tensor::Tensor::from_vector(std::vector<float>{0.5F, 0.F, 2.2F}, {1,3}, photara_tensor::Device::CUDA);
+    rear.sh = photara_tensor::Tensor::zeros({1,1,3}, photara_tensor::Device::CUDA);
     const auto rear_alpha = rasterizer.forward(rear, camera).alpha.to_vector();
     auto pair = densification::clone_model(model);
     densification::gpu_detail::append_model(pair, rear);
@@ -2460,15 +2460,15 @@ void test_forward_backward() {
                         black_rgb[channel * pixels + pixel] -
                         (1.F - alpha[pixel]) * colored_background.background[channel]) < 5e-6F,
                     "Raster camera constants changed the background blend");
-    const auto grad_color = tinytensor::Tensor::from_vector(
+    const auto grad_color = photara_tensor::Tensor::from_vector(
         std::vector<float>(3 * pixels, 1.F / static_cast<float>(pixels)),
-        {3, camera.height, camera.width}, tinytensor::Device::CUDA);
-    const auto grad_alpha = tinytensor::Tensor::zeros(
-        {camera.height, camera.width}, tinytensor::Device::CUDA);
-    const auto grad_depth = tinytensor::Tensor::zeros(
-        {camera.height, camera.width}, tinytensor::Device::CUDA);
-    const auto grad_normal = tinytensor::Tensor::zeros(
-        {3, camera.height, camera.width}, tinytensor::Device::CUDA);
+        {3, camera.height, camera.width}, photara_tensor::Device::CUDA);
+    const auto grad_alpha = photara_tensor::Tensor::zeros(
+        {camera.height, camera.width}, photara_tensor::Device::CUDA);
+    const auto grad_depth = photara_tensor::Tensor::zeros(
+        {camera.height, camera.width}, photara_tensor::Device::CUDA);
+    const auto grad_normal = photara_tensor::Tensor::zeros(
+        {3, camera.height, camera.width}, photara_tensor::Device::CUDA);
     const ModelGradients gradients = rasterizer.backward(
         model, rendered, grad_color, grad_alpha, grad_depth, grad_normal);
     require_finite(gradients.means, "Non-finite mean gradient");
@@ -2499,9 +2499,9 @@ void test_forward_backward() {
 void test_normal_field_parameterization_and_occupancy() {
     using namespace photara::splat;
     const float sign_logit = std::atanh(0.5F);
-    const auto features = tinytensor::Tensor::from_vector(
+    const auto features = photara_tensor::Tensor::from_vector(
         std::vector<float>{2.F, 0.F, 0.F, sign_logit}, {1, 4},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     const auto normals =
         detail::normal_features_to_normals(features).to_vector();
     require(
@@ -2511,9 +2511,9 @@ void test_normal_field_parameterization_and_occupancy() {
         "GaussianWrapping normal feature conversion changed");
     const auto feature_gradients = detail::normal_features_backward(
         features,
-        tinytensor::Tensor::from_vector(
+        photara_tensor::Tensor::from_vector(
             std::vector<float>{1.F, 2.F, 3.F}, {1, 3},
-            tinytensor::Device::CUDA)).to_vector();
+            photara_tensor::Device::CUDA)).to_vector();
     require(
         feature_gradients.size() == 4 &&
             std::abs(feature_gradients[0]) < 1e-6F &&
@@ -2531,17 +2531,17 @@ void test_normal_field_parameterization_and_occupancy() {
     loss_camera.cx = loss_camera.cy = 2.F;
     loss_camera.width = loss_camera.height = 5;
     RenderResult normal_render;
-    normal_render.median_depth = tinytensor::Tensor::from_vector(
+    normal_render.median_depth = photara_tensor::Tensor::from_vector(
         std::vector<float>(25, 2.F), {5, 5},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     std::vector<float> oriented(75, 0.F);
     std::fill(oriented.begin() + 50, oriented.end(), 1.F);
-    normal_render.color = tinytensor::Tensor::from_vector(
-        oriented, {3, 5, 5}, tinytensor::Device::CUDA);
-    normal_render.alpha = tinytensor::Tensor::zeros(
-        {5, 5}, tinytensor::Device::CUDA);
-    normal_render.normal = tinytensor::Tensor::zeros(
-        {3, 5, 5}, tinytensor::Device::CUDA);
+    normal_render.color = photara_tensor::Tensor::from_vector(
+        oriented, {3, 5, 5}, photara_tensor::Device::CUDA);
+    normal_render.alpha = photara_tensor::Tensor::zeros(
+        {5, 5}, photara_tensor::Device::CUDA);
+    normal_render.normal = photara_tensor::Tensor::zeros(
+        {3, 5, 5}, photara_tensor::Device::CUDA);
     const detail::LossGradients normal_loss =
         detail::compute_normal_field_loss(
             normal_render, loss_camera, 0.05F, true);
@@ -2556,20 +2556,20 @@ void test_normal_field_parameterization_and_occupancy() {
         "Normal-field alignment produced non-finite depth gradients");
 
     GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(
+    model.means = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.F, 0.F, 2.F}, {1, 3},
-        tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(
+        photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{std::log(0.25F), std::log(0.25F),
                            std::log(0.08F)},
-        {1, 3}, tinytensor::Device::CUDA);
-    model.quaternions = tinytensor::Tensor::from_vector(
+        {1, 3}, photara_tensor::Device::CUDA);
+    model.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 0.F, 0.F}, {1, 4},
-        tinytensor::Device::CUDA);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
-        std::vector<float>{5.F}, {1, 1}, tinytensor::Device::CUDA);
-    model.sh = tinytensor::Tensor::zeros(
-        {1, 1, 3}, tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
+        std::vector<float>{5.F}, {1, 1}, photara_tensor::Device::CUDA);
+    model.sh = photara_tensor::Tensor::zeros(
+        {1, 1, 3}, photara_tensor::Device::CUDA);
     model.normal_features = features;
     model.sh_degree = 0;
     Camera camera;
@@ -2580,9 +2580,9 @@ void test_normal_field_parameterization_and_occupancy() {
     camera.fx = camera.fy = 40.F;
     camera.cx = camera.cy = 15.5F;
     camera.width = camera.height = 32;
-    const auto query = tinytensor::Tensor::from_vector(
+    const auto query = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.F, 0.F, 2.F}, {1, 3},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     const OccupancyResult occupancy =
         Rasterizer().evaluate_occupancy(model, query, camera);
     require(
@@ -2600,23 +2600,23 @@ void test_normal_field_parameterization_and_occupancy() {
         Rasterizer rasterizer;
         auto cache = rasterizer.prepare_occupancy_cache(model, cache_cameras, {}, budget);
         for (int repeat = 0; repeat < 3; ++repeat) {
-            const auto queries = tinytensor::Tensor::from_vector(
+            const auto queries = photara_tensor::Tensor::from_vector(
                 std::vector<float>{0.F, 0.F, 2.F, .02F * repeat, 0.F, 2.1F,
                                    100.F, 0.F, 2.F, 0.F, 0.F, -2.F},
-                {4, 3}, tinytensor::Device::CUDA);
-            auto accumulated = tinytensor::Tensor::ones({7}, tinytensor::Device::CUDA);
-            auto observed = tinytensor::Tensor::zeros(
-                {7}, tinytensor::Device::CUDA, tinytensor::DataType::Bool);
+                {4, 3}, photara_tensor::Device::CUDA);
+            auto accumulated = photara_tensor::Tensor::ones({7}, photara_tensor::Device::CUDA);
+            auto observed = photara_tensor::Tensor::zeros(
+                {7}, photara_tensor::Device::CUDA, photara_tensor::DataType::Bool);
             std::vector<float> expected(7, 1.F);
             std::vector<bool> expected_observed(7, false);
             for (std::size_t view = 0; view < cache_cameras.size(); ++view) {
                 const auto reference = rasterizer.evaluate_occupancy(model, queries, cache_cameras[view]);
-                const auto pinned_before = tinytensor::VramProfiler::instance().snapshot().process.pinned_host_used;
+                const auto pinned_before = photara_tensor::VramProfiler::instance().snapshot().process.pinned_host_used;
                 const auto cached = rasterizer.evaluate_occupancy(cache, view, queries);
-                for (const auto& row : tinytensor::VramProfiler::instance().snapshot().rows)
+                for (const auto& row : photara_tensor::VramProfiler::instance().snapshot().rows)
                     if (row.scope.starts_with("occupancy.prepare."))
                         require(row.live_bytes == 0, "PAM query retained preparation scratch");
-                require(tinytensor::VramProfiler::instance().snapshot().process.pinned_host_used == pinned_before,
+                require(photara_tensor::VramProfiler::instance().snapshot().process.pinned_host_used == pinned_before,
                     "PAM host cache retained pinned memory");
                 require(reference.occupancy.to_vector() == cached.occupancy.to_vector() &&
                         reference.inside.to_vector_bool() == cached.inside.to_vector_bool(),
@@ -2638,12 +2638,12 @@ void test_normal_field_parameterization_and_occupancy() {
         }
         {
             const auto mask = [](std::vector<float> bits) {
-                return tinytensor::Tensor::from_vector(bits, {bits.size()}, tinytensor::Device::CUDA).gt(0.F);
+                return photara_tensor::Tensor::from_vector(bits, {bits.size()}, photara_tensor::Device::CUDA).gt(0.F);
             };
-            auto occupancy = tinytensor::Tensor::ones({6}, tinytensor::Device::CUDA);
+            auto occupancy = photara_tensor::Tensor::ones({6}, photara_tensor::Device::CUDA);
             auto observed = mask({0, 0, 0, 0, 0, 0});
-            const auto values = tinytensor::Tensor::from_vector(
-                std::vector<float>{.2F, .3F, .4F, .5F, .6F, .7F}, {6}, tinytensor::Device::CUDA);
+            const auto values = photara_tensor::Tensor::from_vector(
+                std::vector<float>{.2F, .3F, .4F, .5F, .6F, .7F}, {6}, photara_tensor::Device::CUDA);
             detail::pam_accumulate_occupancy_cuda(occupancy, observed, values,
                 mask({1, 0, 0, 1, 0, 0}), mask({1, 1, 0, 0, 0, 1}), mask({1, 1, 1, 0, 0, 0}));
             require(occupancy.to_vector() == std::vector<float>{.2F, 0.F, 1.F, .5F, 1.F, 0.F} &&
@@ -2664,9 +2664,9 @@ void test_normal_field_parameterization_and_occupancy() {
         auto cache = rasterizer.prepare_occupancy_cache(
             model, cache_cameras, {}, std::numeric_limits<std::size_t>::max(), 0);
         for (int repeat = 0; repeat < 3; ++repeat) {
-            const auto queries = tinytensor::Tensor::from_vector(
+            const auto queries = photara_tensor::Tensor::from_vector(
                 std::vector<float>{0.F, 0.F, 2.F, .02F * repeat, 0.F, 2.1F},
-                {2, 3}, tinytensor::Device::CUDA);
+                {2, 3}, photara_tensor::Device::CUDA);
             for (std::size_t view = 0; view < cache_cameras.size(); ++view) {
                 const auto reference = rasterizer.evaluate_occupancy(model, queries, cache_cameras[view]);
                 const auto cached = rasterizer.evaluate_occupancy(cache, view, queries);
@@ -2688,9 +2688,9 @@ void test_normal_field_parameterization_and_occupancy() {
         auto cache = rasterizer.prepare_occupancy_cache(model, cache_cameras, {},
             std::numeric_limits<std::size_t>::max(), host_spill ? 1 << 20 : 0);
         for (std::size_t view : {0U, 0U, 0U, 1U, 0U, 0U}) {
-            const auto queries = tinytensor::Tensor::from_vector(
+            const auto queries = photara_tensor::Tensor::from_vector(
                 std::vector<float>{0.F, 0.F, 2.F, .02F * float(rasterizer.occupancy_cache_stats(cache).queries),
-                                   0.F, 2.1F}, {2, 3}, tinytensor::Device::CUDA);
+                                   0.F, 2.1F}, {2, 3}, photara_tensor::Device::CUDA);
             const auto reference = rasterizer.evaluate_occupancy(model, queries, cache_cameras[view]);
             const auto cached = rasterizer.evaluate_occupancy(cache, view, queries);
             require(reference.occupancy.to_vector() == cached.occupancy.to_vector() &&
@@ -2714,16 +2714,16 @@ void test_normal_field_parameterization_and_occupancy() {
         crowded_means[3 * i + 2] = i % 7 == 0 ? -2.F : 2.F;
         crowded_rotations[4 * i] = 1.F;
     }
-    crowded.means = tinytensor::Tensor::from_vector(
-        crowded_means, {crowded_count, 3}, tinytensor::Device::CUDA);
-    crowded.quaternions = tinytensor::Tensor::from_vector(
-        crowded_rotations, {crowded_count, 4}, tinytensor::Device::CUDA);
-    crowded.log_scales = tinytensor::Tensor::from_vector(
+    crowded.means = photara_tensor::Tensor::from_vector(
+        crowded_means, {crowded_count, 3}, photara_tensor::Device::CUDA);
+    crowded.quaternions = photara_tensor::Tensor::from_vector(
+        crowded_rotations, {crowded_count, 4}, photara_tensor::Device::CUDA);
+    crowded.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>(crowded_count * 3, std::log(.5F)),
-        {crowded_count, 3}, tinytensor::Device::CUDA);
-    crowded.opacity_logits = tinytensor::Tensor::from_vector(
-        std::vector<float>(crowded_count, -4.F), {crowded_count, 1}, tinytensor::Device::CUDA);
-    crowded.sh = tinytensor::Tensor::zeros({crowded_count, 1, 3}, tinytensor::Device::CUDA);
+        {crowded_count, 3}, photara_tensor::Device::CUDA);
+    crowded.opacity_logits = photara_tensor::Tensor::from_vector(
+        std::vector<float>(crowded_count, -4.F), {crowded_count, 1}, photara_tensor::Device::CUDA);
+    crowded.sh = photara_tensor::Tensor::zeros({crowded_count, 1, 3}, photara_tensor::Device::CUDA);
     crowded.sh_degree = 0;
     Camera crowded_camera = camera;
     crowded_camera.width = crowded_camera.height = 128;
@@ -2776,16 +2776,16 @@ void test_gaussian_format_roundtrip() {
         -0.05F, 0.18F, 0.31F, 0.12F, -0.16F, 0.07F, -0.22F, 0.14F,
         0.19F};
     GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(
-        means, {count, 3U}, tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(
-        scales, {count, 3U}, tinytensor::Device::CUDA);
-    model.quaternions = tinytensor::Tensor::from_vector(
-        rotations, {count, 4U}, tinytensor::Device::CUDA);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
-        opacities, {count, 1U}, tinytensor::Device::CUDA);
-    model.sh = tinytensor::Tensor::from_vector(
-        sh, {count, 4U, 3U}, tinytensor::Device::CUDA);
+    model.means = photara_tensor::Tensor::from_vector(
+        means, {count, 3U}, photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(
+        scales, {count, 3U}, photara_tensor::Device::CUDA);
+    model.quaternions = photara_tensor::Tensor::from_vector(
+        rotations, {count, 4U}, photara_tensor::Device::CUDA);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
+        opacities, {count, 1U}, photara_tensor::Device::CUDA);
+    model.sh = photara_tensor::Tensor::from_vector(
+        sh, {count, 4U, 3U}, photara_tensor::Device::CUDA);
     model.sh_degree = degree;
 
     const auto verify = [&](const std::filesystem::path& path,
@@ -2886,20 +2886,20 @@ void test_pam_cuda_field() {
         rotations.insert(rotations.end(), {std::cos(angle), 0.F, 0.F, std::sin(angle)});
         features.insert(features.end(), {0.3F, -0.2F, 0.8F, i % 2 ? -2.F : 2.F});
     }
-    model.means = tinytensor::Tensor::from_vector(means, {count, std::size_t{3}}, tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(scales, {count, std::size_t{3}}, tinytensor::Device::CUDA);
-    model.quaternions = tinytensor::Tensor::from_vector(rotations, {count, std::size_t{4}}, tinytensor::Device::CUDA);
-    model.normal_features = tinytensor::Tensor::from_vector(features, {count, std::size_t{4}}, tinytensor::Device::CUDA);
-    model.opacity_logits = tinytensor::Tensor::from_vector(std::vector<float>(count, 1.1F),
-        {count, std::size_t{1}}, tinytensor::Device::CUDA);
-    model.sh = tinytensor::Tensor::zeros({count, std::size_t{1}, std::size_t{3}}, tinytensor::Device::CUDA);
+    model.means = photara_tensor::Tensor::from_vector(means, {count, std::size_t{3}}, photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(scales, {count, std::size_t{3}}, photara_tensor::Device::CUDA);
+    model.quaternions = photara_tensor::Tensor::from_vector(rotations, {count, std::size_t{4}}, photara_tensor::Device::CUDA);
+    model.normal_features = photara_tensor::Tensor::from_vector(features, {count, std::size_t{4}}, photara_tensor::Device::CUDA);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(std::vector<float>(count, 1.1F),
+        {count, std::size_t{1}}, photara_tensor::Device::CUDA);
+    model.sh = photara_tensor::Tensor::zeros({count, std::size_t{1}, std::size_t{3}}, photara_tensor::Device::CUDA);
     const auto field = detail::make_pam_gpu_field(model);
     std::vector<float> queries;
     for (int i = 0; i < 1031; ++i)
         queries.insert(queries.end(), {static_cast<float>(i % 37) * 0.053F,
             static_cast<float>(i % 19) * 0.047F, static_cast<float>(i % 11) * 0.061F});
-    const auto points = tinytensor::Tensor::from_vector(queries,
-        {queries.size()/3, std::size_t{3}}, tinytensor::Device::CUDA);
+    const auto points = photara_tensor::Tensor::from_vector(queries,
+        {queries.size()/3, std::size_t{3}}, photara_tensor::Device::CUDA);
     for (unsigned neighbors : {1U, 4U, 32U, 33U, 48U, 49U, 64U}) {
         const auto reference = detail::pam_field_gradients_reference(model, queries, neighbors);
         const auto gpu = detail::pam_field_gradients(field, points, neighbors).to_vector();
@@ -2912,8 +2912,8 @@ void test_pam_cuda_field() {
         }
         auto updated = points.clone();
         const std::vector<float> occupancy(queries.size()/3, 0.7F);
-        detail::pam_refine_points(field, updated, tinytensor::Tensor::from_vector(
-            occupancy, {occupancy.size()}, tinytensor::Device::CUDA), neighbors, 0.5F, 0.5F, 0.5F);
+        detail::pam_refine_points(field, updated, photara_tensor::Tensor::from_vector(
+            occupancy, {occupancy.size()}, photara_tensor::Device::CUDA), neighbors, 0.5F, 0.5F, 0.5F);
         const auto actual = updated.to_vector();
         for (std::size_t i = 0; i < occupancy.size(); ++i) {
             const Eigen::Vector3f g(reference[3*i], reference[3*i+1], reference[3*i+2]);
@@ -2931,16 +2931,16 @@ void test_pam_cuda_field() {
     for (std::size_t i = 0; i < large_queries.size(); ++i)
         large_queries[i] = queries[i % queries.size()];
     const auto reference = detail::pam_field_gradients_reference(model, queries, 32);
-    const auto large_points = tinytensor::Tensor::from_vector(large_queries,
-        {large_count, std::size_t{3}}, tinytensor::Device::CUDA);
+    const auto large_points = photara_tensor::Tensor::from_vector(large_queries,
+        {large_count, std::size_t{3}}, photara_tensor::Device::CUDA);
     const auto large_gradients = detail::pam_field_gradients(field, large_points, 32).to_vector();
     for (std::size_t i = 0; i < large_gradients.size(); ++i)
         require(std::abs(large_gradients[i] - reference[i % reference.size()]) <=
                 2e-4F * (1.F + std::abs(reference[i % reference.size()])),
             "PAM CUDA chunked field differs from CPU");
     auto large_updated = large_points.clone();
-    detail::pam_refine_points(field, large_updated, tinytensor::Tensor::from_vector(
-        std::vector<float>(large_count, 0.7F), {large_count}, tinytensor::Device::CUDA),
+    detail::pam_refine_points(field, large_updated, photara_tensor::Tensor::from_vector(
+        std::vector<float>(large_count, 0.7F), {large_count}, photara_tensor::Device::CUDA),
         32, 0.5F, 0.5F, 0.5F);
     const auto actual = large_updated.to_vector();
     for (std::size_t i = 0; i < large_count; ++i) {
@@ -2955,16 +2955,16 @@ void test_pam_cuda_field() {
     }
     // Wide Gaussians keep distant queries' gradients nonzero, so pruning
     // beyond the root bounding box is checked against actual field values.
-    model.log_scales = tinytensor::Tensor::from_vector(
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>(count * 3, std::log(3.F)),
-        {count, std::size_t{3}}, tinytensor::Device::CUDA);
+        {count, std::size_t{3}}, photara_tensor::Device::CUDA);
     const auto wide_field = detail::make_pam_gpu_field(model);
     std::vector<float> distant_queries;
     for (int i = 0; i < 159; ++i)
         distant_queries.insert(distant_queries.end(), {
             3.F + 0.7F * static_cast<float>(i % 17), -3.F, 1.F});
-    const auto distant_points = tinytensor::Tensor::from_vector(distant_queries,
-        {distant_queries.size()/3, std::size_t{3}}, tinytensor::Device::CUDA);
+    const auto distant_points = photara_tensor::Tensor::from_vector(distant_queries,
+        {distant_queries.size()/3, std::size_t{3}}, photara_tensor::Device::CUDA);
     for (unsigned neighbors : {1U, 32U, 64U}) {
         const auto cpu = detail::pam_field_gradients_reference(model, distant_queries, neighbors);
         const auto gpu = detail::pam_field_gradients(wide_field, distant_points, neighbors).to_vector();
@@ -2990,26 +2990,26 @@ void test_pam_smoke() {
         features.push_back(3.F);
     }
     splat::GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(
-        means, {shell.size(), std::size_t{3}}, tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(
+    model.means = photara_tensor::Tensor::from_vector(
+        means, {shell.size(), std::size_t{3}}, photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>(shell.size() * 3, std::log(0.65F)),
-        {shell.size(), std::size_t{3}}, tinytensor::Device::CUDA);
+        {shell.size(), std::size_t{3}}, photara_tensor::Device::CUDA);
     std::vector<float> quaternions(shell.size() * 4, 0.F);
     for (std::size_t index = 0; index < shell.size(); ++index)
         quaternions[4 * index] = 1.F;
-    model.quaternions = tinytensor::Tensor::from_vector(
+    model.quaternions = photara_tensor::Tensor::from_vector(
         quaternions, {shell.size(), std::size_t{4}},
-        tinytensor::Device::CUDA);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
+        photara_tensor::Device::CUDA);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
         std::vector<float>(shell.size(), 8.F),
-        {shell.size(), std::size_t{1}}, tinytensor::Device::CUDA);
-    model.sh = tinytensor::Tensor::zeros(
+        {shell.size(), std::size_t{1}}, photara_tensor::Device::CUDA);
+    model.sh = photara_tensor::Tensor::zeros(
         {shell.size(), std::size_t{1}, std::size_t{3}},
-        tinytensor::Device::CUDA);
-    model.normal_features = tinytensor::Tensor::from_vector(
+        photara_tensor::Device::CUDA);
+    model.normal_features = photara_tensor::Tensor::from_vector(
         features, {shell.size(), std::size_t{4}},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
 
     mvs::MvsScene scene;
     mvs::MvsView view;
@@ -3128,8 +3128,8 @@ void test_pam_smoke() {
 void test_geometry_loss_buffer_finite_differences() {
     using namespace photara::splat;
     constexpr std::size_t side = 7, pixels = side * side;
-    const auto tensor = [](const std::vector<float>& values, tinytensor::TensorShape shape) {
-        return tinytensor::Tensor::from_vector(values, shape, tinytensor::Device::CUDA);
+    const auto tensor = [](const std::vector<float>& values, photara_tensor::TensorShape shape) {
+        return photara_tensor::Tensor::from_vector(values, shape, photara_tensor::Device::CUDA);
     };
     std::vector<float> depth(pixels), normals(3 * pixels);
     for (std::size_t y = 0; y < side; ++y) for (std::size_t x = 0; x < side; ++x) {
@@ -3143,7 +3143,7 @@ void test_geometry_loss_buffer_finite_differences() {
     rendered.color = tensor(normals, {3, side, side});
     rendered.normal = tensor(normals, {3, side, side});
     rendered.median_depth = tensor(depth, {side, side});
-    rendered.alpha = tinytensor::Tensor::zeros({side, side}, tinytensor::Device::CUDA);
+    rendered.alpha = photara_tensor::Tensor::zeros({side, side}, photara_tensor::Device::CUDA);
     TrainingView target;
     target.camera.width = target.camera.height = side;
     target.camera.fx = 5.F; target.camera.fy = 6.F;
@@ -3151,9 +3151,9 @@ void test_geometry_loss_buffer_finite_differences() {
     const float c = std::cos(0.37F), a = std::sin(0.37F);
     target.camera.world_to_camera = {c, 0.F, -a, 0.F, 0.F, 1.F, 0.F, 0.F,
                                     a, 0.F, c, 0.F, 0.F, 0.F, 0.F, 1.F};
-    target.rgb = tinytensor::Tensor::zeros_like(rendered.color);
-    target.depth = tinytensor::Tensor::zeros_like(rendered.median_depth);
-    target.normal = tinytensor::Tensor::zeros_like(rendered.normal);
+    target.rgb = photara_tensor::Tensor::zeros_like(rendered.color);
+    target.depth = photara_tensor::Tensor::zeros_like(rendered.median_depth);
+    target.normal = photara_tensor::Tensor::zeros_like(rendered.normal);
     target.mask = tensor(std::vector<float>(pixels, 1.F), {side, side});
     TrainingOptions options;
     options.photometric_weight = 0.F;
@@ -3198,8 +3198,8 @@ void test_geometry_loss_buffer_finite_differences() {
 
 void test_default_multiview_thin_depth_gradient() {
     using namespace photara::splat;
-    const auto tensor = [](std::vector<float> values, tinytensor::TensorShape shape) {
-        return tinytensor::Tensor::from_vector(values, shape, tinytensor::Device::CUDA);
+    const auto tensor = [](std::vector<float> values, photara_tensor::TensorShape shape) {
+        return photara_tensor::Tensor::from_vector(values, shape, photara_tensor::Device::CUDA);
     };
     Camera camera;
     camera.width = camera.height = 32;
@@ -3221,7 +3221,7 @@ void test_default_multiview_thin_depth_gradient() {
             {std::log(0.03F), std::log(0.03F), std::log(sigma)}, {1, 3});
         model.quaternions = tensor({1.F, 0.F, 0.F, 0.F}, {1, 4});
         model.opacity_logits = tensor({std::log(4.F)}, {1, 1});
-        model.sh = tinytensor::Tensor::zeros({1, 1, 3}, tinytensor::Device::CUDA);
+        model.sh = photara_tensor::Tensor::zeros({1, 1, 3}, photara_tensor::Device::CUDA);
         model.sh_degree = 0;
         const auto sample = rasterizer.sample_depth(model, points, camera, options);
         require(sample.inside.to_vector_bool()[0], "Thin-Gaussian depth query missed surface");
@@ -3249,9 +3249,9 @@ void test_default_multiview_thin_depth_gradient() {
 
 void test_sample_depth_batch_boundary() {
     using namespace photara::splat;
-    auto& profiler = tinytensor::VramProfiler::instance();
+    auto& profiler = photara_tensor::VramProfiler::instance();
     struct RestoreProfiler {
-        tinytensor::VramProfiler& profiler;
+        photara_tensor::VramProfiler& profiler;
         bool enabled;
         ~RestoreProfiler() { profiler.setEnabled(enabled); }
     } restore_profiler{profiler, profiler.enabled()};
@@ -3263,20 +3263,20 @@ void test_sample_depth_batch_boundary() {
         return bytes;
     };
     GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(
+    model.means = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.F, 0.F, 2.F}, {1, 3},
-        tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(
+        photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{
             std::log(0.25F), std::log(0.25F), std::log(0.08F)},
-        {1, 3}, tinytensor::Device::CUDA);
-    model.quaternions = tinytensor::Tensor::from_vector(
+        {1, 3}, photara_tensor::Device::CUDA);
+    model.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 0.F, 0.F}, {1, 4},
-        tinytensor::Device::CUDA);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
-        std::vector<float>{5.F}, {1, 1}, tinytensor::Device::CUDA);
-    model.sh = tinytensor::Tensor::zeros(
-        {1, 1, 3}, tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
+        std::vector<float>{5.F}, {1, 1}, photara_tensor::Device::CUDA);
+    model.sh = photara_tensor::Tensor::zeros(
+        {1, 1, 3}, photara_tensor::Device::CUDA);
     model.sh_degree = 0;
 
     Camera camera;
@@ -3298,8 +3298,8 @@ void test_sample_depth_batch_boundary() {
         std::vector<float> points(3 * count, 0.F);
         for (std::size_t index = 0; index < count; ++index)
             points[3 * index + 2] = invalid_every && index % invalid_every == 0 ? -2.F : 2.F;
-        const auto world_points = tinytensor::Tensor::from_vector(
-            points, {count, std::size_t{3}}, tinytensor::Device::CUDA);
+        const auto world_points = photara_tensor::Tensor::from_vector(
+            points, {count, std::size_t{3}}, photara_tensor::Device::CUDA);
         const DepthSampleResult sampled =
             rasterizer.sample_depth(model, world_points, camera);
         std::vector<float> output_gradient(3 * count, 0.F);
@@ -3309,9 +3309,9 @@ void test_sample_depth_batch_boundary() {
         const auto pixel_bytes_before = pixel_allocated_bytes();
         const auto gradients = rasterizer.sample_depth_backward(
             model, sampled,
-            tinytensor::Tensor::from_vector(
+            photara_tensor::Tensor::from_vector(
                 output_gradient, {count, std::size_t{3}},
-                tinytensor::Device::CUDA));
+                photara_tensor::Device::CUDA));
         require(pixel_allocated_bytes() == pixel_bytes_before,
                 "Point-depth backward allocated unused raster pixel snapshots");
         require_finite(
@@ -3378,23 +3378,23 @@ void test_contribution_visibility_rejects_occluded_gaussians() {
     std::vector<float> means(count * 3, 0.F);
     for (std::size_t i = 0; i < count; ++i)
         means[3*i+2] = i+1 == count ? 2.F : 1.F+.001F*float(i);
-    model.means = tinytensor::Tensor::from_vector(
+    model.means = photara_tensor::Tensor::from_vector(
         means,
-        {count, std::size_t{3}}, tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(
+        {count, std::size_t{3}}, photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>(count * 3, std::log(10.F)),
-        {count, std::size_t{3}}, tinytensor::Device::CUDA);
+        {count, std::size_t{3}}, photara_tensor::Device::CUDA);
     std::vector<float> rotations(count * 4, 0.F);
     for (std::size_t index = 0; index < count; ++index)
         rotations[4 * index] = 1.F;
-    model.quaternions = tinytensor::Tensor::from_vector(
-        rotations, {count, std::size_t{4}}, tinytensor::Device::CUDA);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
+    model.quaternions = photara_tensor::Tensor::from_vector(
+        rotations, {count, std::size_t{4}}, photara_tensor::Device::CUDA);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
         std::vector<float>(count, 12.F), {count, std::size_t{1}},
-        tinytensor::Device::CUDA);
-    model.sh = tinytensor::Tensor::zeros(
+        photara_tensor::Device::CUDA);
+    model.sh = photara_tensor::Tensor::zeros(
         {count, std::size_t{1}, std::size_t{3}},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     model.sh_degree = 0;
 
     Camera camera;
@@ -3426,12 +3426,12 @@ void test_compact_pixel_snapshots() {
         means[3 * i + 2] = 2.F + float(i) * 0.001F;
         rotations[4 * i] = 1.F;
     }
-    model.means = tinytensor::Tensor::from_vector(means, {count, 3}, tinytensor::Device::CUDA);
-    model.quaternions = tinytensor::Tensor::from_vector(rotations, {count, 4}, tinytensor::Device::CUDA);
-    model.log_scales = tinytensor::Tensor::from_vector(
-        std::vector<float>(count * 3, std::log(1.5F)), {count, 3}, tinytensor::Device::CUDA);
-    model.sh = tinytensor::Tensor::from_vector(
-        std::vector<float>(count * 3, 0.25F), {count, 1, 3}, tinytensor::Device::CUDA);
+    model.means = photara_tensor::Tensor::from_vector(means, {count, 3}, photara_tensor::Device::CUDA);
+    model.quaternions = photara_tensor::Tensor::from_vector(rotations, {count, 4}, photara_tensor::Device::CUDA);
+    model.log_scales = photara_tensor::Tensor::from_vector(
+        std::vector<float>(count * 3, std::log(1.5F)), {count, 3}, photara_tensor::Device::CUDA);
+    model.sh = photara_tensor::Tensor::from_vector(
+        std::vector<float>(count * 3, 0.25F), {count, 1, 3}, photara_tensor::Device::CUDA);
     model.sh_degree = 0;
     Camera camera;
     camera.world_to_camera[0] = camera.world_to_camera[5] =
@@ -3442,9 +3442,9 @@ void test_compact_pixel_snapshots() {
     camera.cx = camera.cy = 15.5F;
     camera.width = camera.height = 32;
     Rasterizer rasterizer;
-    auto& profiler = tinytensor::VramProfiler::instance();
+    auto& profiler = photara_tensor::VramProfiler::instance();
     struct RestoreProfiler {
-        tinytensor::VramProfiler& profiler;
+        photara_tensor::VramProfiler& profiler;
         bool enabled;
         ~RestoreProfiler() { profiler.setEnabled(enabled); }
     } restore{profiler, profiler.enabled()};
@@ -3464,8 +3464,8 @@ void test_compact_pixel_snapshots() {
     // Occluded tails, contributors spanning several buckets, and zero accepted
     // contributors exercise the shortened lists and empty backward grid.
     for (float opacity : {12.F, -2.F, -20.F}) {
-        model.opacity_logits = tinytensor::Tensor::from_vector(
-            std::vector<float>(count, opacity), {count, 1}, tinytensor::Device::CUDA);
+        model.opacity_logits = photara_tensor::Tensor::from_vector(
+            std::vector<float>(count, opacity), {count, 1}, photara_tensor::Device::CUDA);
         for (bool geometry : {false, true}) {
             RasterizeOptions options;
             options.require_depth = geometry;
@@ -3511,14 +3511,14 @@ void test_compact_pixel_snapshots() {
                 require(inference.median_depth.to_vector() == original.median_depth.to_vector() &&
                         inference.normal.to_vector() == original.normal.to_vector(),
                     "Inference-only render changed geometry");
-            const auto gc = tinytensor::Tensor::full({3, camera.height, camera.width},
-                0.01F, tinytensor::Device::CUDA);
-            const auto ga = tinytensor::Tensor::full({camera.height, camera.width},
-                0.02F, tinytensor::Device::CUDA);
-            const auto gd = tinytensor::Tensor::full({camera.height, camera.width},
-                0.03F, tinytensor::Device::CUDA);
-            const auto gn = tinytensor::Tensor::full({3, camera.height, camera.width},
-                0.04F, tinytensor::Device::CUDA);
+            const auto gc = photara_tensor::Tensor::full({3, camera.height, camera.width},
+                0.01F, photara_tensor::Device::CUDA);
+            const auto ga = photara_tensor::Tensor::full({camera.height, camera.width},
+                0.02F, photara_tensor::Device::CUDA);
+            const auto gd = photara_tensor::Tensor::full({camera.height, camera.width},
+                0.03F, photara_tensor::Device::CUDA);
+            const auto gn = photara_tensor::Tensor::full({3, camera.height, camera.width},
+                0.04F, photara_tensor::Device::CUDA);
             bool inference_rejected = false;
             try { rasterizer.backward(model, inference, gc, ga, gd, gn); }
             catch (const std::logic_error&) { inference_rejected = true; }
@@ -3565,22 +3565,22 @@ void test_alpha_parameter_gradients() {
     const auto make_model = [](const float log_scale_x,
                                const float opacity_logit) {
         GaussianModel model;
-        model.means = tinytensor::Tensor::from_vector(
+        model.means = photara_tensor::Tensor::from_vector(
             std::vector<float>{0.F, 0.F, 2.F}, {1, 3},
-            tinytensor::Device::CUDA);
-        model.log_scales = tinytensor::Tensor::from_vector(
+            photara_tensor::Device::CUDA);
+        model.log_scales = photara_tensor::Tensor::from_vector(
             std::vector<float>{log_scale_x, std::log(0.15F),
                                std::log(0.15F)},
-            {1, 3}, tinytensor::Device::CUDA);
-        model.quaternions = tinytensor::Tensor::from_vector(
+            {1, 3}, photara_tensor::Device::CUDA);
+        model.quaternions = photara_tensor::Tensor::from_vector(
             std::vector<float>{1.F, 0.F, 0.F, 0.F}, {1, 4},
-            tinytensor::Device::CUDA);
-        model.opacity_logits = tinytensor::Tensor::from_vector(
+            photara_tensor::Device::CUDA);
+        model.opacity_logits = photara_tensor::Tensor::from_vector(
             std::vector<float>{opacity_logit}, {1, 1},
-            tinytensor::Device::CUDA);
-        model.sh = tinytensor::Tensor::from_vector(
+            photara_tensor::Device::CUDA);
+        model.sh = photara_tensor::Tensor::from_vector(
             std::vector<float>{0.5F, 0.25F, 0.1F}, {1, 1, 3},
-            tinytensor::Device::CUDA);
+            photara_tensor::Device::CUDA);
         model.sh_degree = 0;
         return model;
     };
@@ -3643,17 +3643,17 @@ void test_alpha_parameter_gradients() {
             mip_alpha_image[tail_pixel] > classic_alpha_image[tail_pixel],
             "GGGS screen-space covariance low-pass did not expand the support");
     }
-    const auto zero_color = tinytensor::Tensor::zeros(
-        {3, camera.height, camera.width}, tinytensor::Device::CUDA);
+    const auto zero_color = photara_tensor::Tensor::zeros(
+        {3, camera.height, camera.width}, photara_tensor::Device::CUDA);
     std::vector<float> alpha_chain(pixels, 0.F);
     alpha_chain[sample_pixel] = 1.F;
-    const auto grad_alpha = tinytensor::Tensor::from_vector(
+    const auto grad_alpha = photara_tensor::Tensor::from_vector(
         alpha_chain,
-        {camera.height, camera.width}, tinytensor::Device::CUDA);
-    const auto zero_scalar = tinytensor::Tensor::zeros(
-        {camera.height, camera.width}, tinytensor::Device::CUDA);
-    const auto zero_normal = tinytensor::Tensor::zeros(
-        {3, camera.height, camera.width}, tinytensor::Device::CUDA);
+        {camera.height, camera.width}, photara_tensor::Device::CUDA);
+    const auto zero_scalar = photara_tensor::Tensor::zeros(
+        {camera.height, camera.width}, photara_tensor::Device::CUDA);
+    const auto zero_normal = photara_tensor::Tensor::zeros(
+        {3, camera.height, camera.width}, photara_tensor::Device::CUDA);
     constexpr float epsilon = 1e-3F;
     for (const float kernel_size : {0.F, 0.1F}) {
         RasterizeOptions options;
@@ -3779,18 +3779,18 @@ void test_bilateral_grid_finite_differences() {
                 0.18F * std::sin(0.31F * static_cast<float>(
                     cell * 12 + channel + 1));
     const auto set_coefficients = [&](const std::vector<float>& values) {
-        state.grids = tinytensor::Tensor::from_vector(
-            values, shape, tinytensor::Device::CUDA);
+        state.grids = photara_tensor::Tensor::from_vector(
+            values, shape, photara_tensor::Device::CUDA);
     };
     const auto set_colors = [&](const std::vector<float>& values) {
-        return tinytensor::Tensor::from_vector(
+        return photara_tensor::Tensor::from_vector(
             values, {std::size_t{3}, probe.height, probe.width},
-            tinytensor::Device::CUDA);
+            photara_tensor::Device::CUDA);
     };
     set_coefficients(coefficients);
-    const auto weights = tinytensor::Tensor::from_vector(
+    const auto weights = photara_tensor::Tensor::from_vector(
         probe.weights, {std::size_t{3}, probe.height, probe.width},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     const auto loss = [&](const std::vector<float>& values) {
         detail::apply_bilateral_grid(set_colors(values), state, 0);
         const std::vector<float> rendered = state.output.to_vector();
@@ -3877,18 +3877,18 @@ void test_ppisp_finite_differences() {
             parameters[i] +=
                 0.04F * std::sin(0.53F * static_cast<float>(i + 2));
         const auto set_parameters = [&](const std::vector<float>& values) {
-            state.parameters = tinytensor::Tensor::from_vector(
-                values, shape, tinytensor::Device::CUDA);
+            state.parameters = photara_tensor::Tensor::from_vector(
+                values, shape, photara_tensor::Device::CUDA);
         };
         const auto set_colors = [&](const std::vector<float>& values) {
-            return tinytensor::Tensor::from_vector(
+            return photara_tensor::Tensor::from_vector(
                 values, {std::size_t{3}, probe.height, probe.width},
-                tinytensor::Device::CUDA);
+                photara_tensor::Device::CUDA);
         };
         set_parameters(parameters);
-        const auto weights = tinytensor::Tensor::from_vector(
+        const auto weights = photara_tensor::Tensor::from_vector(
             probe.weights, {std::size_t{3}, probe.height, probe.width},
-            tinytensor::Device::CUDA);
+            photara_tensor::Device::CUDA);
         const auto loss = [&](const std::vector<float>& values) {
             detail::apply_ppisp(set_colors(values), state, camera, 0);
             const std::vector<float> rendered = state.output.to_vector();
@@ -3984,8 +3984,8 @@ void test_photometric_colour_correction_identity() {
     std::vector<float> pixels(3 * height * width);
     for (std::size_t i = 0; i < pixels.size(); ++i)
         pixels[i] = 0.15F + 0.7F * static_cast<float>(i % 17) / 16.F;
-    const auto color = tinytensor::Tensor::from_vector(
-        pixels, {std::size_t{3}, height, width}, tinytensor::Device::CUDA);
+    const auto color = photara_tensor::Tensor::from_vector(
+        pixels, {std::size_t{3}, height, width}, photara_tensor::Device::CUDA);
     TrainingOptions options;
     options.use_bilateral_grid = true;
     options.use_ppisp = true;
@@ -4010,8 +4010,8 @@ void test_photometric_colour_correction_identity() {
             "identity PPISP changed the rendered colour");
     auto exposure = ppisp.parameters.to_vector();
     exposure[ppisp.num_params] = 1.F;
-    ppisp.parameters = tinytensor::Tensor::from_vector(
-        exposure, ppisp.parameters.shape(), tinytensor::Device::CUDA);
+    ppisp.parameters = photara_tensor::Tensor::from_vector(
+        exposure, ppisp.parameters.shape(), photara_tensor::Device::CUDA);
     detail::apply_ppisp(color, ppisp, camera, 1);
     const auto exposed = ppisp.output.to_vector();
     const float gain = std::exp2(1.F);
@@ -4019,10 +4019,10 @@ void test_photometric_colour_correction_identity() {
         require(
             std::abs(exposed[i] - pixels[i] * gain) < 5e-4F,
             "PPISP exposure did not scale the rendered colour");
-    const auto ones = tinytensor::Tensor::from_vector(
+    const auto ones = photara_tensor::Tensor::from_vector(
         std::vector<float>(pixels.size(), 1.F), color.shape(),
-        tinytensor::Device::CUDA);
-    ppisp.parameters = tinytensor::Tensor::zeros_like(ppisp.parameters);
+        photara_tensor::Device::CUDA);
+    ppisp.parameters = photara_tensor::Tensor::zeros_like(ppisp.parameters);
     detail::backward_ppisp(ppisp, color, ones, camera, 0);
     const auto ppisp_grad = ppisp.input_grad.to_vector();
     for (std::size_t i = 0; i < pixels.size(); ++i)
@@ -4038,9 +4038,9 @@ void test_photometric_colour_correction_identity() {
             "gradient through");
 }
 
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
 void test_vulkan_colour_correction() {
-    if (!tinytensor::vulkan::available()) {
+    if (!photara_tensor::vulkan::available()) {
         std::cout << "Vulkan colour correction test skipped (unavailable)\n";
         return;
     }
@@ -4050,11 +4050,11 @@ void test_vulkan_colour_correction() {
     std::vector<float> rgb(3 * pixels);
     for (std::size_t i = 0; i < rgb.size(); ++i)
         rgb[i] = 0.15F + static_cast<float>(i % 9) * 0.06F;
-    const auto image = tinytensor::Tensor::from_vector(
-        rgb, {3, height, width}, tinytensor::Device::Vulkan);
-    const auto ones = tinytensor::Tensor::from_vector(
+    const auto image = photara_tensor::Tensor::from_vector(
+        rgb, {3, height, width}, photara_tensor::Device::Vulkan);
+    const auto ones = photara_tensor::Tensor::from_vector(
         std::vector<float>(rgb.size(), 1.F), image.shape(),
-        tinytensor::Device::Vulkan);
+        photara_tensor::Device::Vulkan);
     Camera camera;
     camera.width = static_cast<std::uint32_t>(width);
     camera.height = static_cast<std::uint32_t>(height);
@@ -4072,17 +4072,17 @@ void test_vulkan_colour_correction() {
                     "Vulkan PPISP identity changed the image");
         auto params = state.parameters.to_vector();
         params[state.num_params] = 0.5F;
-        state.parameters = tinytensor::Tensor::from_vector(
-            params, state.parameters.shape(), tinytensor::Device::Vulkan);
+        state.parameters = photara_tensor::Tensor::from_vector(
+            params, state.parameters.shape(), photara_tensor::Device::Vulkan);
         detail::apply_ppisp_vulkan(image, state, camera, 1);
         const auto exposed = state.output.to_vector();
         if (type != PpispParamType::original)
             for (std::size_t i = 0; i < exposed.size(); ++i)
                 require(std::abs(exposed[i] - rgb[i] * std::exp2(0.5F)) < 1.e-3F,
                         "Vulkan PPISP exposure differs");
-        state.parameters = tinytensor::Tensor::from_vector(
+        state.parameters = photara_tensor::Tensor::from_vector(
             std::vector<float>(params.size(), 0.F),
-            state.parameters.shape(), tinytensor::Device::Vulkan);
+            state.parameters.shape(), photara_tensor::Device::Vulkan);
         if (type == PpispParamType::original)
             state = detail::make_ppisp_state_vulkan(2, options);
         detail::backward_ppisp_vulkan(state, image, ones, camera, 1);
@@ -4100,17 +4100,17 @@ void test_vulkan_colour_correction() {
             (cuda_state.num_params == 9 ? 1 : 16)] = 0.2F;
         if (cuda_state.num_params >= 24)
             parity_params[cuda_state.num_params + 3] = -0.25F;
-        cuda_state.parameters = tinytensor::Tensor::from_vector(
+        cuda_state.parameters = photara_tensor::Tensor::from_vector(
             parity_params, cuda_state.parameters.shape(),
-            tinytensor::Device::CUDA);
-        state.parameters = tinytensor::Tensor::from_vector(
+            photara_tensor::Device::CUDA);
+        state.parameters = photara_tensor::Tensor::from_vector(
             parity_params, state.parameters.shape(),
-            tinytensor::Device::Vulkan);
-        const auto cuda_image = tinytensor::Tensor::from_vector(
-            rgb, image.shape(), tinytensor::Device::CUDA);
-        const auto cuda_ones = tinytensor::Tensor::from_vector(
+            photara_tensor::Device::Vulkan);
+        const auto cuda_image = photara_tensor::Tensor::from_vector(
+            rgb, image.shape(), photara_tensor::Device::CUDA);
+        const auto cuda_ones = photara_tensor::Tensor::from_vector(
             std::vector<float>(rgb.size(), 1.F), image.shape(),
-            tinytensor::Device::CUDA);
+            photara_tensor::Device::CUDA);
         detail::apply_ppisp(cuda_image, cuda_state, camera, 1);
         detail::apply_ppisp_vulkan(image, state, camera, 1);
         const auto cuda_output = cuda_state.output.to_vector();
@@ -4150,13 +4150,13 @@ void test_vulkan_colour_correction() {
     const std::size_t coefficient_index =
         2 * options.bilateral_grid_height * options.bilateral_grid_width * 12;
     coefficients[coefficient_index] += 0.2F;
-    grid.grids = tinytensor::Tensor::from_vector(
-        coefficients, grid.grids.shape(), tinytensor::Device::Vulkan);
+    grid.grids = photara_tensor::Tensor::from_vector(
+        coefficients, grid.grids.shape(), photara_tensor::Device::Vulkan);
     detail::backward_bilateral_grid_vulkan(grid, image, ones, 1);
     const float analytic = grid.gradient.to_vector()[coefficient_index];
     const auto sum_output = [&](const std::vector<float>& values) {
-        grid.grids = tinytensor::Tensor::from_vector(
-            values, grid.grids.shape(), tinytensor::Device::Vulkan);
+        grid.grids = photara_tensor::Tensor::from_vector(
+            values, grid.grids.shape(), photara_tensor::Device::Vulkan);
         detail::apply_bilateral_grid_vulkan(image, grid, 1);
         const auto corrected = grid.output.to_vector();
         return std::accumulate(corrected.begin(), corrected.end(), 0.F);
@@ -4167,16 +4167,16 @@ void test_vulkan_colour_correction() {
     const float numeric = (sum_output(plus) - sum_output(minus)) / 2.e-3F;
     require(std::abs(analytic - numeric) < 2.e-3F,
             "Vulkan bilateral grid coefficient gradient differs");
-    grid.grids = tinytensor::Tensor::from_vector(
-        coefficients, grid.grids.shape(), tinytensor::Device::Vulkan);
-    const auto cuda_image = tinytensor::Tensor::from_vector(
-        rgb, image.shape(), tinytensor::Device::CUDA);
-    const auto cuda_ones = tinytensor::Tensor::from_vector(
+    grid.grids = photara_tensor::Tensor::from_vector(
+        coefficients, grid.grids.shape(), photara_tensor::Device::Vulkan);
+    const auto cuda_image = photara_tensor::Tensor::from_vector(
+        rgb, image.shape(), photara_tensor::Device::CUDA);
+    const auto cuda_ones = photara_tensor::Tensor::from_vector(
         std::vector<float>(rgb.size(), 1.F), image.shape(),
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     auto cuda_grid = detail::make_bilateral_grid_state(2, options);
-    cuda_grid.grids = tinytensor::Tensor::from_vector(
-        coefficients, cuda_grid.grids.shape(), tinytensor::Device::CUDA);
+    cuda_grid.grids = photara_tensor::Tensor::from_vector(
+        coefficients, cuda_grid.grids.shape(), photara_tensor::Device::CUDA);
     detail::apply_bilateral_grid(cuda_image, cuda_grid, 1);
     detail::apply_bilateral_grid_vulkan(image, grid, 1);
     const auto cuda_grid_output = cuda_grid.output.to_vector();
@@ -4198,7 +4198,7 @@ void test_vulkan_colour_correction() {
 }
 
 void test_vulkan_large_grid_backward() {
-    if (!tinytensor::vulkan::available()) return;
+    if (!photara_tensor::vulkan::available()) return;
     using namespace photara::splat;
     constexpr std::size_t side = 512, pixels = side * side;
     std::vector<float> rgb(3 * pixels), upstream(3 * pixels);
@@ -4218,18 +4218,18 @@ void test_vulkan_large_grid_backward() {
         auto coefficients = cuda_state.grids.to_vector();
         for (std::size_t i = 0; i < coefficients.size(); ++i)
             coefficients[i] += 0.02F * static_cast<float>(i % 7);
-        cuda_state.grids = tinytensor::Tensor::from_vector(
-            coefficients, cuda_state.grids.shape(), tinytensor::Device::CUDA);
-        vulkan_state.grids = tinytensor::Tensor::from_vector(
-            coefficients, vulkan_state.grids.shape(), tinytensor::Device::Vulkan);
-        const auto cuda_image = tinytensor::Tensor::from_vector(
-            rgb, {3, side, side}, tinytensor::Device::CUDA);
-        const auto vulkan_image = tinytensor::Tensor::from_vector(
-            rgb, {3, side, side}, tinytensor::Device::Vulkan);
-        const auto cuda_upstream = tinytensor::Tensor::from_vector(
-            upstream, {3, side, side}, tinytensor::Device::CUDA);
-        const auto vulkan_upstream = tinytensor::Tensor::from_vector(
-            upstream, {3, side, side}, tinytensor::Device::Vulkan);
+        cuda_state.grids = photara_tensor::Tensor::from_vector(
+            coefficients, cuda_state.grids.shape(), photara_tensor::Device::CUDA);
+        vulkan_state.grids = photara_tensor::Tensor::from_vector(
+            coefficients, vulkan_state.grids.shape(), photara_tensor::Device::Vulkan);
+        const auto cuda_image = photara_tensor::Tensor::from_vector(
+            rgb, {3, side, side}, photara_tensor::Device::CUDA);
+        const auto vulkan_image = photara_tensor::Tensor::from_vector(
+            rgb, {3, side, side}, photara_tensor::Device::Vulkan);
+        const auto cuda_upstream = photara_tensor::Tensor::from_vector(
+            upstream, {3, side, side}, photara_tensor::Device::CUDA);
+        const auto vulkan_upstream = photara_tensor::Tensor::from_vector(
+            upstream, {3, side, side}, photara_tensor::Device::Vulkan);
         detail::backward_bilateral_grid(
             cuda_state, cuda_image, cuda_upstream, view, wrap);
         detail::backward_bilateral_grid_vulkan(
@@ -4258,14 +4258,14 @@ void test_vulkan_large_grid_backward() {
         const std::size_t view = wrap ? 0 : 1;
         auto cuda_state = detail::make_bilateral_grid_state(2, options);
         auto vulkan_state = detail::make_bilateral_grid_state_vulkan(2, options);
-        const auto cuda_image = tinytensor::Tensor::from_vector(
-            large_rgb, {3, large_side, large_side}, tinytensor::Device::CUDA);
-        const auto vulkan_image = tinytensor::Tensor::from_vector(
-            large_rgb, {3, large_side, large_side}, tinytensor::Device::Vulkan);
-        const auto cuda_upstream = tinytensor::Tensor::from_vector(
-            large_upstream, {3, large_side, large_side}, tinytensor::Device::CUDA);
-        const auto vulkan_upstream = tinytensor::Tensor::from_vector(
-            large_upstream, {3, large_side, large_side}, tinytensor::Device::Vulkan);
+        const auto cuda_image = photara_tensor::Tensor::from_vector(
+            large_rgb, {3, large_side, large_side}, photara_tensor::Device::CUDA);
+        const auto vulkan_image = photara_tensor::Tensor::from_vector(
+            large_rgb, {3, large_side, large_side}, photara_tensor::Device::Vulkan);
+        const auto cuda_upstream = photara_tensor::Tensor::from_vector(
+            large_upstream, {3, large_side, large_side}, photara_tensor::Device::CUDA);
+        const auto vulkan_upstream = photara_tensor::Tensor::from_vector(
+            large_upstream, {3, large_side, large_side}, photara_tensor::Device::Vulkan);
         detail::backward_bilateral_grid(
             cuda_state, cuda_image, cuda_upstream, view, wrap);
         detail::backward_bilateral_grid_vulkan(
@@ -4285,7 +4285,7 @@ void test_vulkan_large_grid_backward() {
 }
 
 void test_vulkan_ppisp_analytic_gradients() {
-    if (!tinytensor::vulkan::available()) return;
+    if (!photara_tensor::vulkan::available()) return;
     using namespace photara::splat;
     constexpr std::size_t width = 32, height = 24, pixels = width * height;
     std::vector<float> rgb(3 * pixels), upstream(3 * pixels);
@@ -4324,18 +4324,18 @@ void test_vulkan_ppisp_analytic_gradients() {
                 for (std::size_t k = 0; k < 12; ++k)
                     parameters[base + 24 + k] +=
                         0.08F * static_cast<float>(static_cast<int>(k % 5) - 2);
-            cuda_state.parameters = tinytensor::Tensor::from_vector(
-                parameters, cuda_state.parameters.shape(), tinytensor::Device::CUDA);
-            vulkan_state.parameters = tinytensor::Tensor::from_vector(
-                parameters, vulkan_state.parameters.shape(), tinytensor::Device::Vulkan);
-            const auto cuda_image = tinytensor::Tensor::from_vector(
-                rgb, {3, height, width}, tinytensor::Device::CUDA);
-            const auto vulkan_image = tinytensor::Tensor::from_vector(
-                rgb, {3, height, width}, tinytensor::Device::Vulkan);
-            const auto cuda_upstream = tinytensor::Tensor::from_vector(
-                upstream, {3, height, width}, tinytensor::Device::CUDA);
-            const auto vulkan_upstream = tinytensor::Tensor::from_vector(
-                upstream, {3, height, width}, tinytensor::Device::Vulkan);
+            cuda_state.parameters = photara_tensor::Tensor::from_vector(
+                parameters, cuda_state.parameters.shape(), photara_tensor::Device::CUDA);
+            vulkan_state.parameters = photara_tensor::Tensor::from_vector(
+                parameters, vulkan_state.parameters.shape(), photara_tensor::Device::Vulkan);
+            const auto cuda_image = photara_tensor::Tensor::from_vector(
+                rgb, {3, height, width}, photara_tensor::Device::CUDA);
+            const auto vulkan_image = photara_tensor::Tensor::from_vector(
+                rgb, {3, height, width}, photara_tensor::Device::Vulkan);
+            const auto cuda_upstream = photara_tensor::Tensor::from_vector(
+                upstream, {3, height, width}, photara_tensor::Device::CUDA);
+            const auto vulkan_upstream = photara_tensor::Tensor::from_vector(
+                upstream, {3, height, width}, photara_tensor::Device::Vulkan);
             detail::apply_ppisp(cuda_image, cuda_state, camera, 1);
             detail::apply_ppisp_vulkan(vulkan_image, vulkan_state, camera, 1);
             const auto cuda_output = cuda_state.output.to_vector();
@@ -4362,19 +4362,19 @@ void test_vulkan_ppisp_analytic_gradients() {
 }
 
 void test_vulkan_corrected_photometric_loss() {
-    if (!tinytensor::vulkan::available()) return;
+    if (!photara_tensor::vulkan::available()) return;
     using namespace photara::splat;
-    const auto device = tinytensor::Device::Vulkan;
+    const auto device = photara_tensor::Device::Vulkan;
     GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(
+    model.means = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.F, 0.F, 2.F}, {1, 3}, device);
-    model.log_scales = tinytensor::Tensor::from_vector(
+    model.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{-1.4F, -1.4F, -2.F}, {1, 3}, device);
-    model.quaternions = tinytensor::Tensor::from_vector(
+    model.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 0.F, 0.F}, {1, 4}, device);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
         std::vector<float>{3.F}, {1, 1}, device);
-    model.sh = tinytensor::Tensor::zeros({1, 1, 3}, device);
+    model.sh = photara_tensor::Tensor::zeros({1, 1, 3}, device);
     model.sh_degree = 0;
     Camera camera;
     camera.world_to_camera[0] = 1.F;
@@ -4390,7 +4390,7 @@ void test_vulkan_corrected_photometric_loss() {
     raster_options.background = {0.2F, 0.2F, 0.2F};
     Rasterizer rasterizer;
     auto rendered = rasterizer.forward(model, camera, raster_options);
-    const auto target = tinytensor::Tensor::zeros(
+    const auto target = photara_tensor::Tensor::zeros(
         {3, 32, 32}, device);
     const float raw_loss = rasterizer.photometric_loss(
         rendered, target, {}, false, 0.F, 1.F);
@@ -4398,12 +4398,12 @@ void test_vulkan_corrected_photometric_loss() {
     auto ppisp = detail::make_ppisp_state_vulkan(2, options);
     auto parameters = ppisp.parameters.to_vector();
     parameters[ppisp.num_params] = 1.F;
-    ppisp.parameters = tinytensor::Tensor::from_vector(
+    ppisp.parameters = photara_tensor::Tensor::from_vector(
         parameters, ppisp.parameters.shape(), device);
     detail::apply_ppisp_vulkan(rendered.color, ppisp, camera, 1);
     auto corrected = rendered;
     corrected.color = ppisp.output;
-    tinytensor::Tensor gradient;
+    photara_tensor::Tensor gradient;
     const float corrected_loss = rasterizer.photometric_loss(
         corrected, target, {}, false, 0.F, 1.F, true, &gradient);
     require(corrected_loss > raw_loss + 0.01F,
@@ -4417,7 +4417,7 @@ void test_vulkan_corrected_photometric_loss() {
 }
 
 void test_vulkan_colour_steps_match_cuda() {
-    if (!tinytensor::vulkan::available()) return;
+    if (!photara_tensor::vulkan::available()) return;
     using namespace photara::splat;
     TrainingOptions options;
     for (const auto type : {PpispParamType::no_crf_no_vig,
@@ -4432,14 +4432,14 @@ void test_vulkan_colour_steps_match_cuda() {
             values[i] += 0.03F * std::sin(static_cast<float>(i) * 0.7F);
             gradient[i] = 0.1F * std::cos(static_cast<float>(i) * 0.31F);
         }
-        cuda_state.parameters = tinytensor::Tensor::from_vector(
-            values, cuda_state.parameters.shape(), tinytensor::Device::CUDA);
-        vulkan_state.parameters = tinytensor::Tensor::from_vector(
-            values, vulkan_state.parameters.shape(), tinytensor::Device::Vulkan);
-        cuda_state.gradient = tinytensor::Tensor::from_vector(
-            gradient, cuda_state.gradient.shape(), tinytensor::Device::CUDA);
-        vulkan_state.gradient = tinytensor::Tensor::from_vector(
-            gradient, vulkan_state.gradient.shape(), tinytensor::Device::Vulkan);
+        cuda_state.parameters = photara_tensor::Tensor::from_vector(
+            values, cuda_state.parameters.shape(), photara_tensor::Device::CUDA);
+        vulkan_state.parameters = photara_tensor::Tensor::from_vector(
+            values, vulkan_state.parameters.shape(), photara_tensor::Device::Vulkan);
+        cuda_state.gradient = photara_tensor::Tensor::from_vector(
+            gradient, cuda_state.gradient.shape(), photara_tensor::Device::CUDA);
+        vulkan_state.gradient = photara_tensor::Tensor::from_vector(
+            gradient, vulkan_state.gradient.shape(), photara_tensor::Device::Vulkan);
         detail::step_ppisp(cuda_state, options, 1);
         detail::step_ppisp_vulkan(vulkan_state, options, 1);
         const auto expected = cuda_state.parameters.to_vector();
@@ -4457,14 +4457,14 @@ void test_vulkan_colour_steps_match_cuda() {
             large_values[i] += 0.02F * std::sin(static_cast<float>(i) * 0.13F);
             large_gradient[i] = 0.1F * std::cos(static_cast<float>(i) * 0.19F);
         }
-        cuda_large.parameters = tinytensor::Tensor::from_vector(
-            large_values, cuda_large.parameters.shape(), tinytensor::Device::CUDA);
-        vulkan_large.parameters = tinytensor::Tensor::from_vector(
-            large_values, vulkan_large.parameters.shape(), tinytensor::Device::Vulkan);
-        cuda_large.gradient = tinytensor::Tensor::from_vector(
-            large_gradient, cuda_large.gradient.shape(), tinytensor::Device::CUDA);
-        vulkan_large.gradient = tinytensor::Tensor::from_vector(
-            large_gradient, vulkan_large.gradient.shape(), tinytensor::Device::Vulkan);
+        cuda_large.parameters = photara_tensor::Tensor::from_vector(
+            large_values, cuda_large.parameters.shape(), photara_tensor::Device::CUDA);
+        vulkan_large.parameters = photara_tensor::Tensor::from_vector(
+            large_values, vulkan_large.parameters.shape(), photara_tensor::Device::Vulkan);
+        cuda_large.gradient = photara_tensor::Tensor::from_vector(
+            large_gradient, cuda_large.gradient.shape(), photara_tensor::Device::CUDA);
+        vulkan_large.gradient = photara_tensor::Tensor::from_vector(
+            large_gradient, vulkan_large.gradient.shape(), photara_tensor::Device::Vulkan);
         detail::step_ppisp(cuda_large, options, 1);
         detail::step_ppisp_vulkan(vulkan_large, options, 1);
         const auto expected_large = cuda_large.parameters.to_vector();
@@ -4487,14 +4487,14 @@ void test_vulkan_colour_steps_match_cuda() {
                 values[i] += 0.05F * std::sin(static_cast<float>(i) * 0.17F);
                 gradient[i] = 0.02F * std::cos(static_cast<float>(i) * 0.23F);
             }
-            cuda_state.grids = tinytensor::Tensor::from_vector(
-                values, cuda_state.grids.shape(), tinytensor::Device::CUDA);
-            vulkan_state.grids = tinytensor::Tensor::from_vector(
-                values, vulkan_state.grids.shape(), tinytensor::Device::Vulkan);
-            cuda_state.gradient = tinytensor::Tensor::from_vector(
-                gradient, cuda_state.gradient.shape(), tinytensor::Device::CUDA);
-            vulkan_state.gradient = tinytensor::Tensor::from_vector(
-                gradient, vulkan_state.gradient.shape(), tinytensor::Device::Vulkan);
+            cuda_state.grids = photara_tensor::Tensor::from_vector(
+                values, cuda_state.grids.shape(), photara_tensor::Device::CUDA);
+            vulkan_state.grids = photara_tensor::Tensor::from_vector(
+                values, vulkan_state.grids.shape(), photara_tensor::Device::Vulkan);
+            cuda_state.gradient = photara_tensor::Tensor::from_vector(
+                gradient, cuda_state.gradient.shape(), photara_tensor::Device::CUDA);
+            vulkan_state.gradient = photara_tensor::Tensor::from_vector(
+                gradient, vulkan_state.gradient.shape(), photara_tensor::Device::Vulkan);
             detail::step_bilateral_grid(cuda_state, options, 1, wrap);
             detail::step_bilateral_grid_vulkan(vulkan_state, options, 1, wrap);
             const auto expected = cuda_state.grids.to_vector();
@@ -4517,14 +4517,14 @@ void test_vulkan_colour_steps_match_cuda() {
             values[i] += 0.04F * std::sin(static_cast<float>(i) * 0.17F);
             gradient[i] = 0.02F * std::cos(static_cast<float>(i) * 0.23F);
         }
-        cuda_state.grids = tinytensor::Tensor::from_vector(
-            values, cuda_state.grids.shape(), tinytensor::Device::CUDA);
-        vulkan_state.grids = tinytensor::Tensor::from_vector(
-            values, vulkan_state.grids.shape(), tinytensor::Device::Vulkan);
-        cuda_state.gradient = tinytensor::Tensor::from_vector(
-            gradient, cuda_state.gradient.shape(), tinytensor::Device::CUDA);
-        vulkan_state.gradient = tinytensor::Tensor::from_vector(
-            gradient, vulkan_state.gradient.shape(), tinytensor::Device::Vulkan);
+        cuda_state.grids = photara_tensor::Tensor::from_vector(
+            values, cuda_state.grids.shape(), photara_tensor::Device::CUDA);
+        vulkan_state.grids = photara_tensor::Tensor::from_vector(
+            values, vulkan_state.grids.shape(), photara_tensor::Device::Vulkan);
+        cuda_state.gradient = photara_tensor::Tensor::from_vector(
+            gradient, cuda_state.gradient.shape(), photara_tensor::Device::CUDA);
+        vulkan_state.gradient = photara_tensor::Tensor::from_vector(
+            gradient, vulkan_state.gradient.shape(), photara_tensor::Device::Vulkan);
         detail::step_bilateral_grid(cuda_state, options, 1);
         detail::step_bilateral_grid_vulkan(vulkan_state, options, 1);
         const auto expected = cuda_state.grids.to_vector();
@@ -4552,10 +4552,10 @@ void test_panorama_bilateral_grid_wraps_horizontal_seam() {
     // x=W, instead of pinning the last image column to the last grid cell.
     coefficients[2 * 12 + 3] = 1.F;
     coefficients[3 * 12 + 3] = 1.F;
-    state.grids = tinytensor::Tensor::from_vector(
-        coefficients, state.grids.shape(), tinytensor::Device::CUDA);
-    const auto color = tinytensor::Tensor::zeros(
-        {std::size_t{3}, height, width}, tinytensor::Device::CUDA);
+    state.grids = photara_tensor::Tensor::from_vector(
+        coefficients, state.grids.shape(), photara_tensor::Device::CUDA);
+    const auto color = photara_tensor::Tensor::zeros(
+        {std::size_t{3}, height, width}, photara_tensor::Device::CUDA);
     detail::apply_bilateral_grid(color, state, 0, true);
     const std::vector<float> wrapped = state.output.to_vector();
     require(
@@ -4585,8 +4585,8 @@ void test_ppisp_identity_projection_and_bounds() {
             parameters[view * state.num_params + 16 + component] =
                 10.F + static_cast<float>(view) + 0.1F * component;
     }
-    state.parameters = tinytensor::Tensor::from_vector(
-        parameters, state.parameters.shape(), tinytensor::Device::CUDA);
+    state.parameters = photara_tensor::Tensor::from_vector(
+        parameters, state.parameters.shape(), photara_tensor::Device::CUDA);
     state.gradient.zero_();
     detail::step_ppisp(state, options, 1);
     parameters = state.parameters.to_vector();
@@ -4611,14 +4611,14 @@ void test_ppisp_identity_projection_and_bounds() {
 
 void test_adam_rejects_non_finite_gradients() {
     using namespace photara::splat;
-    auto parameter = tinytensor::Tensor::from_vector(
-        std::vector<float>{1.F, 2.F, 3.F}, {3}, tinytensor::Device::CUDA);
-    const auto gradient = tinytensor::Tensor::from_vector(
+    auto parameter = photara_tensor::Tensor::from_vector(
+        std::vector<float>{1.F, 2.F, 3.F}, {3}, photara_tensor::Device::CUDA);
+    const auto gradient = photara_tensor::Tensor::from_vector(
         std::vector<float>{
             std::numeric_limits<float>::infinity(),
             std::numeric_limits<float>::quiet_NaN(),
             -std::numeric_limits<float>::infinity()},
-        {3}, tinytensor::Device::CUDA);
+        {3}, photara_tensor::Device::CUDA);
     auto state = detail::make_adam_state(parameter);
     detail::adam_step(
         parameter, gradient, state, 1e-3F, 1, TrainingOptions{});
@@ -4633,10 +4633,10 @@ void test_adam_rejects_non_finite_gradients() {
 
 void test_fused_adam_parity() {
     using namespace photara::splat;
-    auto parameter = tinytensor::Tensor::from_vector(
-        std::vector<float>{1.F, -2.F}, {2}, tinytensor::Device::CUDA);
-    const auto gradient = tinytensor::Tensor::from_vector(
-        std::vector<float>{0.25F, -0.5F}, {2}, tinytensor::Device::CUDA);
+    auto parameter = photara_tensor::Tensor::from_vector(
+        std::vector<float>{1.F, -2.F}, {2}, photara_tensor::Device::CUDA);
+    const auto gradient = photara_tensor::Tensor::from_vector(
+        std::vector<float>{0.25F, -0.5F}, {2}, photara_tensor::Device::CUDA);
     auto state = detail::make_adam_state(parameter);
     TrainingOptions options;
     options.adam_epsilon = 1e-15F;
@@ -4663,7 +4663,7 @@ void test_structure_adam_parity() {
             values[i] = float(int(i % 17) - 8) * (gradients ? 0.03F : 2.F);
         values[0] = std::numeric_limits<float>::quiet_NaN();
         values.back() = std::numeric_limits<float>::infinity();
-        return tinytensor::Tensor::from_vector(values, {rows, stride}, tinytensor::Device::CUDA);
+        return photara_tensor::Tensor::from_vector(values, {rows, stride}, photara_tensor::Device::CUDA);
     };
     GaussianModel model[2];
     std::array<detail::AdamState, 4> states[2];
@@ -4688,7 +4688,7 @@ void test_structure_adam_parity() {
         detail::adam_step(model[0].opacity_logits, g.opacity_logits, states[0][3], options.opacities_lr, step, options, 0, 0.F, -12.F, 12.F);
         detail::adam_step_structure(model[1], g, states[1][0], states[1][1], states[1][2], states[1][3], 0.01F, step, options, -8.F, 2.F);
     }
-    const auto equal = [](const tinytensor::Tensor& a, const tinytensor::Tensor& b) {
+    const auto equal = [](const photara_tensor::Tensor& a, const photara_tensor::Tensor& b) {
         const auto av = a.to_vector(), bv = b.to_vector();
         for (std::size_t i = 0; i < av.size(); ++i)
             require(std::isfinite(av[i]) && std::isfinite(bv[i]) && std::abs(av[i] - bv[i]) < 1e-6F,
@@ -4707,10 +4707,10 @@ void test_structure_adam_parity() {
 void test_adam_warp_rows_and_reset() {
     using namespace photara::splat;
     constexpr std::size_t rows = 9, stride = 48;
-    auto p = tinytensor::Tensor::zeros({rows, 16, 3}, tinytensor::Device::CUDA);
+    auto p = photara_tensor::Tensor::zeros({rows, 16, 3}, photara_tensor::Device::CUDA);
     std::vector<float> values(rows * stride);
     for (std::size_t i = 0; i < values.size(); ++i) values[i] = float(i % 13 + 1) * 0.01F;
-    auto g = tinytensor::Tensor::from_vector(values, {rows, 16, 3}, tinytensor::Device::CUDA);
+    auto g = photara_tensor::Tensor::from_vector(values, {rows, 16, 3}, photara_tensor::Device::CUDA);
     auto state = detail::make_adam_state(p);
     TrainingOptions options;
     std::vector<float> expected(rows * stride, 0.F);
@@ -4738,7 +4738,7 @@ void test_adam_warp_rows_and_reset() {
     const auto dense_before = dense.first.to_vector();
     const auto first_before = state.first.to_vector();
     const auto second_before = state.second.to_vector();
-    auto indices = tinytensor::Tensor::from_vector(std::vector<int>{1, 8}, {2}, tinytensor::Device::CUDA);
+    auto indices = photara_tensor::Tensor::from_vector(std::vector<int>{1, 8}, {2}, photara_tensor::Device::CUDA);
     detail::zero_adam_rows(indices, {&state, &dense, nullptr, nullptr, nullptr, nullptr});
     const auto first_after = state.first.to_vector();
     const auto second_after = state.second.to_vector();
@@ -4759,11 +4759,11 @@ void test_active_sh_prefix_adam() {
     using namespace photara::splat;
     std::vector<float> initial(24);
     std::iota(initial.begin(), initial.end(), 1.F);
-    auto parameter = tinytensor::Tensor::from_vector(
-        initial, {2, 4, 3}, tinytensor::Device::CUDA);
-    const auto gradient = tinytensor::Tensor::from_vector(
+    auto parameter = photara_tensor::Tensor::from_vector(
+        initial, {2, 4, 3}, photara_tensor::Device::CUDA);
+    const auto gradient = photara_tensor::Tensor::from_vector(
         std::vector<float>(24, 0.25F), {2, 4, 3},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     auto state = detail::make_adam_state(parameter);
     TrainingOptions options;
     options.adam_epsilon = 1e-15F;
@@ -5000,7 +5000,7 @@ void test_training_device_cache(
     const auto compare = [](const splat::TrainingView& a,
                             const splat::TrainingView& b,
                             const char* stage) {
-        const auto same = [stage](const tinytensor::Tensor& x, const tinytensor::Tensor& y,
+        const auto same = [stage](const photara_tensor::Tensor& x, const photara_tensor::Tensor& y,
                                   const char* channel) {
             if (x.to_vector() != y.to_vector())
                 throw std::runtime_error(std::string(stage) + ": " + channel);
@@ -5301,7 +5301,7 @@ void test_compressed_training_cache(
     options.training_prefetch_views = 1;
     const auto expected = splat::make_training_view(views[0], options);
     const auto compare = [&](const splat::TrainingView& actual) {
-        const auto same_bits = [](const tinytensor::Tensor& a, const tinytensor::Tensor& b) {
+        const auto same_bits = [](const photara_tensor::Tensor& a, const photara_tensor::Tensor& b) {
             const auto av = a.to_vector(), bv = b.to_vector();
             return av.size() == bv.size() &&
                 std::equal(av.begin(), av.end(), bv.begin(), [](float x, float y) {
@@ -5452,15 +5452,15 @@ void test_splat_quantile_selection() {
             }
             const auto actual = splat::densification::splat_scene_geometry(xyz, p);
             const auto device = splat::densification::splat_scene_geometry_device(
-                tinytensor::Tensor::from_vector(
-                    xyz, {count, 3}, tinytensor::Device::CUDA), p);
+                photara_tensor::Tensor::from_vector(
+                    xyz, {count, 3}, photara_tensor::Device::CUDA), p);
             require(actual.center == device.center && actual.scale == device.scale &&
                     actual.maximum_extent == device.maximum_extent,
                     "GPU ADC quantiles differ from finite CPU order statistics");
-#ifdef TINYTENSOR_HAS_VULKAN
-            if (tinytensor::vulkan::available()) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+            if (photara_tensor::vulkan::available()) {
                 const auto vk = splat::densification::splat_scene_geometry_device(
-                    tinytensor::Tensor::from_vector(xyz, {count, 3}, tinytensor::Device::Vulkan), p);
+                    photara_tensor::Tensor::from_vector(xyz, {count, 3}, photara_tensor::Device::Vulkan), p);
                 require(actual.center == vk.center && actual.scale == vk.scale &&
                         actual.maximum_extent == vk.maximum_extent,
                         "Vulkan ADC quantiles differ from finite CPU order statistics");
@@ -5479,15 +5479,15 @@ void test_splat_quantile_selection() {
              std::vector<float>{},
              std::vector<float>{std::numeric_limits<float>::infinity(), 1.F, 2.F}}) {
         const auto actual = splat::densification::splat_scene_geometry_device(
-            tinytensor::Tensor::from_vector(
-                xyz, {xyz.size() / 3, 3}, tinytensor::Device::CUDA));
+            photara_tensor::Tensor::from_vector(
+                xyz, {xyz.size() / 3, 3}, photara_tensor::Device::CUDA));
         require(actual.center.isZero() && actual.scale == 2.F &&
                 actual.maximum_extent == 1.F,
                 "GPU ADC quantiles lost the empty/non-finite fallback");
-#ifdef TINYTENSOR_HAS_VULKAN
-        if (tinytensor::vulkan::available()) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+        if (photara_tensor::vulkan::available()) {
             const auto vk = splat::densification::splat_scene_geometry_device(
-                tinytensor::Tensor::from_vector(xyz, {xyz.size() / 3, 3}, tinytensor::Device::Vulkan));
+                photara_tensor::Tensor::from_vector(xyz, {xyz.size() / 3, 3}, photara_tensor::Device::Vulkan));
             require(vk.center.isZero() && vk.scale == 2.F && vk.maximum_extent == 1.F,
                     "Vulkan ADC quantiles lost the empty/non-finite fallback");
         }
@@ -5925,24 +5925,24 @@ void test_openmvs_dataset_loading() {
 void test_mask_loss_modes() {
     using namespace photara::splat;
     RenderResult rendered;
-    rendered.color = tinytensor::Tensor::from_vector(
-        std::vector<float>(6, 0.8F), {3, 1, 2}, tinytensor::Device::CUDA);
-    rendered.alpha = tinytensor::Tensor::from_vector(
-        std::vector<float>{0.8F, 0.8F}, {1, 2}, tinytensor::Device::CUDA);
-    rendered.median_depth = tinytensor::Tensor::zeros(
-        {1, 2}, tinytensor::Device::CUDA);
-    rendered.normal = tinytensor::Tensor::zeros(
-        {3, 1, 2}, tinytensor::Device::CUDA);
+    rendered.color = photara_tensor::Tensor::from_vector(
+        std::vector<float>(6, 0.8F), {3, 1, 2}, photara_tensor::Device::CUDA);
+    rendered.alpha = photara_tensor::Tensor::from_vector(
+        std::vector<float>{0.8F, 0.8F}, {1, 2}, photara_tensor::Device::CUDA);
+    rendered.median_depth = photara_tensor::Tensor::zeros(
+        {1, 2}, photara_tensor::Device::CUDA);
+    rendered.normal = photara_tensor::Tensor::zeros(
+        {3, 1, 2}, photara_tensor::Device::CUDA);
     TrainingView target;
     target.camera.width = 2;
     target.camera.height = 1;
-    target.rgb = tinytensor::Tensor::from_vector(
-        std::vector<float>(6, 0.2F), {3, 1, 2}, tinytensor::Device::CUDA);
-    target.depth = tinytensor::Tensor::zeros({1, 2}, tinytensor::Device::CUDA);
-    target.normal = tinytensor::Tensor::zeros(
-        {3, 1, 2}, tinytensor::Device::CUDA);
-    target.mask = tinytensor::Tensor::from_vector(
-        std::vector<float>{1.F, 0.F}, {1, 2}, tinytensor::Device::CUDA);
+    target.rgb = photara_tensor::Tensor::from_vector(
+        std::vector<float>(6, 0.2F), {3, 1, 2}, photara_tensor::Device::CUDA);
+    target.depth = photara_tensor::Tensor::zeros({1, 2}, photara_tensor::Device::CUDA);
+    target.normal = photara_tensor::Tensor::zeros(
+        {3, 1, 2}, photara_tensor::Device::CUDA);
+    target.mask = photara_tensor::Tensor::from_vector(
+        std::vector<float>{1.F, 0.F}, {1, 2}, photara_tensor::Device::CUDA);
     target.has_mask = true;
     TrainingOptions options;
     options.use_mask = true;
@@ -5971,9 +5971,9 @@ void test_mask_loss_modes() {
 
     constexpr float finite_difference_step = 1e-3F;
     const auto alpha_loss_at = [&](const float foreground_alpha) {
-        rendered.alpha = tinytensor::Tensor::from_vector(
+        rendered.alpha = photara_tensor::Tensor::from_vector(
             std::vector<float>{foreground_alpha, 0.8F}, {1, 2},
-            tinytensor::Device::CUDA);
+            photara_tensor::Device::CUDA);
         return detail::compute_training_loss(
                    rendered, target, options, true).alpha_value;
     };
@@ -5984,17 +5984,17 @@ void test_mask_loss_modes() {
     require(
         std::abs(numerical_gradient - alpha_gradient[0]) < 2e-4F,
         "transparent BCE analytic gradient failed finite differences");
-    rendered.alpha = tinytensor::Tensor::from_vector(
+    rendered.alpha = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.F, 1.F}, {1, 2},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     loss = detail::compute_training_loss(rendered, target, options, true);
     alpha_gradient = loss.alpha.to_vector();
     require(
         alpha_gradient[0] == 0.F && alpha_gradient[1] == 0.F,
         "transparent BCE did not match torch.clamp's saturated gradient");
-    rendered.alpha = tinytensor::Tensor::from_vector(
+    rendered.alpha = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.8F, 0.8F}, {1, 2},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
 
     target.has_mask = false;
     loss = detail::compute_training_loss(rendered, target, options, false);
@@ -6034,22 +6034,22 @@ void test_masked_photometric_gradient() {
         for (std::size_t x = 2; x < 5; ++x) mask[y * side + x] = 0.F;
 
     RenderResult rendered;
-    rendered.alpha = tinytensor::Tensor::zeros(
-        {side, side}, tinytensor::Device::CUDA);
-    rendered.median_depth = tinytensor::Tensor::zeros(
-        {side, side}, tinytensor::Device::CUDA);
-    rendered.normal = tinytensor::Tensor::zeros(
-        {3, side, side}, tinytensor::Device::CUDA);
+    rendered.alpha = photara_tensor::Tensor::zeros(
+        {side, side}, photara_tensor::Device::CUDA);
+    rendered.median_depth = photara_tensor::Tensor::zeros(
+        {side, side}, photara_tensor::Device::CUDA);
+    rendered.normal = photara_tensor::Tensor::zeros(
+        {3, side, side}, photara_tensor::Device::CUDA);
     TrainingView target;
     target.camera.width = target.camera.height = side;
-    target.rgb = tinytensor::Tensor::from_vector(
-        reference, {3, side, side}, tinytensor::Device::CUDA);
-    target.depth = tinytensor::Tensor::zeros(
-        {side, side}, tinytensor::Device::CUDA);
-    target.normal = tinytensor::Tensor::zeros(
-        {3, side, side}, tinytensor::Device::CUDA);
-    target.mask = tinytensor::Tensor::from_vector(
-        mask, {side, side}, tinytensor::Device::CUDA);
+    target.rgb = photara_tensor::Tensor::from_vector(
+        reference, {3, side, side}, photara_tensor::Device::CUDA);
+    target.depth = photara_tensor::Tensor::zeros(
+        {side, side}, photara_tensor::Device::CUDA);
+    target.normal = photara_tensor::Tensor::zeros(
+        {3, side, side}, photara_tensor::Device::CUDA);
+    target.mask = photara_tensor::Tensor::from_vector(
+        mask, {side, side}, photara_tensor::Device::CUDA);
     target.has_mask = true;
     TrainingOptions options;
     options.use_mask = true;
@@ -6059,13 +6059,13 @@ void test_masked_photometric_gradient() {
     options.use_mvs_normals = false;
 
     const auto loss_at = [&](const std::vector<float>& values) {
-        rendered.color = tinytensor::Tensor::from_vector(
-            values, {3, side, side}, tinytensor::Device::CUDA);
+        rendered.color = photara_tensor::Tensor::from_vector(
+            values, {3, side, side}, photara_tensor::Device::CUDA);
         return static_cast<double>(detail::compute_training_loss(
             rendered, target, options, true).rgb);
     };
-    rendered.color = tinytensor::Tensor::from_vector(
-        prediction, {3, side, side}, tinytensor::Device::CUDA);
+    rendered.color = photara_tensor::Tensor::from_vector(
+        prediction, {3, side, side}, photara_tensor::Device::CUDA);
     const auto loss = detail::compute_training_loss(
         rendered, target, options, true);
     const auto gradients = loss.color.to_vector();
@@ -6093,8 +6093,8 @@ void test_masked_photometric_gradient() {
 }
 
 void test_ssim_metric_large_reduction() {
-    using tinytensor::Device;
-    using tinytensor::Tensor;
+    using photara_tensor::Device;
+    using photara_tensor::Tensor;
     const std::array<double, 11> weights{
         0.001028380123898387F, 0.0075987582094967365F,
         0.036000773310661316F, 0.10936068743467331F,
@@ -6182,17 +6182,17 @@ void test_ssim_loss_large_reduction() {
     // Non-tile-aligned dimensions exercise partial blocks and valid cropping.
     constexpr std::size_t width = 2051, height = 1027;
     constexpr float predicted = 0.25F, reference = 0.75F;
-    const auto shape = tinytensor::TensorShape{3, height, width};
-    const auto prediction = tinytensor::Tensor::from_vector(
+    const auto shape = photara_tensor::TensorShape{3, height, width};
+    const auto prediction = photara_tensor::Tensor::from_vector(
         std::vector<float>(3 * width * height, predicted), shape,
-        tinytensor::Device::CUDA);
-    const auto target = tinytensor::Tensor::from_vector(
+        photara_tensor::Device::CUDA);
+    const auto target = photara_tensor::Tensor::from_vector(
         std::vector<float>(3 * width * height, reference), shape,
-        tinytensor::Device::CUDA);
-    auto reported_gradient = tinytensor::Tensor::zeros_like(prediction);
-    auto silent_gradient = tinytensor::Tensor::zeros_like(prediction);
-    auto terms = tinytensor::Tensor::zeros({4}, tinytensor::Device::CUDA);
-    const tinytensor::Tensor mask;
+        photara_tensor::Device::CUDA);
+    auto reported_gradient = photara_tensor::Tensor::zeros_like(prediction);
+    auto silent_gradient = photara_tensor::Tensor::zeros_like(prediction);
+    auto terms = photara_tensor::Tensor::zeros({4}, photara_tensor::Device::CUDA);
+    const photara_tensor::Tensor mask;
     detail::fused_l1_ssim_loss(prediction, target, mask, false, .2F, 1.F,
         reported_gradient, terms.ptr<float>(), width, height);
     detail::fused_l1_ssim_loss(prediction, target, mask, false, .2F, 1.F,
@@ -6215,22 +6215,22 @@ void test_ssim_loss() {
     std::vector<float> reference(3 * pixels, 0.4F);
     prediction[6 * side + 6] = 0.8F;
     RenderResult rendered;
-    rendered.color = tinytensor::Tensor::from_vector(
-        prediction, {3, side, side}, tinytensor::Device::CUDA);
-    rendered.alpha = tinytensor::Tensor::zeros({side, side}, tinytensor::Device::CUDA);
-    rendered.median_depth = tinytensor::Tensor::zeros(
-        {side, side}, tinytensor::Device::CUDA);
-    rendered.normal = tinytensor::Tensor::zeros(
-        {3, side, side}, tinytensor::Device::CUDA);
+    rendered.color = photara_tensor::Tensor::from_vector(
+        prediction, {3, side, side}, photara_tensor::Device::CUDA);
+    rendered.alpha = photara_tensor::Tensor::zeros({side, side}, photara_tensor::Device::CUDA);
+    rendered.median_depth = photara_tensor::Tensor::zeros(
+        {side, side}, photara_tensor::Device::CUDA);
+    rendered.normal = photara_tensor::Tensor::zeros(
+        {3, side, side}, photara_tensor::Device::CUDA);
     TrainingView target;
     target.camera.width = target.camera.height = side;
-    target.rgb = tinytensor::Tensor::from_vector(
-        reference, {3, side, side}, tinytensor::Device::CUDA);
-    target.depth = tinytensor::Tensor::zeros({side, side}, tinytensor::Device::CUDA);
-    target.normal = tinytensor::Tensor::zeros(
-        {3, side, side}, tinytensor::Device::CUDA);
-    target.mask = tinytensor::Tensor::from_vector(
-        std::vector<float>(pixels, 1.F), {side, side}, tinytensor::Device::CUDA);
+    target.rgb = photara_tensor::Tensor::from_vector(
+        reference, {3, side, side}, photara_tensor::Device::CUDA);
+    target.depth = photara_tensor::Tensor::zeros({side, side}, photara_tensor::Device::CUDA);
+    target.normal = photara_tensor::Tensor::zeros(
+        {3, side, side}, photara_tensor::Device::CUDA);
+    target.mask = photara_tensor::Tensor::from_vector(
+        std::vector<float>(pixels, 1.F), {side, side}, photara_tensor::Device::CUDA);
     TrainingOptions options;
     options.ssim_weight = 1.F;
     options.use_mvs_depth = false;
@@ -6273,35 +6273,35 @@ void test_ssim_loss() {
 
 #include "native_geometry_test.hpp"
 
-void test_gggs_depth_normal_consistency(tinytensor::Device device = tinytensor::Device::CUDA) {
+void test_gggs_depth_normal_consistency(photara_tensor::Device device = photara_tensor::Device::CUDA) {
     using namespace photara::splat;
     constexpr std::size_t side = 5;
     constexpr std::size_t pixels = side * side;
     RenderResult rendered;
-    rendered.color = tinytensor::Tensor::zeros(
+    rendered.color = photara_tensor::Tensor::zeros(
         {3, side, side}, device);
-    rendered.alpha = tinytensor::Tensor::zeros(
+    rendered.alpha = photara_tensor::Tensor::zeros(
         {side, side}, device);
-    rendered.median_depth = tinytensor::Tensor::from_vector(
+    rendered.median_depth = photara_tensor::Tensor::from_vector(
         std::vector<float>(pixels, 1.F), {side, side},
         device);
     std::vector<float> raster_normals(3 * pixels, 0.F);
     std::fill(
         raster_normals.begin(), raster_normals.begin() + pixels, 1.F);
-    rendered.normal = tinytensor::Tensor::from_vector(
+    rendered.normal = photara_tensor::Tensor::from_vector(
         raster_normals, {3, side, side}, device);
 
     TrainingView target;
     target.camera.width = target.camera.height = side;
     target.camera.fx = target.camera.fy = 5.F;
     target.camera.cx = target.camera.cy = 2.F;
-    target.rgb = tinytensor::Tensor::zeros(
+    target.rgb = photara_tensor::Tensor::zeros(
         {3, side, side}, device);
-    target.depth = tinytensor::Tensor::zeros(
+    target.depth = photara_tensor::Tensor::zeros(
         {side, side}, device);
-    target.normal = tinytensor::Tensor::zeros(
+    target.normal = photara_tensor::Tensor::zeros(
         {3, side, side}, device);
-    target.mask = tinytensor::Tensor::from_vector(
+    target.mask = photara_tensor::Tensor::from_vector(
         std::vector<float>(pixels, 1.F), {side, side},
         device);
 
@@ -6331,31 +6331,31 @@ void test_gggs_depth_normal_consistency(tinytensor::Device device = tinytensor::
         "GGGS median-depth gradient differs from Python autograd");
 }
 
-void test_gggs_depth_normal_parameter_gradients(tinytensor::Device device = tinytensor::Device::CUDA) {
+void test_gggs_depth_normal_parameter_gradients(photara_tensor::Device device = photara_tensor::Device::CUDA) {
     using namespace photara::splat;
     constexpr std::size_t side = 32;
     constexpr std::size_t pixels = side * side;
     const auto make_model = [device](const float z_offset) {
         GaussianModel model;
-        model.means = tinytensor::Tensor::from_vector(
+        model.means = photara_tensor::Tensor::from_vector(
             std::vector<float>{
                 -0.07F, -0.02F, 2.00F + z_offset,
                  0.08F,  0.03F, 2.08F},
             {2, 3}, device);
-        model.log_scales = tinytensor::Tensor::from_vector(
+        model.log_scales = photara_tensor::Tensor::from_vector(
             std::vector<float>{
                 std::log(0.20F), std::log(0.16F), std::log(0.035F),
                 std::log(0.18F), std::log(0.15F), std::log(0.030F)},
             {2, 3}, device);
-        model.quaternions = tinytensor::Tensor::from_vector(
+        model.quaternions = photara_tensor::Tensor::from_vector(
             std::vector<float>{
                 0.98480775F, 0.F, 0.17364818F, 0.F,
                 0.97629601F, -0.08583165F, -0.17298739F, 0.01513444F},
             {2, 4}, device);
-        model.opacity_logits = tinytensor::Tensor::from_vector(
+        model.opacity_logits = photara_tensor::Tensor::from_vector(
             std::vector<float>{1.5F, 1.2F}, {2, 1},
             device);
-        model.sh = tinytensor::Tensor::from_vector(
+        model.sh = photara_tensor::Tensor::from_vector(
             std::vector<float>{0.4F, 0.3F, 0.2F, 0.2F, 0.3F, 0.4F},
             {2, 1, 3}, device);
         model.sh_degree = 0;
@@ -6373,13 +6373,13 @@ void test_gggs_depth_normal_parameter_gradients(tinytensor::Device device = tiny
 
     TrainingView target;
     target.camera = camera;
-    target.rgb = tinytensor::Tensor::zeros(
+    target.rgb = photara_tensor::Tensor::zeros(
         {3, side, side}, device);
-    target.depth = tinytensor::Tensor::zeros(
+    target.depth = photara_tensor::Tensor::zeros(
         {side, side}, device);
-    target.normal = tinytensor::Tensor::zeros(
+    target.normal = photara_tensor::Tensor::zeros(
         {3, side, side}, device);
-    target.mask = tinytensor::Tensor::from_vector(
+    target.mask = photara_tensor::Tensor::from_vector(
         std::vector<float>(pixels, 1.F), {side, side},
         device);
 
@@ -6456,16 +6456,16 @@ RefineHarness make_refine_harness(photara::splat::GaussianModel model) {
     harness.normals = photara::splat::detail::make_adam_state(
         harness.model.normal_features.is_valid()
             ? harness.model.normal_features
-            : tinytensor::Tensor::zeros(
+            : photara_tensor::Tensor::zeros(
                   {harness.model.size(), std::size_t{4}},
-                  tinytensor::Device::CUDA));
+                  photara_tensor::Device::CUDA));
     return harness;
 }
 
 photara::splat::GaussianModel make_default_refine_model(
     const std::vector<float>& sh_values) {
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     photara::splat::GaussianModel model;
     model.means = Tensor::from_vector(
         std::vector<float>{0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0},
@@ -6489,8 +6489,8 @@ photara::splat::GaussianModel make_default_refine_model(
 }
 
 photara::splat::detail::DensificationStats make_default_refine_stats() {
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     auto stats = photara::splat::detail::make_densification_stats(4);
     stats.gradient = Tensor::from_vector(
         std::vector<float>{1.F, 10.F, 10.F, 0.1F}, {4}, gpu);
@@ -6516,9 +6516,9 @@ photara::splat::TrainingOptions make_default_refine_options() {
 
 void test_opacity_progress_summary_matches_host() {
     using namespace photara::splat;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     const auto empty = detail::summarize_opacity_progress(
-        tinytensor::Tensor{}, tinytensor::Tensor{});
+        photara_tensor::Tensor{}, photara_tensor::Tensor{});
     require(
         empty.gradient_mean == 0.F &&
             empty.positive_gradient_fraction == 0.F &&
@@ -6528,8 +6528,8 @@ void test_opacity_progress_summary_matches_host() {
     const std::vector<float> logits{0.F, 2.F, -2.F};
     const std::vector<float> gradients{-1.F, 2.F, 0.5F};
     const auto stats = detail::summarize_opacity_progress(
-        tinytensor::Tensor::from_vector(logits, {3, 1}, gpu),
-        tinytensor::Tensor::from_vector(gradients, {3, 1}, gpu));
+        photara_tensor::Tensor::from_vector(logits, {3, 1}, gpu),
+        photara_tensor::Tensor::from_vector(gradients, {3, 1}, gpu));
     double gradient_sum = 0.0;
     double opacity_sum = 0.0;
     std::size_t positive = 0;
@@ -6557,8 +6557,8 @@ void test_opacity_progress_summary_matches_host() {
     for (std::size_t index = 0; index < many_gradients.size(); ++index)
         many_gradients[index] = (index % 2U) == 0U ? 1.F : -1.F;
     const auto many = detail::summarize_opacity_progress(
-        tinytensor::Tensor::from_vector(many_logits, {4096}, gpu),
-        tinytensor::Tensor::from_vector(many_gradients, {4096}, gpu));
+        photara_tensor::Tensor::from_vector(many_logits, {4096}, gpu),
+        photara_tensor::Tensor::from_vector(many_gradients, {4096}, gpu));
     require(
         std::abs(many.gradient_mean) < 1e-5F &&
             std::abs(many.positive_gradient_fraction - 0.5F) < 1e-5F &&
@@ -6568,8 +6568,8 @@ void test_opacity_progress_summary_matches_host() {
     bool threw = false;
     try {
         detail::summarize_opacity_progress(
-            tinytensor::Tensor::zeros({4, 1}, gpu),
-            tinytensor::Tensor::zeros({3, 1}, gpu));
+            photara_tensor::Tensor::zeros({4, 1}, gpu),
+            photara_tensor::Tensor::zeros({3, 1}, gpu));
     } catch (const std::invalid_argument&) {
         threw = true;
     }
@@ -6578,8 +6578,8 @@ void test_opacity_progress_summary_matches_host() {
 
 void test_dense_adaptive_still_prunes_nonfinite_geometry() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     GaussianModel model = make_default_refine_model(std::vector<float>(12, 0.F));
     auto sh = model.sh.to_vector();
     sh[9] = std::numeric_limits<float>::quiet_NaN();
@@ -6612,12 +6612,12 @@ void test_dense_adaptive_still_prunes_nonfinite_geometry() {
 // growth budget.
 void test_igs_refinement_decisions() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    for (const auto gpu : {tinytensor::Device::CUDA, tinytensor::Device::Vulkan}) {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (gpu == tinytensor::Device::Vulkan && !tinytensor::vulkan::available()) continue;
+    using photara_tensor::Tensor;
+    for (const auto gpu : {photara_tensor::Device::CUDA, photara_tensor::Device::Vulkan}) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (gpu == photara_tensor::Device::Vulkan && !photara_tensor::vulkan::available()) continue;
 #else
-    if (gpu == tinytensor::Device::Vulkan) continue;
+    if (gpu == photara_tensor::Device::Vulkan) continue;
 #endif
 
     const auto build_model = [gpu](
@@ -6804,8 +6804,8 @@ void test_igs_refinement_decisions() {
 
 void test_igs_budgeted_selection_and_panorama_sizes() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     const auto vector = [&](std::initializer_list<float> values) {
         return Tensor::from_vector(std::vector<float>(values), {values.size()}, gpu);
     };
@@ -6879,8 +6879,8 @@ void test_igs_budgeted_selection_and_panorama_sizes() {
 
 void test_densification_cap_stops_igs_growth() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     GaussianModel model;
     model.means = Tensor::zeros({4, 3}, gpu);
     model.log_scales = Tensor::full({4, 3}, -3.F, gpu);
@@ -6917,27 +6917,27 @@ void test_adc_recycled_capacity_repairs_oversize() {
     struct ExposedStrategy : densification::AdcPlusStrategy {
         using AdcPlusStrategy::growth_candidates;
     };
-    const auto eligible = tinytensor::Tensor::ones({3}, tinytensor::Device::CUDA).gt(0.F);
-    const auto selected = tinytensor::Tensor::from_vector(
-        std::vector<float>{0.F, 1.F, 0.F}, {3}, tinytensor::Device::CUDA).gt(0.F);
+    const auto eligible = photara_tensor::Tensor::ones({3}, photara_tensor::Device::CUDA).gt(0.F);
+    const auto selected = photara_tensor::Tensor::from_vector(
+        std::vector<float>{0.F, 1.F, 0.F}, {3}, photara_tensor::Device::CUDA).gt(0.F);
     const auto candidates = ExposedStrategy().growth_candidates(eligible, selected);
     require(candidates.numel() == 2 &&
-                candidates.to(tinytensor::DataType::Float32).to_vector() ==
+                candidates.to(photara_tensor::DataType::Float32).to_vector() ==
                     std::vector<float>({0.F, 2.F}),
             "ADC growth must exclude parents selected by earlier paths");
     for (const bool sampled : {false, true}) {
         GaussianModel model;
-        model.means = tinytensor::Tensor::from_vector(
-            std::vector<float>{0,0,0, 0,0,0, 10,0,0}, {3,3}, tinytensor::Device::CUDA);
-        model.log_scales = tinytensor::Tensor::from_vector(
+        model.means = photara_tensor::Tensor::from_vector(
+            std::vector<float>{0,0,0, 0,0,0, 10,0,0}, {3,3}, photara_tensor::Device::CUDA);
+        model.log_scales = photara_tensor::Tensor::from_vector(
             std::vector<float>{0,0,0, std::log(2.F),0,std::log(.5F), 0,0,0},
-            {3,3}, tinytensor::Device::CUDA);
-        model.quaternions = tinytensor::Tensor::from_vector(
-            std::vector<float>{1,0,0,0, 1,0,0,0, 1,0,0,0}, {3,4}, tinytensor::Device::CUDA);
-        model.opacity_logits = tinytensor::Tensor::from_vector(
-            std::vector<float>{-20,0,0}, {3,1}, tinytensor::Device::CUDA);
-        model.sh = tinytensor::Tensor::zeros({3,1,3}, tinytensor::Device::CUDA);
-        model.normal_features = tinytensor::Tensor::zeros({3,3}, tinytensor::Device::CUDA);
+            {3,3}, photara_tensor::Device::CUDA);
+        model.quaternions = photara_tensor::Tensor::from_vector(
+            std::vector<float>{1,0,0,0, 1,0,0,0, 1,0,0,0}, {3,4}, photara_tensor::Device::CUDA);
+        model.opacity_logits = photara_tensor::Tensor::from_vector(
+            std::vector<float>{-20,0,0}, {3,1}, photara_tensor::Device::CUDA);
+        model.sh = photara_tensor::Tensor::zeros({3,1,3}, photara_tensor::Device::CUDA);
+        model.normal_features = photara_tensor::Tensor::zeros({3,3}, photara_tensor::Device::CUDA);
         std::array<detail::AdamState, 6> adam{
             detail::make_adam_state(model.means), detail::make_adam_state(model.log_scales),
             detail::make_adam_state(model.quaternions), detail::make_adam_state(model.opacity_logits),
@@ -6950,8 +6950,8 @@ void test_adc_recycled_capacity_repairs_oversize() {
         stats.view_support.fill_(2.F);
         stats.gradient.fill_(1.F);
         stats.priority.fill_(1.F);
-        stats.max_screen_radius = tinytensor::Tensor::from_vector(
-            std::vector<float>{0,1,0}, {3}, tinytensor::Device::CUDA);
+        stats.max_screen_radius = photara_tensor::Tensor::from_vector(
+            std::vector<float>{0,1,0}, {3}, photara_tensor::Device::CUDA);
         if (sampled)
             stats.priority = stats.max_screen_radius.clone();
         TrainingOptions options;
@@ -6977,39 +6977,39 @@ void test_adc_recycled_capacity_repairs_oversize() {
 void test_adc_plus_split_preserves_covariance() {
     using namespace photara::splat;
     GaussianModel parents;
-    parents.means = tinytensor::Tensor::zeros(
-        {1, 3}, tinytensor::Device::CUDA);
-    parents.log_scales = tinytensor::Tensor::from_vector(
+    parents.means = photara_tensor::Tensor::zeros(
+        {1, 3}, photara_tensor::Device::CUDA);
+    parents.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{std::log(2.F), 0.F, std::log(0.5F)},
-        {1, 3}, tinytensor::Device::CUDA);
-    parents.quaternions = tinytensor::Tensor::from_vector(
+        {1, 3}, photara_tensor::Device::CUDA);
+    parents.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 0.F, 0.F},
-        {1, 4}, tinytensor::Device::CUDA);
-    parents.opacity_logits = tinytensor::Tensor::zeros(
-        {1, 1}, tinytensor::Device::CUDA);
-    parents.sh = tinytensor::Tensor::zeros(
-        {1, 1, 3}, tinytensor::Device::CUDA);
+        {1, 4}, photara_tensor::Device::CUDA);
+    parents.opacity_logits = photara_tensor::Tensor::zeros(
+        {1, 1}, photara_tensor::Device::CUDA);
+    parents.sh = photara_tensor::Tensor::zeros(
+        {1, 1, 3}, photara_tensor::Device::CUDA);
     parents.sh_degree = 0;
     GaussianModel children;
-    children.means = tinytensor::Tensor::zeros(
-        {1, 3}, tinytensor::Device::CUDA);
-    children.log_scales = tinytensor::Tensor::from_vector(
+    children.means = photara_tensor::Tensor::zeros(
+        {1, 3}, photara_tensor::Device::CUDA);
+    children.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{std::log(2.F), 0.F, std::log(0.5F)},
-        {1, 3}, tinytensor::Device::CUDA);
-    children.quaternions = tinytensor::Tensor::from_vector(
+        {1, 3}, photara_tensor::Device::CUDA);
+    children.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 0.F, 0.F},
-        {1, 4}, tinytensor::Device::CUDA);
-    children.opacity_logits = tinytensor::Tensor::zeros(
-        {1, 1}, tinytensor::Device::CUDA);
-    children.sh = tinytensor::Tensor::zeros(
-        {1, 1, 3}, tinytensor::Device::CUDA);
+        {1, 4}, photara_tensor::Device::CUDA);
+    children.opacity_logits = photara_tensor::Tensor::zeros(
+        {1, 1}, photara_tensor::Device::CUDA);
+    children.sh = photara_tensor::Tensor::zeros(
+        {1, 1, 3}, photara_tensor::Device::CUDA);
     children.sh_degree = 0;
-    const auto indices = tinytensor::Tensor::from_vector(
-        std::vector<int>{0}, {1}, tinytensor::Device::CUDA);
-    const auto unused_random = tinytensor::Tensor::zeros(
-        {1, 3}, tinytensor::Device::CUDA);
-    const auto screen_sizes = tinytensor::Tensor::from_vector(
-        std::vector<float>{1.F}, {1}, tinytensor::Device::CUDA);
+    const auto indices = photara_tensor::Tensor::from_vector(
+        std::vector<int>{0}, {1}, photara_tensor::Device::CUDA);
+    const auto unused_random = photara_tensor::Tensor::zeros(
+        {1, 3}, photara_tensor::Device::CUDA);
+    const auto screen_sizes = photara_tensor::Tensor::from_vector(
+        std::vector<float>{1.F}, {1}, photara_tensor::Device::CUDA);
 
     detail::split_gaussians(
         parents, children, indices, unused_random, screen_sizes,
@@ -7060,28 +7060,28 @@ void test_adc_plus_split_preserves_covariance() {
 void test_revised_noise_scales_with_scene_units() {
     using namespace photara::splat;
     GaussianModel parents;
-    parents.means = tinytensor::Tensor::zeros(
-        {1, 3}, tinytensor::Device::CUDA);
-    parents.log_scales = tinytensor::Tensor::from_vector(
+    parents.means = photara_tensor::Tensor::zeros(
+        {1, 3}, photara_tensor::Device::CUDA);
+    parents.log_scales = photara_tensor::Tensor::from_vector(
         std::vector<float>{std::log(2.F), 0.F, std::log(0.5F)},
-        {1, 3}, tinytensor::Device::CUDA);
-    parents.quaternions = tinytensor::Tensor::from_vector(
+        {1, 3}, photara_tensor::Device::CUDA);
+    parents.quaternions = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 0.F, 0.F},
-        {1, 4}, tinytensor::Device::CUDA);
-    parents.opacity_logits = tinytensor::Tensor::zeros(
-        {1, 1}, tinytensor::Device::CUDA);
-    parents.sh = tinytensor::Tensor::zeros(
-        {1, 1, 3}, tinytensor::Device::CUDA);
+        {1, 4}, photara_tensor::Device::CUDA);
+    parents.opacity_logits = photara_tensor::Tensor::zeros(
+        {1, 1}, photara_tensor::Device::CUDA);
+    parents.sh = photara_tensor::Tensor::zeros(
+        {1, 1, 3}, photara_tensor::Device::CUDA);
     parents.sh_degree = 0;
     {
         auto noise_model = densification::clone_model(parents);
-        noise_model.opacity_logits = tinytensor::Tensor::full(
-            {1, 1}, std::log(0.01F / 0.99F), tinytensor::Device::CUDA);
+        noise_model.opacity_logits = photara_tensor::Tensor::full(
+            {1, 1}, std::log(0.01F / 0.99F), photara_tensor::Device::CUDA);
         auto scaled_model = densification::clone_model(noise_model);
         scaled_model.log_scales = scaled_model.log_scales + std::log(10.F);
-        const auto visible = tinytensor::Tensor::ones({1}, tinytensor::Device::CUDA);
-        const auto radii = tinytensor::Tensor::from_vector(
-            std::vector<int>{1}, {1}, tinytensor::Device::CUDA);
+        const auto visible = photara_tensor::Tensor::ones({1}, photara_tensor::Device::CUDA);
+        const auto radii = photara_tensor::Tensor::from_vector(
+            std::vector<int>{1}, {1}, photara_tensor::Device::CUDA);
         detail::inject_adc_noise(noise_model, visible, 80.F, 1.F, 123, radii, true);
         detail::inject_adc_noise(scaled_model, visible, 80.F, 1.F, 123, radii, true);
         const auto displacement = noise_model.means.to_vector();
@@ -7093,24 +7093,24 @@ void test_revised_noise_scales_with_scene_units() {
                     "Revised noise must scale linearly with scene units");
         }
         require(magnitude > 1e-6F, "Revised noise test must exercise nonzero motion");
-        const auto invisible = tinytensor::Tensor::zeros({1}, tinytensor::Device::CUDA);
+        const auto invisible = photara_tensor::Tensor::zeros({1}, photara_tensor::Device::CUDA);
         detail::inject_adc_noise(noise_model, invisible, 80.F, 1.F, 456, radii, true);
         require(noise_model.means.to_vector() == displacement,
                 "Revised noise must leave invisible Gaussians stationary");
     }
 }
 
-void test_geometry_regularization(tinytensor::Device gpu = tinytensor::Device::CUDA) {
+void test_geometry_regularization(photara_tensor::Device gpu = photara_tensor::Device::CUDA) {
     using namespace photara::splat;
     const std::vector<float> logits{-3.F, 3.F};
     const std::vector<float> scales{-41.F, -2.F, 0.F, -1.F, 0.5F, 2.F};
     GaussianModel model;
-    model.means = tinytensor::Tensor::zeros({2, 3}, gpu);
-    model.opacity_logits = tinytensor::Tensor::from_vector(logits, {2, 1}, gpu);
-    model.log_scales = tinytensor::Tensor::from_vector(scales, {2, 3}, gpu);
+    model.means = photara_tensor::Tensor::zeros({2, 3}, gpu);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(logits, {2, 1}, gpu);
+    model.log_scales = photara_tensor::Tensor::from_vector(scales, {2, 3}, gpu);
     ModelGradients gradients;
-    gradients.opacity_logits = tinytensor::Tensor::full({2, 1}, 0.2F, gpu);
-    gradients.log_scales = tinytensor::Tensor::full({2, 3}, 0.3F, gpu);
+    gradients.opacity_logits = photara_tensor::Tensor::full({2, 1}, 0.2F, gpu);
+    gradients.log_scales = photara_tensor::Tensor::full({2, 3}, 0.3F, gpu);
     detail::add_geometry_regularization(model, gradients, 0.02F, 0.6F);
     const auto opacity_grad = gradients.opacity_logits.to_vector();
     const auto scale_grad = gradients.log_scales.to_vector();
@@ -7146,8 +7146,8 @@ void test_geometry_regularization(tinytensor::Device gpu = tinytensor::Device::C
 // gradient score, so the two statistics have to accumulate independently.
 void test_image_error_statistics_are_independent() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     auto stats = detail::make_densification_stats(2);
     const auto gradient = Tensor::from_vector(std::vector<float>{.003F, .001F}, {2}, gpu);
     const auto visible = Tensor::ones({2}, gpu);
@@ -7165,8 +7165,8 @@ void test_image_error_statistics_are_independent() {
 
 void test_emc_long_axis_split_math() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     auto model = make_default_refine_model(std::vector<float>(12, 0.5F));
     auto scales = model.log_scales.to_vector();
     scales[0] = std::log(0.001F);
@@ -7216,8 +7216,8 @@ void test_emc_long_axis_split_math() {
 
 void test_emc_refine_relocates_and_grows() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     auto model = make_default_refine_model(std::vector<float>(12, 0.5F));
     auto logits = model.opacity_logits.to_vector();
     logits[0] = -4.F;  // sigmoid -> 0.018, below the prune threshold.
@@ -7264,8 +7264,8 @@ void test_emc_refine_relocates_and_grows() {
 
 void test_emc_revised_noise_gates_and_scales() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     auto model = make_default_refine_model(std::vector<float>(12, 0.F));
     auto logits = model.opacity_logits.to_vector();
     // Row 0: opacity 0.5, the (1-a)^150 gate vanishes -> no movement.
@@ -7292,9 +7292,9 @@ void test_emc_revised_noise_gates_and_scales() {
     require_finite(model.means, "EMC revised noise produced non-finite means");
 }
 
-void test_effective_rank_regularizer(tinytensor::Device device) {
+void test_effective_rank_regularizer(photara_tensor::Device device) {
     using namespace photara::splat;
-    using tinytensor::Tensor;
+    using photara_tensor::Tensor;
     const std::vector<float> scales{-2.F, -4.F, -6.F, -2.F, -2.F, -9.F, -2.F, -2.F, -2.F};
     GaussianModel model;
     model.means = Tensor::zeros({3, 3}, device);
@@ -7355,9 +7355,9 @@ void test_effective_rank_regularizer(tinytensor::Device device) {
 
 }
 
-void test_screen_size_constraint(tinytensor::Device device) {
+void test_screen_size_constraint(photara_tensor::Device device) {
     using namespace photara::splat;
-    using tinytensor::Tensor;
+    using photara_tensor::Tensor;
     GaussianModel model;
     model.means = Tensor::zeros({3, 3}, device);
     const std::vector<float> before{-1.F,-2.F,-3.F, -1.F,-2.F,-3.F, -1.F,-2.F,-3.F};
@@ -7375,9 +7375,9 @@ void test_screen_size_constraint(tinytensor::Device device) {
 }
 
 void test_emc_regularizers_match_finite_differences(
-    tinytensor::Device gpu = tinytensor::Device::CUDA, float k_erank = 0.0021F) {
+    photara_tensor::Device gpu = photara_tensor::Device::CUDA, float k_erank = 0.0021F) {
     using namespace photara::splat;
-    using tinytensor::Tensor;
+    using photara_tensor::Tensor;
     auto model = make_default_refine_model(std::vector<float>(12, 0.F));
     auto scales = model.log_scales.to_vector();
     // Distinct axes keep the minimum-eigenvalue term differentiable.
@@ -7484,10 +7484,10 @@ void test_emc_regularizers_match_finite_differences(
 }
 
 void test_vulkan_adc_fused() {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    using tinytensor::Device;
+    using photara_tensor::Tensor;
+    using photara_tensor::Device;
     constexpr std::size_t n = 257;
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
@@ -7573,7 +7573,7 @@ void test_vulkan_adc_fused() {
     model.means = storage.slice(0, 1, n + 1);
     model.opacity_logits = Tensor::from_vector(logits, {n, 1}, Device::Vulkan);
     const auto v = Tensor::from_vector(visibility, {n}, Device::Vulkan);
-    const auto original_buffer = tinytensor::vulkan::buffer_view(model.means);
+    const auto original_buffer = photara_tensor::vulkan::buffer_view(model.means);
     for (unsigned step = 0; step < 17; ++step) {
         const unsigned seed = step == 0 ? 0xffffffffu : 42u + step;
         const float cap = step == 8 ? 0.F : .03F;
@@ -7597,7 +7597,7 @@ void test_vulkan_adc_fused() {
     for (std::size_t i = 0; i < actual.size(); ++i)
         require(std::abs(actual[i] - means[i]) < 2e-5F,
                 "Fused ADC noise differs from PCG host reference or modifies sentinel rows");
-    const auto updated_buffer = tinytensor::vulkan::buffer_view(model.means);
+    const auto updated_buffer = photara_tensor::vulkan::buffer_view(model.means);
     require(updated_buffer.buffer == original_buffer.buffer && updated_buffer.offset == original_buffer.offset,
             "Fused ADC noise replaced the means allocation");
     std::cout << "CUDA/Vulkan ADC statistics and Vulkan fused noise tests passed\n";
@@ -7606,13 +7606,13 @@ void test_vulkan_adc_fused() {
 
 void test_densify_statistics_and_oversize_weights() {
     using namespace photara::splat;
-    constexpr auto gpu = tinytensor::Device::CUDA;
-    const auto visible = tinytensor::Tensor::from_vector(
+    constexpr auto gpu = photara_tensor::Device::CUDA;
+    const auto visible = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 1.F}, {2}, gpu);
-    const auto radii = tinytensor::Tensor::from_vector(
+    const auto radii = photara_tensor::Tensor::from_vector(
         std::vector<int>{1, 1}, {2}, gpu);
     auto support_stats = detail::make_densification_stats(2);
-    const auto one_visible = tinytensor::Tensor::from_vector(
+    const auto one_visible = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F}, {2}, gpu);
     for (int repeat = 0; repeat < 3; ++repeat)
         detail::accumulate_densification_stats(
@@ -7631,23 +7631,23 @@ void test_densify_statistics_and_oversize_weights() {
     auto oversize_stats = detail::make_densification_stats(2);
     for (const auto& radius : {std::vector<int>{20, 20}, std::vector<int>{1, 20}}) {
         detail::accumulate_densification_stats(
-            visible, visible, tinytensor::Tensor::from_vector(radius, {2}, gpu),
+            visible, visible, photara_tensor::Tensor::from_vector(radius, {2}, gpu),
             oversize_stats, 100, 100, false, true, 1.F, 0.1F);
     }
     const auto oversize_evidence = oversize_stats.priority.to_vector();
     require(std::abs(oversize_evidence[0] - 1.F) < 1e-5F &&
                 std::abs(oversize_evidence[1] - 2.F) < 1e-5F,
             "IGS oversize budget must prefer repeated support over one close view");
-    const auto sh_prior = tinytensor::Tensor::ones({2, 2, 3}, gpu);
-    auto sh_gradient = tinytensor::Tensor::full({2, 2, 3}, 0.2F, gpu);
+    const auto sh_prior = photara_tensor::Tensor::ones({2, 2, 3}, gpu);
+    auto sh_gradient = photara_tensor::Tensor::full({2, 2, 3}, 0.2F, gpu);
     detail::add_sh_regularization(sh_prior, sh_gradient, 0.3F);
     const auto regularized = sh_gradient.to_vector();
     for (std::size_t i = 0; i < regularized.size(); ++i)
         require(std::abs(regularized[i] - (i % 6 < 3 ? 0.2F : 0.3F)) < 1e-6F,
                 "SH prior must preserve DC and normalize over non-DC coefficients");
-    const auto scores = tinytensor::Tensor::from_vector(
+    const auto scores = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F, 4.F}, {3}, gpu);
-    const auto screens = tinytensor::Tensor::from_vector(
+    const auto screens = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.6F, 0.1F, 0.9F}, {3}, gpu);
     const auto weights = detail::densify_oversize_weights(
         scores, screens, 0.3F, 1.F);
@@ -7881,7 +7881,7 @@ void test_densification_strategies_and_dense_bypass() {
             ++evaluations;
         }, {},
         [&](const unsigned iteration, const std::size_t view,
-            const splat::Camera& camera, const tinytensor::Tensor& color) {
+            const splat::Camera& camera, const photara_tensor::Tensor& color) {
             require(view == 0 && color.numel() == 3 * camera.width * camera.height,
                     "Training preview changed camera or image shape");
             preview_steps.push_back(iteration);
@@ -7932,7 +7932,7 @@ void test_densification_strategies_and_dense_bypass() {
         "normal-field training produced non-finite features");
     require(
         geometry_dense_model.normal_features.shape() ==
-            tinytensor::TensorShape{
+            photara_tensor::TensorShape{
                 geometry_dense_model.size(), std::size_t{4}},
         "normal-field training changed the feature row layout");
     options.profile_cuda = false;
@@ -7955,8 +7955,8 @@ void test_densification_strategies_and_dense_bypass() {
 
 void test_thin_gaussian_sample_depth_precision() {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    constexpr auto gpu = tinytensor::Device::CUDA;
+    using photara_tensor::Tensor;
+    constexpr auto gpu = photara_tensor::Device::CUDA;
     GaussianModel model;
     model.means = Tensor::from_vector(std::vector<float>{0.F,0.F,2.F},{1,3},gpu);
     model.log_scales = Tensor::from_vector(
@@ -8014,12 +8014,12 @@ void test_nanogs_simplify() {
         quats[i * 4] = 1.F;
     }
     logits[0] = -10.F;
-    const auto cpu = tinytensor::Device::CPU;
-    model.means = tinytensor::Tensor::from_vector(means, {n, 3}, cpu);
-    model.log_scales = tinytensor::Tensor::from_vector(logs, {n, 3}, cpu);
-    model.quaternions = tinytensor::Tensor::from_vector(quats, {n, 4}, cpu);
-    model.opacity_logits = tinytensor::Tensor::from_vector(logits, {n, 1}, cpu);
-    model.sh = tinytensor::Tensor::from_vector(sh, {n, 1, 3}, cpu);
+    const auto cpu = photara_tensor::Device::CPU;
+    model.means = photara_tensor::Tensor::from_vector(means, {n, 3}, cpu);
+    model.log_scales = photara_tensor::Tensor::from_vector(logs, {n, 3}, cpu);
+    model.quaternions = photara_tensor::Tensor::from_vector(quats, {n, 4}, cpu);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(logits, {n, 1}, cpu);
+    model.sh = photara_tensor::Tensor::from_vector(sh, {n, 1, 3}, cpu);
     model.sh_degree = 0;
     SimplifyOptions options;
     options.keep_ratio = 0.5F;
@@ -8039,11 +8039,11 @@ void test_nanogs_simplify() {
     std::vector<float> pair_sh(pair_n * 3, 0.1F);
     pair_quats[0] = pair_quats[4] = 1.F;
     pair_means[3] = 0.2F;
-    pair.means = tinytensor::Tensor::from_vector(pair_means, {pair_n, 3}, cpu);
-    pair.log_scales = tinytensor::Tensor::from_vector(pair_logs, {pair_n, 3}, cpu);
-    pair.quaternions = tinytensor::Tensor::from_vector(pair_quats, {pair_n, 4}, cpu);
-    pair.opacity_logits = tinytensor::Tensor::from_vector(pair_logits, {pair_n, 1}, cpu);
-    pair.sh = tinytensor::Tensor::from_vector(pair_sh, {pair_n, 1, 3}, cpu);
+    pair.means = photara_tensor::Tensor::from_vector(pair_means, {pair_n, 3}, cpu);
+    pair.log_scales = photara_tensor::Tensor::from_vector(pair_logs, {pair_n, 3}, cpu);
+    pair.quaternions = photara_tensor::Tensor::from_vector(pair_quats, {pair_n, 4}, cpu);
+    pair.opacity_logits = photara_tensor::Tensor::from_vector(pair_logits, {pair_n, 1}, cpu);
+    pair.sh = photara_tensor::Tensor::from_vector(pair_sh, {pair_n, 1, 3}, cpu);
     pair.sh_degree = 0;
     SimplifyOptions pair_options;
     pair_options.keep_ratio = 0.5F;
@@ -8089,7 +8089,7 @@ void test_focus_view_mask_cuda() {
     for (const splat::Camera& camera : cameras) {
         const auto frame = splat::detail::make_focus_mask_frame(camera, bounds);
         const auto cpu = splat::detail::focus_view_mask_cpu(
-            frame, tinytensor::Device::CPU);
+            frame, photara_tensor::Device::CPU);
         const auto gpu = splat::detail::focus_view_mask_cuda(frame);
         const auto cpu_values = cpu.to_vector();
         const auto gpu_values = gpu.to_vector();
@@ -8102,8 +8102,8 @@ void test_focus_view_mask_cuda() {
                 "Focus mask missed the ray through the box center");
         require(gpu_values.front() == 0.F,
                 "Focus mask kept a ray outside the box");
-#if defined(TINYTENSOR_HAS_VULKAN)
-        if (tinytensor::vulkan::available()) {
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+        if (photara_tensor::vulkan::available()) {
             const auto vk_mask = splat::detail::focus_view_mask_vulkan(frame);
             const auto vk_values = vk_mask.to_vector();
             require(vk_values.size() == gpu_values.size() &&
@@ -8122,7 +8122,7 @@ void test_focus_view_mask_cuda() {
 // Isolated alpha images supply projected coverage, so this checks the score
 // calculation without duplicating our projection or draw-list implementation.
 void test_speedy_reverse_compositing_oracle(
-    tinytensor::Device device = tinytensor::Device::CUDA,
+    photara_tensor::Device device = photara_tensor::Device::CUDA,
     photara::CameraModel mode = photara::CameraModel::pinhole,
     bool gaussian_pop = false) {
     using namespace photara::splat;
@@ -8148,11 +8148,11 @@ void test_speedy_reverse_compositing_oracle(
         colours.push_back(rgb);
     }
     GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(means, {count,3}, device);
-    model.log_scales = tinytensor::Tensor::from_vector(scales, {count,3}, device);
-    model.quaternions = tinytensor::Tensor::from_vector(rotations, {count,4}, device);
-    model.opacity_logits = tinytensor::Tensor::from_vector(logits, {count,1}, device);
-    model.sh = tinytensor::Tensor::from_vector(coefficients, {count,1,3}, device);
+    model.means = photara_tensor::Tensor::from_vector(means, {count,3}, device);
+    model.log_scales = photara_tensor::Tensor::from_vector(scales, {count,3}, device);
+    model.quaternions = photara_tensor::Tensor::from_vector(rotations, {count,4}, device);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(logits, {count,1}, device);
+    model.sh = photara_tensor::Tensor::from_vector(coefficients, {count,1,3}, device);
     model.sh_degree = 0;
     Camera camera;
     camera.model = mode;
@@ -8165,7 +8165,7 @@ void test_speedy_reverse_compositing_oracle(
     options.background = {0.1F,0.3F,0.7F};
     std::vector<std::vector<float>> alpha;
     for (std::size_t g = 0; g < count; ++g) {
-        const auto index = tinytensor::Tensor::from_vector(std::vector<int>{int(g)}, {1}, device);
+        const auto index = photara_tensor::Tensor::from_vector(std::vector<int>{int(g)}, {1}, device);
         alpha.push_back(raster.forward(densification::gpu_detail::select_model_rows(model,index),camera,options).alpha.to_vector());
     }
     const auto pixels = std::size_t(camera.width)*camera.height;
@@ -8221,7 +8221,7 @@ void test_speedy_reverse_compositing_oracle(
 
 void test_popspa(photara::splat::TrainingBackend backend) {
     using namespace photara::splat;
-    const auto device = backend == TrainingBackend::vulkan ? tinytensor::Device::Vulkan : tinytensor::Device::CUDA;
+    const auto device = backend == TrainingBackend::vulkan ? photara_tensor::Device::Vulkan : photara_tensor::Device::CUDA;
     std::cout << "POPSpa testing backend=" << int(backend) << std::endl;
     for (auto projection : {photara::CameraModel::pinhole, photara::CameraModel::opencv_fisheye,
                            photara::CameraModel::equirectangular})
@@ -8296,11 +8296,11 @@ void test_popspa(photara::splat::TrainingBackend backend) {
 }
 
 void test_speedy_vulkan() {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     using namespace photara::splat;
-    using tinytensor::Device;
-    using tinytensor::Tensor;
-    if (!tinytensor::vulkan::available()) {
+    using photara_tensor::Device;
+    using photara_tensor::Tensor;
+    if (!photara_tensor::vulkan::available()) {
         std::cout << "SKIP: no Vulkan device for Speedy-Splat\n";
         return;
     }
@@ -8575,7 +8575,7 @@ void benchmark_speedy_native(const char* ply, const char* sfm_path, unsigned rep
     using namespace photara;
     using namespace photara::splat;
     require(repeats > 0, "Positive benchmark repeat count required");
-    auto& profiler = tinytensor::VramProfiler::instance();
+    auto& profiler = photara_tensor::VramProfiler::instance();
     profiler.setEnabled(true);
     const auto model = load_gaussians(ply);
     const auto scene = sfm::load_asfm(sfm_path);
@@ -8692,7 +8692,7 @@ void benchmark_popspa(const char* ply, const char* sfm_path, const char* images,
             configure_rasterization(score_options, options);
             score_options.require_depth = false;
             score_options.active_sh_degree = model.sh_degree;
-            auto scores = tinytensor::Tensor::zeros({model.size()}, model.means.device());
+            auto scores = photara_tensor::Tensor::zeros({model.size()}, model.means.device());
             for (std::size_t v = 0; v < scene.views.size(); ++v) {
                 if (options.evaluation_split_every && v % options.evaluation_split_every == 0) continue;
                 scores = scores.add(raster.pruning_scores(model, cameras.get_camera(v), score_options, true));
@@ -8705,7 +8705,7 @@ void benchmark_popspa(const char* ply, const char* sfm_path, const char* images,
             });
             rows.resize(keep); std::sort(rows.begin(), rows.end());
             return densification::gpu_detail::select_model_rows(model,
-                tinytensor::Tensor::from_vector(rows, {rows.size()}, model.means.device()));
+                photara_tensor::Tensor::from_vector(rows, {rows.size()}, model.means.device()));
         }
         return Trainer(options).compact_popspa(model, scene, [](const TrainingProgress& p) {
         std::cout << "popspa_progress iteration=" << p.iteration << '/' << p.total_iterations
@@ -8771,7 +8771,7 @@ void benchmark_speedy_image_pass(const char* ply, const char* sfm_path, const ch
     std::vector<float> baseline;
     for (bool camera_only : {false, true}) {
         training_data::TrainingDataLoader loader(views, training);
-        auto total = tinytensor::Tensor::zeros({model.size()}, tinytensor::Device::CUDA);
+        auto total = photara_tensor::Tensor::zeros({model.size()}, photara_tensor::Device::CUDA);
         const auto start = std::chrono::steady_clock::now();
         for (std::size_t v = 0; v < views.size(); ++v) {
             Camera camera;
@@ -8809,10 +8809,10 @@ void benchmark_speedy_image_pass(const char* ply, const char* sfm_path, const ch
 
 void benchmark_speedy_scores(const char* ply, const char* colmap, const char* images,
                             unsigned repeats) {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     using namespace photara::splat;
-    using tinytensor::Device;
-    require(tinytensor::vulkan::available() && repeats > 0, "Speedy benchmark needs Vulkan and positive repeats");
+    using photara_tensor::Device;
+    require(photara_tensor::vulkan::available() && repeats > 0, "Speedy benchmark needs Vulkan and positive repeats");
     const auto cuda_model = load_gaussians_ply(ply);
     auto vk_model = cuda_model;
     for (auto* tensor : {&vk_model.means, &vk_model.log_scales, &vk_model.quaternions,
@@ -8842,13 +8842,13 @@ void benchmark_speedy_scores(const char* ply, const char* colmap, const char* im
             const auto& model = backend == 0 ? cuda_model : vk_model;
             const auto sync = [&] {
                 if (backend == 0) require(cudaDeviceSynchronize() == cudaSuccess, "CUDA score benchmark failed");
-                else tinytensor::vulkan::synchronize();
+                else photara_tensor::vulkan::synchronize();
             };
             for (unsigned warm = 0; warm < 3; ++warm) {
                 auto score = raster.pruning_scores(model, camera, options);
                 sync();
             }
-            tinytensor::Tensor score;
+            photara_tensor::Tensor score;
             const auto start = std::chrono::steady_clock::now();
             for (unsigned i = 0; i < repeats; ++i) {
                 score = raster.pruning_scores(model, camera, options);
@@ -8883,7 +8883,7 @@ void benchmark_speedy_scores(const char* ply, const char* colmap, const char* im
                   << " score_relative_l1=" << error/std::max(magnitude,1e-20)
                   << " prune_rows_symmetric_difference=" << difference.size() << '\n' << std::flush;
     }
-    auto accumulated = tinytensor::Tensor::zeros({vk_model.size()}, Device::Vulkan);
+    auto accumulated = photara_tensor::Tensor::zeros({vk_model.size()}, Device::Vulkan);
     for (unsigned repeat = 0; repeat < 3; ++repeat)
         for (const auto& camera : cameras)
             accumulated = accumulated.add(vk_raster.pruning_scores(vk_model, camera, options));
@@ -8911,7 +8911,7 @@ void benchmark_speedy_scores(const char* ply, const char* colmap, const char* im
 #include "splat_panorama_backward.hpp"
 
 int main(int argc, char** argv) {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (argc > 1 && std::string(argv[1]) == "--vulkan-photo-only") {
         try {
             test_vulkan_corrected_photometric_loss();
@@ -8974,8 +8974,8 @@ int main(int argc, char** argv) {
     try {
         if (argc > 1 && std::string(argv[1]) == "--raster-policy-only") {
             test_filter_mode_resolution();
-            test_raster_policy(tinytensor::Device::CUDA);
-            test_raster_policy(tinytensor::Device::Vulkan);
+            test_raster_policy(photara_tensor::Device::CUDA);
+            test_raster_policy(photara_tensor::Device::Vulkan);
             std::cout << "Raster policy CPU-oracle tests passed on CUDA and Vulkan\n";
             return 0;
         }
@@ -9004,7 +9004,7 @@ int main(int argc, char** argv) {
         }
         if (argc > 1 && std::string(argv[1]) == "--popspa-only") {
             test_popspa(photara::splat::TrainingBackend::cuda);
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
             test_popspa(photara::splat::TrainingBackend::vulkan);
 #endif
             return 0;
@@ -9031,10 +9031,10 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc>1 && std::string(argv[1])=="--native-geometry-only") {
-            test_native_geometry(tinytensor::Device::CUDA);
+            test_native_geometry(photara_tensor::Device::CUDA);
             test_native_geometry_trainer(photara::splat::TrainingBackend::cuda);
-#ifdef TINYTENSOR_HAS_VULKAN
-            test_native_geometry(tinytensor::Device::Vulkan);
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+            test_native_geometry(photara_tensor::Device::Vulkan);
             test_native_geometry_trainer(photara::splat::TrainingBackend::vulkan);
 #endif
             return 0;
@@ -9060,11 +9060,11 @@ int main(int argc, char** argv) {
             (std::string(argv[1]) == "--vulkan-geometry-only" ||
              std::string(argv[1]) == "--vulkan-geometry-independent-only")) {
             std::cout << "Vulkan depth-normal oracle\n";
-            test_gggs_depth_normal_consistency(tinytensor::Device::Vulkan);
+            test_gggs_depth_normal_consistency(photara_tensor::Device::Vulkan);
             std::cout << "Vulkan depth-normal finite differences\n";
-            test_gggs_depth_normal_parameter_gradients(tinytensor::Device::Vulkan);
+            test_gggs_depth_normal_parameter_gradients(photara_tensor::Device::Vulkan);
             std::cout << "Vulkan planar MV oracle\n";
-            test_gggs_multi_view_geometry_and_ncc(tinytensor::Device::Vulkan);
+            test_gggs_multi_view_geometry_and_ncc(photara_tensor::Device::Vulkan);
             std::cout << "Vulkan complete MV gradient chain\n";
             test_vulkan_geometry_chain(cuda_parity);
             if (cuda_parity)
@@ -9079,7 +9079,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc > 1 && std::string(argv[1]) == "--pam-vulkan-only") {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
             test_pam_vulkan();
 #else
             throw std::runtime_error("PAM Vulkan is not compiled");
@@ -9097,7 +9097,7 @@ int main(int argc, char** argv) {
         }
         if (argc == 5 && std::string(argv[1]) == "--occupancy-memory-bench") {
             using namespace photara::splat;
-            auto& profiler = tinytensor::VramProfiler::instance();
+            auto& profiler = photara_tensor::VramProfiler::instance();
             profiler.setEnabled(true);
             const auto model = load_gaussians_ply(argv[2]);
             const auto dataset = load_colmap_scene(argv[3], argv[4]);
@@ -9143,7 +9143,7 @@ int main(int argc, char** argv) {
         if (argc == 5 && std::string(argv[1]) == "--raster-memory-bench") {
             // Read-only real-scene comparison of retained sort storage.
             using namespace photara::splat;
-            auto& profiler = tinytensor::VramProfiler::instance();
+            auto& profiler = photara_tensor::VramProfiler::instance();
             profiler.setEnabled(true);
             const auto model = load_gaussians_ply(argv[2]);
             const auto dataset = load_colmap_scene(argv[3], argv[4]);
@@ -9176,10 +9176,10 @@ int main(int argc, char** argv) {
                         << " sort_live_bytes=" << sort_live << " draw_live_bytes=" << draw_live
                         << " saved_bytes=" << (compact ? original_live - memory.accounted_live_bytes : 0)
                         << '\n';
-                    const auto gc = tinytensor::Tensor::full(rendered.color.shape(), .01F, tinytensor::Device::CUDA);
-                    const auto ga = tinytensor::Tensor::zeros_like(rendered.alpha);
-                    const auto gd = tinytensor::Tensor::full(rendered.median_depth.shape(), .001F, tinytensor::Device::CUDA);
-                    const auto gn = tinytensor::Tensor::full(rendered.normal.shape(), .002F, tinytensor::Device::CUDA);
+                    const auto gc = photara_tensor::Tensor::full(rendered.color.shape(), .01F, photara_tensor::Device::CUDA);
+                    const auto ga = photara_tensor::Tensor::zeros_like(rendered.alpha);
+                    const auto gd = photara_tensor::Tensor::full(rendered.median_depth.shape(), .001F, photara_tensor::Device::CUDA);
+                    const auto gn = photara_tensor::Tensor::full(rendered.normal.shape(), .002F, photara_tensor::Device::CUDA);
                     const auto gradients = Rasterizer().backward(model, rendered, gc, ga, gd, gn);
                     const auto color = rendered.color.to_vector();
                     const auto mean_gradient = gradients.means.to_vector();
@@ -9279,40 +9279,40 @@ int main(int argc, char** argv) {
         }
         if (argc > 1 && std::string(argv[1]) == "--scale-reg-only") {
             test_geometry_regularization();
-            test_geometry_regularization(tinytensor::Device::Vulkan);
+            test_geometry_regularization(photara_tensor::Device::Vulkan);
             std::cout << "Actual-scale regularizer tests passed\n";
             return 0;
         }
         if (argc > 1 && std::string(argv[1]) == "--erank-only") {
-            test_screen_size_constraint(tinytensor::Device::CUDA);
-            test_screen_size_constraint(tinytensor::Device::Vulkan);
+            test_screen_size_constraint(photara_tensor::Device::CUDA);
+            test_screen_size_constraint(photara_tensor::Device::Vulkan);
             test_emc_regularizers_match_finite_differences();
-            test_emc_regularizers_match_finite_differences(tinytensor::Device::Vulkan);
-            test_emc_regularizers_match_finite_differences(tinytensor::Device::CUDA, 0.F);
-            test_emc_regularizers_match_finite_differences(tinytensor::Device::Vulkan, 0.F);
-            test_effective_rank_regularizer(tinytensor::Device::CUDA);
-            test_effective_rank_regularizer(tinytensor::Device::Vulkan);
-            test_fused_structure_adam(tinytensor::Device::CUDA, 1, 0, true);
-            test_fused_structure_adam(tinytensor::Device::Vulkan, 1, 0, true);
-            test_fused_structure_adam(tinytensor::Device::Vulkan, 3, 0, true, true);
+            test_emc_regularizers_match_finite_differences(photara_tensor::Device::Vulkan);
+            test_emc_regularizers_match_finite_differences(photara_tensor::Device::CUDA, 0.F);
+            test_emc_regularizers_match_finite_differences(photara_tensor::Device::Vulkan, 0.F);
+            test_effective_rank_regularizer(photara_tensor::Device::CUDA);
+            test_effective_rank_regularizer(photara_tensor::Device::Vulkan);
+            test_fused_structure_adam(photara_tensor::Device::CUDA, 1, 0, true);
+            test_fused_structure_adam(photara_tensor::Device::Vulkan, 1, 0, true);
+            test_fused_structure_adam(photara_tensor::Device::Vulkan, 3, 0, true, true);
             std::cout << "Shape regularizer tests passed\n";
             return 0;
         }
         if (argc > 1 && std::string(argv[1]) == "--structure-adam-only") {
-            test_fused_structure_adam(tinytensor::Device::Vulkan, 3, 0, true, false, true);
-            test_fused_structure_adam(tinytensor::Device::Vulkan, 3, 0, true, true, true);
-            test_fused_structure_adam(tinytensor::Device::Vulkan, 0, 16, true);
-            test_fused_structure_adam(tinytensor::Device::Vulkan, 3, 0, true);
-            test_fused_structure_adam(tinytensor::Device::Vulkan, 3, 0, true, true);
+            test_fused_structure_adam(photara_tensor::Device::Vulkan, 3, 0, true, false, true);
+            test_fused_structure_adam(photara_tensor::Device::Vulkan, 3, 0, true, true, true);
+            test_fused_structure_adam(photara_tensor::Device::Vulkan, 0, 16, true);
+            test_fused_structure_adam(photara_tensor::Device::Vulkan, 3, 0, true);
+            test_fused_structure_adam(photara_tensor::Device::Vulkan, 3, 0, true, true);
             for (unsigned degree : {0U, 2U, 3U})
-                test_fused_structure_adam(tinytensor::Device::Vulkan, degree);
+                test_fused_structure_adam(photara_tensor::Device::Vulkan, degree);
             // Progressive SH keeps all 16 bases allocated while only a subset
             // is active; inactive compressed state must retain its semantics.
             for (unsigned degree : {0U, 1U, 2U})
-                test_fused_structure_adam(tinytensor::Device::Vulkan, degree, 16);
+                test_fused_structure_adam(photara_tensor::Device::Vulkan, degree, 16);
             const auto cuda = test_fused_structure_adam();
-            const auto vk = test_fused_structure_adam(tinytensor::Device::Vulkan);
-            const std::pair<const tinytensor::Tensor*, const tinytensor::Tensor*> pairs[]{
+            const auto vk = test_fused_structure_adam(photara_tensor::Device::Vulkan);
+            const std::pair<const photara_tensor::Tensor*, const photara_tensor::Tensor*> pairs[]{
                 {&cuda.means,&vk.means},{&cuda.log_scales,&vk.log_scales},
                 {&cuda.quaternions,&vk.quaternions},{&cuda.opacity_logits,&vk.opacity_logits},
                 {&cuda.sh,&vk.sh}};
@@ -9334,7 +9334,7 @@ int main(int argc, char** argv) {
             test_vulkan_sh_adam_quant();
             test_vulkan_fused_sh_adam();
             test_fused_structure_adam();
-            test_fused_structure_adam(tinytensor::Device::Vulkan);
+            test_fused_structure_adam(photara_tensor::Device::Vulkan);
             test_training_device_cache();
             std::cout << "Memory optimization tests passed\n";
             return 0;
@@ -9410,7 +9410,7 @@ int main(int argc, char** argv) {
         test_vulkan_sh_adam_quant();
         test_vulkan_fused_sh_adam();
         test_fused_structure_adam();
-        test_fused_structure_adam(tinytensor::Device::Vulkan);
+        test_fused_structure_adam(photara_tensor::Device::Vulkan);
         test_normal_field_parameterization_and_occupancy();
         test_gaussian_format_roundtrip();
         test_pam_smoke();
@@ -9423,7 +9423,7 @@ int main(int argc, char** argv) {
         test_photometric_colour_correction_identity();
         test_bilateral_grid_finite_differences();
         test_ppisp_finite_differences();
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
         test_vulkan_colour_correction();
         test_vulkan_ppisp_analytic_gradients();
         test_vulkan_large_grid_backward();
@@ -9442,7 +9442,7 @@ int main(int argc, char** argv) {
         test_training_device_cache();
         test_training_image_sampling_reference();
         test_compressed_training_cache();
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
         test_compressed_training_cache(photara::splat::TrainingBackend::vulkan);
 #endif
         test_splat_quantile_selection();
@@ -9468,8 +9468,8 @@ int main(int argc, char** argv) {
         test_emc_long_axis_split_math();
         test_emc_refine_relocates_and_grows();
         test_emc_revised_noise_gates_and_scales();
-        test_effective_rank_regularizer(tinytensor::Device::CUDA);
-        test_effective_rank_regularizer(tinytensor::Device::Vulkan);
+        test_effective_rank_regularizer(photara_tensor::Device::CUDA);
+        test_effective_rank_regularizer(photara_tensor::Device::Vulkan);
         test_emc_regularizers_match_finite_differences();
         test_densify_statistics_and_oversize_weights();
         test_vulkan_adc_fused();

@@ -1,8 +1,8 @@
 // End-to-end finite differences exercise the cap through projection, parameter
 // activation and the actual compositor, including native fisheye duals.
-inline void test_footprint_gradients(tinytensor::Device device) {
+inline void test_footprint_gradients(photara_tensor::Device device) {
     using namespace photara::splat;
-    using tinytensor::Tensor;
+    using photara_tensor::Tensor;
     Rasterizer rasterizer;
     for (const auto mode : {photara::CameraModel::pinhole,
                            photara::CameraModel::opencv_fisheye,
@@ -64,10 +64,10 @@ inline void test_footprint_gradients(tinytensor::Device device) {
 }
 
 // Independent single-pixel projection/compositing oracles for raster policy.
-inline void test_raster_policy(tinytensor::Device device) {
+inline void test_raster_policy(photara_tensor::Device device) {
     test_footprint_gradients(device);
     using namespace photara::splat;
-    using tinytensor::Tensor;
+    using photara_tensor::Tensor;
     Camera camera;
     camera.world_to_camera = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
     camera.width = camera.height = 32;

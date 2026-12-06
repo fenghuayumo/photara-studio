@@ -4,7 +4,7 @@
 #include <limits>
 #include <numeric>
 
-namespace tinytensor {
+namespace photara_tensor {
 namespace {
 bool compact_layout(const TensorShape& shape, std::span<const size_t> strides) {
     size_t stride = 1;
@@ -145,7 +145,7 @@ Tensor Tensor::broadcast_to(const TensorShape& target) const {
 }
 }
 
-namespace tinytensor {
+namespace photara_tensor {
 Tensor Tensor::reshape(std::span<const int> sizes) const {
     std::vector<size_t> dims(sizes.size());
     std::optional<size_t> inferred;

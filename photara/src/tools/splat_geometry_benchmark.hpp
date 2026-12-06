@@ -2,8 +2,8 @@
 // Uses an immutable trained model; never grows, updates, or saves parameters.
 int run_geometry_benchmark(int argc, char** argv) {
     using namespace photara::splat;
-    using tinytensor::Device;
-    using tinytensor::Tensor;
+    using photara_tensor::Device;
+    using photara_tensor::Tensor;
     require(argc>=6,"Usage: --bench-geometry MODEL IMAGES OUTPUT SFM [ITERS] [VIEW] [NF] [SAVE_GRADIENTS]");
     const std::filesystem::path output(argv[4]);
     std::filesystem::create_directories(output);
@@ -116,7 +116,7 @@ int run_geometry_benchmark(int argc, char** argv) {
             // Compare this Vulkan capture with DISABLE_SUBGROUP_BACKWARD=1
             // on the same immutable model to isolate the optimized kernel.
             if(save_gradients && iteration==iterations-1) {
-                const auto query_inside=sampled.inside.to(tinytensor::DataType::Float32);
+                const auto query_inside=sampled.inside.to(photara_tensor::DataType::Float32);
                 const std::pair<const char*,const Tensor*> groups[]={
                     {"means",&gradients.means},{"scales",&gradients.log_scales},
                     {"rotations",&gradients.quaternions},{"opacity",&gradients.opacity_logits},

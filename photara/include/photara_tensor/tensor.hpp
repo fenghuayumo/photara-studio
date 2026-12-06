@@ -1,11 +1,11 @@
 #pragma once
 
-#include "core/cuda_half_api.hpp"
-#include "core/tensor_fwd.hpp"
+#include "photara_tensor/half.hpp"
+#include "photara_tensor/types.hpp"
 #include "photara_tensor/kernels.hpp"
 #include "photara_tensor/random.hpp"
 #include "photara_tensor/stream.hpp"
-#include "vulkan/ops.hpp"
+#include "photara_tensor/vulkan/ops.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -20,30 +20,18 @@
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <utility>
-#include <variant>
 #include <vector>
 
-namespace tinytensor {
+namespace photara_tensor {
+class TensorIndexer;
+class MaskedTensorProxy;
+
 constexpr DataType promote_dtypes(DataType a, DataType b) {
     return std::max(a, b);
 }
 enum class BoundaryMode : uint8_t { Assert, Clamp, Wrap };
 enum class ScatterMode : uint8_t { None, Add, Multiply, Max, Min };
-enum class LoadOp : uint8_t {
-    Empty,
-    Const,
-    Arange,
-    Random,
-    Eye,
-    FromCPU,
-    FromCUDA,
-    Normal,
-    Randint,
-    Bernoulli,
-    Multinomial
-};
 enum class ReduceOp : uint8_t {
     Sum,
     Mean,
@@ -55,9 +43,7 @@ enum class ReduceOp : uint8_t {
     Std,
     Var,
     Argmax,
-    Argmin,
-    CountNonzero,
-    Norm
+    Argmin
 };
 
 class TensorShape {
@@ -100,27 +86,6 @@ class TensorShape {
         return steps;
     }
     std::string str() const;
-};
-struct LoadArgs {
-    TensorShape shape;
-    Device device = Device::CUDA;
-    DataType dtype = DataType::Float32;
-    bool use_pinned = true;
-    std::variant<
-        std::monostate,
-        float,
-        std::tuple<float, float, float>,
-        std::pair<float, float>,
-        std::pair<int, int>,
-        void*,
-        std::pair<void*, bool>>
-        args;
-};
-struct ReduceArgs {
-    std::vector<int> axes;
-    bool keepdim{};
-    bool unbiased{true};
-    std::variant<std::monostate, float> args;
 };
 class TensorError : public std::runtime_error {
     std::string tensor_info_;
@@ -190,6 +155,8 @@ class Tensor {
         return is_contiguous() ? strided_view(target, target.strides(), 0)
                                : contiguous().create_view(target);
     }
+    Tensor reduce(ReduceOp op, std::span<const int> axes, bool keep_dims,
+                  bool unbiased = true) const;
     std::vector<size_t> resolve_dims(std::span<const int>) const;
     Tensor pointwise(vulkan::ElementwiseOp, const Tensor* rhs = nullptr, float scalar = 0) const;
     std::pair<Tensor, Tensor> _broadcasted(const Tensor&, bool match_dtype = true) const;
@@ -213,8 +180,6 @@ class Tensor {
     Tensor(Tensor&& other) noexcept;
     Tensor& operator=(Tensor&& other);
     ~Tensor();
-    static Tensor load(LoadOp op, const LoadArgs& args);
-    Tensor reduce(ReduceOp op, const ReduceArgs& args = {}) const;
     Tensor ternary(const Tensor& b, const Tensor& c) const;
     static Tensor empty(
         TensorShape shape,
@@ -277,6 +242,7 @@ class Tensor {
     static Tensor multinomial(const Tensor& weights, int num_samples, bool replacement = false);
     static Tensor arange(float end);
     static Tensor arange(float start, float end, float step = 1.0f);
+    static Tensor arange(float start, float end, float step, Device device);
     static Tensor linspace(float start, float end, size_t steps, Device device = Device::CUDA);
     static Tensor eye(size_t n, Device device = Device::CUDA);
     static Tensor eye(size_t m, size_t n, Device device = Device::CUDA);
@@ -572,7 +538,7 @@ class Tensor {
         constexpr DataType type = std::is_same_v<T, float>     ? DataType::Float32
                                   : std::is_same_v<T, int32_t> ? DataType::Int32
                                   : std::is_same_v<T, int64_t> ? DataType::Int64
-                                  : std::is_same_v<T, __half>  ? DataType::Float16
+                                  : std::is_same_v<T, Half>  ? DataType::Float16
                                                                : DataType::UInt8;
         if (type != dtype() && !(type == DataType::UInt8 && dtype() == DataType::Bool))
             throw TensorError("scalar type mismatch");
@@ -881,7 +847,7 @@ class Tensor {
         return copy_from(div(x));
     }
     Tensor sum(std::span<const int> axes = {}, bool keep = false) const {
-        return reduce(ReduceOp::Sum, {{axes.begin(), axes.end()}, keep});
+        return reduce(ReduceOp::Sum, axes, keep);
     }
     Tensor sum(int axis, bool keep = false) const {
         return sum(std::span(&axis, 1), keep);
@@ -890,7 +856,7 @@ class Tensor {
         return sum(std::span(axes), keep);
     }
     Tensor mean(std::span<const int> axes = {}, bool keep = false) const {
-        return reduce(ReduceOp::Mean, {{axes.begin(), axes.end()}, keep});
+        return reduce(ReduceOp::Mean, axes, keep);
     }
     Tensor mean(int axis, bool keep = false) const {
         return mean(std::span(&axis, 1), keep);
@@ -899,7 +865,7 @@ class Tensor {
         return mean(std::span(axes), keep);
     }
     Tensor max(std::span<const int> axes = {}, bool keep = false) const {
-        return reduce(ReduceOp::Max, {{axes.begin(), axes.end()}, keep});
+        return reduce(ReduceOp::Max, axes, keep);
     }
     Tensor max(int axis, bool keep = false) const {
         return max(std::span(&axis, 1), keep);
@@ -908,7 +874,7 @@ class Tensor {
         return max(std::span(axes), keep);
     }
     Tensor min(std::span<const int> axes = {}, bool keep = false) const {
-        return reduce(ReduceOp::Min, {{axes.begin(), axes.end()}, keep});
+        return reduce(ReduceOp::Min, axes, keep);
     }
     Tensor min(int axis, bool keep = false) const {
         return min(std::span(&axis, 1), keep);
@@ -917,7 +883,7 @@ class Tensor {
         return min(std::span(axes), keep);
     }
     Tensor prod(std::span<const int> axes = {}, bool keep = false) const {
-        return reduce(ReduceOp::Prod, {{axes.begin(), axes.end()}, keep});
+        return reduce(ReduceOp::Prod, axes, keep);
     }
     Tensor prod(int axis, bool keep = false) const {
         return prod(std::span(&axis, 1), keep);
@@ -926,7 +892,7 @@ class Tensor {
         return prod(std::span(axes), keep);
     }
     Tensor any(std::span<const int> axes = {}, bool keep = false) const {
-        return reduce(ReduceOp::Any, {{axes.begin(), axes.end()}, keep});
+        return reduce(ReduceOp::Any, axes, keep);
     }
     Tensor any(int axis, bool keep = false) const {
         return any(std::span(&axis, 1), keep);
@@ -935,7 +901,7 @@ class Tensor {
         return any(std::span(axes), keep);
     }
     Tensor all(std::span<const int> axes = {}, bool keep = false) const {
-        return reduce(ReduceOp::All, {{axes.begin(), axes.end()}, keep});
+        return reduce(ReduceOp::All, axes, keep);
     }
     Tensor all(int axis, bool keep = false) const {
         return all(std::span(&axis, 1), keep);
@@ -944,7 +910,7 @@ class Tensor {
         return all(std::span(axes), keep);
     }
     Tensor std(std::span<const int> axes = {}, bool keep = false, bool unbiased = true) const {
-        return reduce(ReduceOp::Std, {{axes.begin(), axes.end()}, keep, unbiased});
+        return reduce(ReduceOp::Std, axes, keep, unbiased);
     }
     Tensor std(int axis, bool keep = false, bool unbiased = true) const {
         return std(std::span(&axis, 1), keep, unbiased);
@@ -953,7 +919,7 @@ class Tensor {
         return std(std::span(axes), keep, unbiased);
     }
     Tensor var(std::span<const int> axes = {}, bool keep = false, bool unbiased = true) const {
-        return reduce(ReduceOp::Var, {{axes.begin(), axes.end()}, keep, unbiased});
+        return reduce(ReduceOp::Var, axes, keep, unbiased);
     }
     Tensor var(int axis, bool keep = false, bool unbiased = true) const {
         return var(std::span(&axis, 1), keep, unbiased);
@@ -962,7 +928,7 @@ class Tensor {
         return var(std::span(axes), keep, unbiased);
     }
     Tensor argmax(std::span<const int> axes = {}, bool keep = false) const {
-        return reduce(ReduceOp::Argmax, {{axes.begin(), axes.end()}, keep});
+        return reduce(ReduceOp::Argmax, axes, keep);
     }
     Tensor argmax(int axis, bool keep = false) const {
         return argmax(std::span(&axis, 1), keep);
@@ -971,7 +937,7 @@ class Tensor {
         return argmax(std::span(axes), keep);
     }
     Tensor argmin(std::span<const int> axes = {}, bool keep = false) const {
-        return reduce(ReduceOp::Argmin, {{axes.begin(), axes.end()}, keep});
+        return reduce(ReduceOp::Argmin, axes, keep);
     }
     Tensor argmin(int axis, bool keep = false) const {
         return argmin(std::span(&axis, 1), keep);
@@ -1033,4 +999,4 @@ struct MemoryInfo {
     static MemoryInfo cpu();
     void log() const;
 };
-} // namespace tinytensor
+} // namespace photara_tensor

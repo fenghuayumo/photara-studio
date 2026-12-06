@@ -1,6 +1,6 @@
 #include "rasterizer_vulkan.hpp"
 
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 #include "splat_drender/vulkan_api.h"
 
 #include <algorithm>
@@ -37,10 +37,10 @@ double elapsed_ms(const std::chrono::steady_clock::time_point start) {
         .count();
 }
 
-SplatBufferView buffer_view(const tinytensor::Tensor& tensor) {
+SplatBufferView buffer_view(const photara_tensor::Tensor& tensor) {
     if (!tensor.is_valid())
         return {};
-    const auto view = tinytensor::vulkan::buffer_view(tensor);
+    const auto view = photara_tensor::vulkan::buffer_view(tensor);
     return {view.buffer, view.offset, view.bytes};
 }
 
@@ -68,7 +68,7 @@ struct VulkanRasterBackend {
     // Models without the optional 3D filter still need a valid device binding.
     // Keep one read-only zero buffer across frames instead of allocating and
     // clearing O(gaussians) storage on every training iteration.
-    tinytensor::Tensor zero_filter;
+    photara_tensor::Tensor zero_filter;
     // Neighbour queries must never overwrite the reference frame's snapshots,
     // phase arena, or fused photometric gradient.
     std::shared_ptr<VulkanRasterBackend> sample_backend;
@@ -76,26 +76,26 @@ struct VulkanRasterBackend {
 
     VulkanRasterBackend()
         : context([] {
-              if (!tinytensor::vulkan::available())
+              if (!photara_tensor::vulkan::available())
                   throw std::runtime_error("The Vulkan training backend is unavailable");
-              const auto handles = tinytensor::vulkan::device_handles();
+              const auto handles = photara_tensor::vulkan::device_handles();
               splat_drender::vulkan::ContextOptions options;
               options.external_device.instance = handles.instance;
               options.external_device.physical_device = handles.physical_device;
               options.external_device.device = handles.device;
               options.external_device.queue = handles.queue;
               options.external_device.queue_family = handles.queue_family;
-              // TinyTensor creates the shared device and enables push
+              // Photara Tensor creates the shared device and enables push
               // descriptors on it; the rasterizer records the same way when the
               // device really has them.
               options.external_device.push_descriptors =
-                  tinytensor::vulkan::device_info().push_descriptors;
-              // Same for buffer float32 atomic adds: TinyTensor enables the
+                  photara_tensor::vulkan::device_info().push_descriptors;
+              // Same for buffer float32 atomic adds: Photara Tensor enables the
               // extension on the shared device when the hardware has it.
               options.external_device.buffer_float32_atomic_add =
-                  tinytensor::vulkan::device_info().buffer_atomic_f32;
+                  photara_tensor::vulkan::device_info().buffer_atomic_f32;
               options.external_device.compute_subgroup_size32 =
-                  tinytensor::vulkan::device_info().compute_subgroup_size32;
+                  photara_tensor::vulkan::device_info().compute_subgroup_size32;
               return options;
           }()),
           rasterizer(context), profile_stages(environment_flag("SPLAT_VULKAN_PROFILE_STAGES")) {
@@ -155,8 +155,8 @@ struct VulkanRasterBackend {
 
 struct VulkanForwardContext {
     std::shared_ptr<VulkanRasterBackend> backend;
-    tinytensor::Tensor colors_precomp;
-    tinytensor::Tensor visibility_bits;
+    photara_tensor::Tensor colors_precomp;
+    photara_tensor::Tensor visibility_bits;
     splat_drender::vulkan::SplatDeviceFrame frame;
     splat_drender::vulkan::SplatDevicePhotometricOutput photometric;
     bool has_photometric{};
@@ -164,7 +164,7 @@ struct VulkanForwardContext {
 
 struct VulkanSampleContext {
     std::shared_ptr<VulkanRasterBackend> backend;
-    tinytensor::Tensor points;
+    photara_tensor::Tensor points;
     bool consumed = false;
 };
 
@@ -189,7 +189,7 @@ splat_drender::vulkan::SplatDeviceGaussians device_gaussians(
     if (!model.filter_3d.is_valid() &&
         (!backend->zero_filter.is_valid() || backend->zero_filter.numel() < model.size()))
         backend->zero_filter =
-            tinytensor::Tensor::zeros({model.size()}, tinytensor::Device::Vulkan);
+            photara_tensor::Tensor::zeros({model.size()}, photara_tensor::Device::Vulkan);
     splat_drender::vulkan::SplatDeviceGaussians gaussians;
     gaussians.means = buffer_view(model.means);
     gaussians.sh = buffer_view(model.sh);
@@ -203,8 +203,8 @@ splat_drender::vulkan::SplatDeviceGaussians device_gaussians(
     gaussians.sh_bases = static_cast<std::uint32_t>(model.sh.shape()[1]);
     if (requested_options.colors_precomp.is_valid()) {
         const auto& colors = requested_options.colors_precomp;
-        if (colors.device() != tinytensor::Device::Vulkan ||
-            colors.dtype() != tinytensor::DataType::Float32 || !colors.is_contiguous() ||
+        if (colors.device() != photara_tensor::Device::Vulkan ||
+            colors.dtype() != photara_tensor::DataType::Float32 || !colors.is_contiguous() ||
             colors.shape().rank() != 2 || colors.shape()[0] != model.size() ||
             colors.shape()[1] != 3)
             throw std::invalid_argument(
@@ -252,7 +252,7 @@ RenderResult vulkan_raster_forward(
     const RasterizeOptions& requested_options) {
     if (camera.width == 0 || camera.height == 0)
         throw std::invalid_argument("Splat camera dimensions must be positive");
-    if (model.means.device() != tinytensor::Device::Vulkan)
+    if (model.means.device() != photara_tensor::Device::Vulkan)
         throw std::invalid_argument("Vulkan rasterization requires a Vulkan model");
 
     const auto backend = get_backend(backend_value);
@@ -265,24 +265,24 @@ RenderResult vulkan_raster_forward(
 
     RenderResult result;
     if (requested_options.copy_attachments) {
-        result.color = tinytensor::Tensor::empty(
-            {std::size_t{3}, camera.height, camera.width}, tinytensor::Device::Vulkan);
+        result.color = photara_tensor::Tensor::empty(
+            {std::size_t{3}, camera.height, camera.width}, photara_tensor::Device::Vulkan);
     }
     if ((requested_options.copy_attachments && !requested_options.copy_color_only) ||
         requested_options.copy_alpha)
         result.alpha =
-            tinytensor::Tensor::empty({camera.height, camera.width}, tinytensor::Device::Vulkan);
+            photara_tensor::Tensor::empty({camera.height, camera.width}, photara_tensor::Device::Vulkan);
     if (settings.need_depth) {
-        result.normal = tinytensor::Tensor::empty(
-            {std::size_t{3}, camera.height, camera.width}, tinytensor::Device::Vulkan);
+        result.normal = photara_tensor::Tensor::empty(
+            {std::size_t{3}, camera.height, camera.width}, photara_tensor::Device::Vulkan);
         result.median_depth =
-            tinytensor::Tensor::empty({camera.height, camera.width}, tinytensor::Device::Vulkan);
+            photara_tensor::Tensor::empty({camera.height, camera.width}, photara_tensor::Device::Vulkan);
     }
-    result.radii = tinytensor::Tensor::empty(
-        {model.size()}, tinytensor::Device::Vulkan, tinytensor::DataType::Int32);
+    result.radii = photara_tensor::Tensor::empty(
+        {model.size()}, photara_tensor::Device::Vulkan, photara_tensor::DataType::Int32);
     // splat_drender stores contribution visibility as uint32 flags.
-    context->visibility_bits = tinytensor::Tensor::empty(
-        {model.size()}, tinytensor::Device::Vulkan, tinytensor::DataType::Int32);
+    context->visibility_bits = photara_tensor::Tensor::empty(
+        {model.size()}, photara_tensor::Device::Vulkan, photara_tensor::DataType::Int32);
     splat_drender::vulkan::SplatDeviceFrame destination;
     destination.color = buffer_view(result.color);
     destination.alpha = buffer_view(result.alpha);
@@ -295,7 +295,7 @@ RenderResult vulkan_raster_forward(
 
     const auto profile_start = backend->profile_stages ? std::chrono::steady_clock::now()
                                                        : std::chrono::steady_clock::time_point{};
-    tinytensor::vulkan::submit_async();
+    photara_tensor::vulkan::submit_async();
     const double sync_ms = backend->profile_stages ? elapsed_ms(profile_start) : 0.0;
     const bool reuse = requested_options.reuse_projection &&
                        !environment_flag("SPLAT_VULKAN_DISABLE_NORMAL_REUSE");
@@ -309,10 +309,10 @@ RenderResult vulkan_raster_forward(
     const double render_ms =
         backend->profile_stages ? elapsed_ms(profile_start) - sync_ms - bind_ms : 0.0;
     // Keep the per-Gaussian contribution flags device-resident. The 0/1
-    // int32-to-float conversion is a single TinyTensor compute dispatch and
+    // int32-to-float conversion is a single Photara Tensor compute dispatch and
     // avoids a full device -> host -> device round trip for every frame.
     if (!requested_options.defer_visibility)
-        result.visibility = context->visibility_bits.to(tinytensor::DataType::Float32);
+        result.visibility = context->visibility_bits.to(photara_tensor::DataType::Float32);
     result.rendered_instances = context->frame.instance_count;
     if (backend->profile_stages) {
         const double total_ms = elapsed_ms(profile_start);
@@ -323,7 +323,7 @@ RenderResult vulkan_raster_forward(
     return result;
 }
 
-tinytensor::Tensor vulkan_pruning_scores(
+photara_tensor::Tensor vulkan_pruning_scores(
     std::shared_ptr<void>& backend_value,
     const GaussianModel& model,
     const Camera& camera,
@@ -335,8 +335,8 @@ tinytensor::Tensor vulkan_pruning_scores(
     options.colors_precomp = {};
     const auto backend = get_backend(backend_value);
     const auto gaussians = device_gaussians(backend, model, options);
-    auto scores = tinytensor::Tensor::empty({model.size()}, tinytensor::Device::Vulkan);
-    tinytensor::vulkan::submit_async();
+    auto scores = photara_tensor::Tensor::empty({model.size()}, photara_tensor::Device::Vulkan);
+    photara_tensor::vulkan::submit_async();
     backend->rasterizer.bind_model_device(gaussians);
     // Keep all frame attachments internal; scoring never needs owned copies of
     // images, radii or visibility, nor a training context for backward.
@@ -358,27 +358,27 @@ bool vulkan_dispatch_color_correction(
 
 float vulkan_photometric_loss(
     const RenderResult& rendered,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     const bool mask_enabled,
     const float ssim_weight,
     const float photometric_weight,
     const bool read_loss_value,
-    tinytensor::Tensor* color_gradient) {
+    photara_tensor::Tensor* color_gradient) {
     auto context = get_context(rendered);
     const auto profile_start = context->backend->profile_stages
                                    ? std::chrono::steady_clock::now()
                                    : std::chrono::steady_clock::time_point{};
-    if (target.device() != tinytensor::Device::Vulkan)
+    if (target.device() != photara_tensor::Device::Vulkan)
         throw std::invalid_argument("Vulkan photometric target must be a Vulkan tensor");
     if (color_gradient != nullptr) {
-        const tinytensor::TensorShape gradient_shape{
+        const photara_tensor::TensorShape gradient_shape{
             std::size_t{3}, context->frame.height, context->frame.width};
         if (!color_gradient->is_valid() || color_gradient->shape() != gradient_shape ||
-            color_gradient->device() != tinytensor::Device::Vulkan)
-            *color_gradient = tinytensor::Tensor::empty(gradient_shape, tinytensor::Device::Vulkan);
+            color_gradient->device() != photara_tensor::Device::Vulkan)
+            *color_gradient = photara_tensor::Tensor::empty(gradient_shape, photara_tensor::Device::Vulkan);
     }
-    tinytensor::vulkan::submit_async();
+    photara_tensor::vulkan::submit_async();
     context->photometric = context->backend->rasterizer.fused_l1_ssim_device(
         rendered.color.is_valid() ? buffer_view(rendered.color) : context->frame.color,
         buffer_view(target), context->frame.width, context->frame.height, ssim_weight,
@@ -396,11 +396,11 @@ float vulkan_photometric_loss(
 ModelGradients vulkan_raster_backward(
     const GaussianModel& model,
     const RenderResult& rendered,
-    const tinytensor::Tensor& grad_color,
-    const tinytensor::Tensor& grad_alpha,
-    const tinytensor::Tensor& grad_depth,
-    const tinytensor::Tensor& grad_normal,
-    const tinytensor::Tensor& densify_map,
+    const photara_tensor::Tensor& grad_color,
+    const photara_tensor::Tensor& grad_alpha,
+    const photara_tensor::Tensor& grad_depth,
+    const photara_tensor::Tensor& grad_normal,
+    const photara_tensor::Tensor& densify_map,
     const SHAdamUpdate* sh_adam,
     const StructureAdamUpdate* structure_adam) {
     auto context = get_context(rendered);
@@ -426,17 +426,17 @@ ModelGradients vulkan_raster_backward(
     const std::size_t sh_values = sh_adam ? 0 : precomputed ? count * 3U : model.sh.numel();
     // splat_project_backward writes every packed slot for every Gaussian,
     // including zeroing inactive/culled entries and unused SH coefficients.
-    // Avoid a redundant ~60 MB device clear and its TinyTensor queue drain.
-    auto packed = tinytensor::Tensor::empty(
+    // Avoid a redundant ~60 MB device clear and its Photara Tensor queue drain.
+    auto packed = photara_tensor::Tensor::empty(
         {structure_adam ? count * (structure_adam->capture_opacity_gradient ? 2U : 1U)
                         : context->backend->rasterizer.model_gradient_float_count() -
                               (sh_adam ? model.sh.numel() : 0)},
-        tinytensor::Device::Vulkan);
+        photara_tensor::Device::Vulkan);
     splat_drender::vulkan::SplatSHAdamUpdate update;
     if (sh_adam) {
-        if (sh_adam->first.dtype() != tinytensor::DataType::Float16 ||
-            sh_adam->packed.dtype() != tinytensor::DataType::UInt8 ||
-            sh_adam->bounds.dtype() != tinytensor::DataType::Float32 ||
+        if (sh_adam->first.dtype() != photara_tensor::DataType::Float16 ||
+            sh_adam->packed.dtype() != photara_tensor::DataType::UInt8 ||
+            sh_adam->bounds.dtype() != photara_tensor::DataType::Float32 ||
             sh_adam->first.numel() != model.sh.numel() ||
             sh_adam->packed.numel() != model.sh.numel() || sh_adam->bounds.numel() != count * 4)
             throw std::invalid_argument("Vulkan fused SH Adam requires quantized state");
@@ -444,7 +444,7 @@ ModelGradients vulkan_raster_backward(
         update.first = buffer_view(sh_adam->first);
         update.packed = buffer_view(sh_adam->packed);
         update.bounds = buffer_view(sh_adam->bounds);
-        // TinyTensor allocations are word-padded; byte/halfword codecs access
+        // Photara Tensor allocations are word-padded; byte/halfword codecs access
         // complete words even when the last degree 0/2 row ends mid-word.
         update.first.bytes = (update.first.bytes + 3) & ~VkDeviceSize{3};
         update.packed.bytes = (update.packed.bytes + 3) & ~VkDeviceSize{3};
@@ -459,14 +459,14 @@ ModelGradients vulkan_raster_backward(
     }
     splat_drender::vulkan::SplatStructureAdamUpdate structure_update;
     if (structure_adam) {
-        const tinytensor::Tensor* moments[]{
+        const photara_tensor::Tensor* moments[]{
             &structure_adam->means_first,     &structure_adam->means_second,
             &structure_adam->scales_first,    &structure_adam->scales_second,
             &structure_adam->rotations_first, &structure_adam->rotations_second,
             &structure_adam->opacity_first,   &structure_adam->opacity_second};
         const std::size_t strides[]{3, 3, 3, 3, 4, 4, 1, 1};
         for (int i = 0; i < 8; ++i) {
-            if (moments[i]->dtype() != tinytensor::DataType::Float32 ||
+            if (moments[i]->dtype() != photara_tensor::DataType::Float32 ||
                 moments[i]->numel() != count * strides[i])
                 throw std::invalid_argument(
                     "Vulkan fused structure Adam requires full FP32 moments");
@@ -493,7 +493,7 @@ ModelGradients vulkan_raster_backward(
             structure_adam->shape_max_axis_ratio};
         structure_update.capture_opacity_gradient = structure_adam->capture_opacity_gradient;
     }
-    tinytensor::vulkan::submit_async();
+    photara_tensor::vulkan::submit_async();
     context->backend->rasterizer.backward_device(
         color_gradient, buffer_view(grad_alpha), buffer_view(packed), buffer_view(grad_depth),
         buffer_view(grad_normal), sh_adam ? &update : nullptr,
@@ -505,17 +505,17 @@ ModelGradients vulkan_raster_backward(
         gradients.refine_weight = packed.slice(0, 0, count);
         if (structure_adam->capture_opacity_gradient)
             gradients.opacity_logits = packed.slice(0, count, count * 2U)
-                                           .reshape(tinytensor::TensorShape{count, std::size_t{1}});
+                                           .reshape(photara_tensor::TensorShape{count, std::size_t{1}});
         if (context->backend->profile_stages)
             context->backend->record_backward(elapsed_ms(profile_start));
         return gradients;
     }
     gradients.means = packed.slice(0, offset, offset + count * 3U)
-                          .reshape(tinytensor::TensorShape{count, std::size_t{3}});
+                          .reshape(photara_tensor::TensorShape{count, std::size_t{3}});
     offset += count * 3U;
     if (precomputed)
         gradients.colors_precomp = packed.slice(0, offset, offset + sh_values)
-                                       .reshape(tinytensor::TensorShape{count, std::size_t{3}});
+                                       .reshape(photara_tensor::TensorShape{count, std::size_t{3}});
     else if (!sh_adam)
         gradients.sh = packed.slice(0, offset, offset + sh_values).reshape(model.sh.shape());
     offset += sh_values;
@@ -523,13 +523,13 @@ ModelGradients vulkan_raster_backward(
     offset += count * 3U; // activated scale
     offset += count * 4U; // normalized rotation
     gradients.log_scales = packed.slice(0, offset, offset + count * 3U)
-                               .reshape(tinytensor::TensorShape{count, std::size_t{3}});
+                               .reshape(photara_tensor::TensorShape{count, std::size_t{3}});
     offset += count * 3U;
     gradients.quaternions = packed.slice(0, offset, offset + count * 4U)
-                                .reshape(tinytensor::TensorShape{count, std::size_t{4}});
+                                .reshape(photara_tensor::TensorShape{count, std::size_t{4}});
     offset += count * 4U;
     gradients.opacity_logits = packed.slice(0, offset, offset + count)
-                                   .reshape(tinytensor::TensorShape{count, std::size_t{1}});
+                                   .reshape(photara_tensor::TensorShape{count, std::size_t{1}});
     offset += count;
     gradients.refine_weight = packed.slice(0, offset, offset + count);
     if (context->backend->profile_stages)
@@ -540,24 +540,24 @@ ModelGradients vulkan_raster_backward(
 OccupancyResult vulkan_occupancy(
     std::shared_ptr<void>& backend_value,
     const GaussianModel& model,
-    const tinytensor::Tensor& points,
+    const photara_tensor::Tensor& points,
     const Camera& camera,
     const RasterizeOptions& options,
     bool reuse_prepared_view) {
-    if (!points.is_valid() || points.device() != tinytensor::Device::Vulkan ||
-        points.dtype() != tinytensor::DataType::Float32 || !points.is_contiguous() ||
+    if (!points.is_valid() || points.device() != photara_tensor::Device::Vulkan ||
+        points.dtype() != photara_tensor::DataType::Float32 || !points.is_contiguous() ||
         points.shape().rank() != 2 || points.shape()[1] != 3 ||
         points.shape()[0] > std::numeric_limits<std::uint32_t>::max())
         throw std::invalid_argument("Vulkan occupancy requires float32 [P,3] points");
     OccupancyResult result;
-    result.occupancy = tinytensor::Tensor::empty({points.shape()[0]}, tinytensor::Device::Vulkan);
-    auto inside = tinytensor::Tensor::empty(
-        {points.shape()[0]}, tinytensor::Device::Vulkan, tinytensor::DataType::Int32);
+    result.occupancy = photara_tensor::Tensor::empty({points.shape()[0]}, photara_tensor::Device::Vulkan);
+    auto inside = photara_tensor::Tensor::empty(
+        {points.shape()[0]}, photara_tensor::Device::Vulkan, photara_tensor::DataType::Int32);
     if (points.shape()[0]) {
         auto backend = get_backend(backend_value);
         if (!reuse_prepared_view)
             backend->rasterizer.bind_model_device(device_gaussians(backend, model, options));
-        tinytensor::vulkan::submit_async();
+        photara_tensor::vulkan::submit_async();
         backend->rasterizer.occupancy_device(
             buffer_view(points), static_cast<std::uint32_t>(points.shape()[0]), camera_view(camera),
             raster_settings(model, options), buffer_view(result.occupancy), buffer_view(inside),
@@ -570,11 +570,11 @@ OccupancyResult vulkan_occupancy(
 DepthSampleResult vulkan_sample_depth(
     std::shared_ptr<void>& backend_value,
     const GaussianModel& model,
-    const tinytensor::Tensor& points,
+    const photara_tensor::Tensor& points,
     const Camera& camera,
     const RasterizeOptions& options) {
-    if (points.device() != tinytensor::Device::Vulkan ||
-        points.dtype() != tinytensor::DataType::Float32 || points.shape().rank() != 2 ||
+    if (points.device() != photara_tensor::Device::Vulkan ||
+        points.dtype() != photara_tensor::DataType::Float32 || points.shape().rank() != 2 ||
         points.shape()[1] != 3 || points.shape()[0] == 0 || model.size() == 0)
         throw std::invalid_argument(
             "Vulkan sample_depth requires float32 [P,3] points and Gaussians");
@@ -586,13 +586,13 @@ DepthSampleResult vulkan_sample_depth(
     context->backend = backend;
     context->points = points;
     DepthSampleResult result;
-    result.camera_points = tinytensor::Tensor::empty(points.shape(), tinytensor::Device::Vulkan);
-    result.inside = tinytensor::Tensor::empty(
-        {points.shape()[0]}, tinytensor::Device::Vulkan, tinytensor::DataType::Int32);
+    result.camera_points = photara_tensor::Tensor::empty(points.shape(), photara_tensor::Device::Vulkan);
+    result.inside = photara_tensor::Tensor::empty(
+        {points.shape()[0]}, photara_tensor::Device::Vulkan, photara_tensor::DataType::Int32);
     backend->rasterizer.bind_model_device(device_gaussians(backend, model, options));
     // Binding can create the zero 3D-filter tensor. Submit its initialization
     // before the independent rasterizer queue submission reads that buffer.
-    tinytensor::vulkan::submit_async();
+    photara_tensor::vulkan::submit_async();
     backend->rasterizer.sample_depth_device(
         buffer_view(points), static_cast<std::uint32_t>(points.shape()[0]), camera_view(camera),
         raster_settings(model, options), buffer_view(result.camera_points),
@@ -605,26 +605,26 @@ DepthSampleResult vulkan_sample_depth(
 DepthSampleGradients vulkan_sample_depth_backward(
     const GaussianModel& model,
     const DepthSampleResult& sampled,
-    const tinytensor::Tensor& gradient) {
+    const photara_tensor::Tensor& gradient) {
     auto context = std::static_pointer_cast<VulkanSampleContext>(sampled.backend_impl);
     if (!context || context->consumed ||
         context->backend->latest_sample.lock().get() != context.get())
         throw std::invalid_argument("Vulkan sample backward requires the latest unconsumed query");
-    if (gradient.device() != tinytensor::Device::Vulkan ||
-        gradient.dtype() != tinytensor::DataType::Float32 ||
+    if (gradient.device() != photara_tensor::Device::Vulkan ||
+        gradient.dtype() != photara_tensor::DataType::Float32 ||
         gradient.shape() != context->points.shape())
         throw std::invalid_argument("Vulkan sample gradient must have shape [P,3]");
     auto& rasterizer = context->backend->rasterizer;
-    auto packed = tinytensor::Tensor::empty(
-        {rasterizer.sample_gradient_float_count(true)}, tinytensor::Device::Vulkan);
+    auto packed = photara_tensor::Tensor::empty(
+        {rasterizer.sample_gradient_float_count(true)}, photara_tensor::Device::Vulkan);
     DepthSampleGradients result;
-    result.points = tinytensor::Tensor::empty(context->points.shape(), tinytensor::Device::Vulkan);
-    tinytensor::vulkan::submit_async();
+    result.points = photara_tensor::Tensor::empty(context->points.shape(), photara_tensor::Device::Vulkan);
+    photara_tensor::vulkan::submit_async();
     rasterizer.sample_depth_backward_device(
         buffer_view(gradient), buffer_view(packed), buffer_view(result.points), true);
     const auto count = model.size();
     std::size_t offset = 0;
-    const auto take = [&](std::size_t size, const tinytensor::TensorShape& shape) {
+    const auto take = [&](std::size_t size, const photara_tensor::TensorShape& shape) {
         auto value = packed.slice(0, offset, offset + size).reshape(shape);
         offset += size;
         return value;
@@ -636,7 +636,7 @@ DepthSampleGradients vulkan_sample_depth_backward(
     result.model.log_scales = take(count * 3, model.log_scales.shape());
     result.model.quaternions = take(count * 4, model.quaternions.shape());
     result.model.opacity_logits = take(count, model.opacity_logits.shape());
-    result.model.refine_weight = take(count, tinytensor::TensorShape{count});
+    result.model.refine_weight = take(count, photara_tensor::TensorShape{count});
     context->consumed = true;
     return result;
 }
@@ -658,7 +658,7 @@ void vulkan_materialize_visibility(RenderResult& rendered) {
     if (rendered.visibility.is_valid())
         return;
     auto context = get_context(rendered);
-    rendered.visibility = context->visibility_bits.to(tinytensor::DataType::Float32);
+    rendered.visibility = context->visibility_bits.to(photara_tensor::DataType::Float32);
 }
 
 } // namespace photara::splat::detail

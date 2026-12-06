@@ -215,9 +215,9 @@ __global__ void accumulate_occupancy_kernel(
     }
 }
 
-int validate(const PamGpuField& field, const tinytensor::Tensor& points, unsigned neighbors) {
-    if (!points.is_valid() || points.device() != tinytensor::Device::CUDA ||
-        !points.is_contiguous() || points.dtype() != tinytensor::DataType::Float32 ||
+int validate(const PamGpuField& field, const photara_tensor::Tensor& points, unsigned neighbors) {
+    if (!points.is_valid() || points.device() != photara_tensor::Device::CUDA ||
+        !points.is_contiguous() || points.dtype() != photara_tensor::DataType::Float32 ||
         points.shape().rank() != 2 || points.shape()[1] != 3 || field.root < 0 ||
         !field.nodes.is_valid() || !field.values.is_valid() || !field.bounds.is_valid() ||
         neighbors == 0 || neighbors > pam_gpu_max_neighbors)
@@ -228,22 +228,22 @@ int validate(const PamGpuField& field, const tinytensor::Tensor& points, unsigne
 } // namespace
 
 void cuda_backend::pam_accumulate_occupancy_cuda(
-    tinytensor::Tensor& occupancy,
-    tinytensor::Tensor& observed,
-    const tinytensor::Tensor& values,
-    const tinytensor::Tensor& foreground,
-    const tinytensor::Tensor& background,
-    const tinytensor::Tensor& visibility) {
-    const auto valid = [&](const tinytensor::Tensor& t, tinytensor::DataType dtype) {
-        return t.is_valid() && t.device() == tinytensor::Device::CUDA && t.dtype() == dtype &&
+    photara_tensor::Tensor& occupancy,
+    photara_tensor::Tensor& observed,
+    const photara_tensor::Tensor& values,
+    const photara_tensor::Tensor& foreground,
+    const photara_tensor::Tensor& background,
+    const photara_tensor::Tensor& visibility) {
+    const auto valid = [&](const photara_tensor::Tensor& t, photara_tensor::DataType dtype) {
+        return t.is_valid() && t.device() == photara_tensor::Device::CUDA && t.dtype() == dtype &&
                t.is_contiguous() && t.shape() == occupancy.shape();
     };
-    if (!valid(occupancy, tinytensor::DataType::Float32) || occupancy.shape().rank() != 1 ||
-        !valid(values, tinytensor::DataType::Float32) ||
-        !valid(observed, tinytensor::DataType::Bool) ||
-        !valid(foreground, tinytensor::DataType::Bool) ||
-        (background.is_valid() && !valid(background, tinytensor::DataType::Bool)) ||
-        (visibility.is_valid() && !valid(visibility, tinytensor::DataType::Bool)))
+    if (!valid(occupancy, photara_tensor::DataType::Float32) || occupancy.shape().rank() != 1 ||
+        !valid(values, photara_tensor::DataType::Float32) ||
+        !valid(observed, photara_tensor::DataType::Bool) ||
+        !valid(foreground, photara_tensor::DataType::Bool) ||
+        (background.is_valid() && !valid(background, photara_tensor::DataType::Bool)) ||
+        (visibility.is_valid() && !valid(visibility, photara_tensor::DataType::Bool)))
         throw std::invalid_argument("Invalid PAM CUDA occupancy accumulation");
     if (!occupancy.numel())
         return;
@@ -254,13 +254,13 @@ void cuda_backend::pam_accumulate_occupancy_cuda(
     check(cudaGetLastError());
 }
 
-tinytensor::Tensor cuda_backend::pam_field_gradients(
+photara_tensor::Tensor cuda_backend::pam_field_gradients(
     const PamGpuField& field,
-    const tinytensor::Tensor& points,
+    const photara_tensor::Tensor& points,
     unsigned neighbors) {
     const int k = validate(field, points, neighbors);
     const std::size_t count = points.shape()[0];
-    auto gradients = tinytensor::Tensor::empty({count, std::size_t{3}}, tinytensor::Device::CUDA);
+    auto gradients = photara_tensor::Tensor::empty({count, std::size_t{3}}, photara_tensor::Device::CUDA);
     for (std::size_t begin = 0; begin < count; begin += query_chunk) {
         const std::size_t size = std::min(query_chunk, count - begin);
         const auto launch = [&]<int HeapSize>() {
@@ -282,16 +282,16 @@ tinytensor::Tensor cuda_backend::pam_field_gradients(
 
 void cuda_backend::pam_refine_points(
     const PamGpuField& field,
-    tinytensor::Tensor& points,
-    const tinytensor::Tensor& occupancy,
+    photara_tensor::Tensor& points,
+    const photara_tensor::Tensor& occupancy,
     unsigned neighbors,
     float iso_value,
     float minimum_gradient_norm_squared,
     float step) {
     const int k = validate(field, points, neighbors);
     const std::size_t count = points.shape()[0];
-    if (!occupancy.is_valid() || occupancy.device() != tinytensor::Device::CUDA ||
-        !occupancy.is_contiguous() || occupancy.dtype() != tinytensor::DataType::Float32 ||
+    if (!occupancy.is_valid() || occupancy.device() != photara_tensor::Device::CUDA ||
+        !occupancy.is_contiguous() || occupancy.dtype() != photara_tensor::DataType::Float32 ||
         occupancy.shape().rank() != 1 || occupancy.shape()[0] != count)
         throw std::invalid_argument("Invalid PAM CUDA occupancy");
     for (std::size_t begin = 0; begin < count; begin += query_chunk) {

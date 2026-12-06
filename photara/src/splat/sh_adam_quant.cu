@@ -79,29 +79,29 @@ __global__ void sh_adam_quant_select_first_kernel(
 
 void cuda_backend::sh_adam_quant_select_rows(
     ShAdamQuant& state,
-    const tinytensor::Tensor& indices) {
+    const photara_tensor::Tensor& indices) {
     if (!state.active())
         return;
     const auto device = state.first.device();
     if (!indices.is_valid() || indices.numel() == 0) {
-        state.first = tinytensor::Tensor::zeros(
+        state.first = photara_tensor::Tensor::zeros(
             {std::size_t{0}, static_cast<std::size_t>(state.stride)}, device,
-            tinytensor::DataType::Float16);
-        state.packed = tinytensor::Tensor::zeros(
+            photara_tensor::DataType::Float16);
+        state.packed = photara_tensor::Tensor::zeros(
             {std::size_t{0}, static_cast<std::size_t>(state.stride)}, device,
-            tinytensor::DataType::UInt8);
-        state.bounds = tinytensor::Tensor::zeros({std::size_t{0}, std::size_t{4}}, device);
+            photara_tensor::DataType::UInt8);
+        state.bounds = photara_tensor::Tensor::zeros({std::size_t{0}, std::size_t{4}}, device);
         return;
     }
-    tinytensor::Tensor index = indices.dtype() == tinytensor::DataType::Int32
+    photara_tensor::Tensor index = indices.dtype() == photara_tensor::DataType::Int32
                                    ? indices
-                                   : indices.to(tinytensor::DataType::Int32);
+                                   : indices.to(photara_tensor::DataType::Int32);
     if (index.device() != device)
         index = index.to(device);
     const int rows = static_cast<int>(index.numel());
-    tinytensor::Tensor selected_first = tinytensor::Tensor::empty(
+    photara_tensor::Tensor selected_first = photara_tensor::Tensor::empty(
         {static_cast<std::size_t>(rows), static_cast<std::size_t>(state.stride)}, device,
-        tinytensor::DataType::Float16);
+        photara_tensor::DataType::Float16);
     const int count = rows * state.stride;
     sh_adam_quant_select_first_kernel<<<(count + 255) / 256, 256>>>(
         state.first.ptr<__half>(), index.ptr<int>(), rows, state.stride,
@@ -112,12 +112,12 @@ void cuda_backend::sh_adam_quant_select_rows(
     state.bounds = state.bounds.index_select(0, index);
 }
 
-void cuda_backend::sh_adam_quant_zero_rows(ShAdamQuant& state, const tinytensor::Tensor& indices) {
+void cuda_backend::sh_adam_quant_zero_rows(ShAdamQuant& state, const photara_tensor::Tensor& indices) {
     if (!state.active() || !indices.is_valid() || indices.numel() == 0)
         return;
-    tinytensor::Tensor index = indices.dtype() == tinytensor::DataType::Int32
+    photara_tensor::Tensor index = indices.dtype() == photara_tensor::DataType::Int32
                                    ? indices
-                                   : indices.to(tinytensor::DataType::Int32);
+                                   : indices.to(photara_tensor::DataType::Int32);
     if (index.device() != state.first.device())
         index = index.to(state.first.device());
     const int count = static_cast<int>(index.numel());
@@ -128,8 +128,8 @@ void cuda_backend::sh_adam_quant_zero_rows(ShAdamQuant& state, const tinytensor:
 }
 
 void cuda_backend::sh_adam_quant_step(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     ShAdamQuant& state,
     const int active_stride,
     const float learning_rate,
@@ -150,13 +150,13 @@ void cuda_backend::sh_adam_quant_step(
     if (state.stride <= 0 || count % static_cast<std::size_t>(state.stride) != 0)
         throw std::invalid_argument("quantized SH Adam parameter is not a whole number of rows");
     const int rows = static_cast<int>(count / static_cast<std::size_t>(state.stride));
-    if (parameter.dtype() != tinytensor::DataType::Float32 ||
-        gradient.dtype() != tinytensor::DataType::Float32 || gradient.numel() != count ||
+    if (parameter.dtype() != photara_tensor::DataType::Float32 ||
+        gradient.dtype() != photara_tensor::DataType::Float32 || gradient.numel() != count ||
         state.first.numel() != static_cast<std::size_t>(rows) * state.stride ||
-        state.first.dtype() != tinytensor::DataType::Float16 ||
+        state.first.dtype() != photara_tensor::DataType::Float16 ||
         state.packed.numel() != static_cast<std::size_t>(rows) * state.stride ||
-        state.packed.dtype() != tinytensor::DataType::UInt8 ||
-        state.bounds.dtype() != tinytensor::DataType::Float32 ||
+        state.packed.dtype() != photara_tensor::DataType::UInt8 ||
+        state.bounds.dtype() != photara_tensor::DataType::Float32 ||
         state.bounds.numel() != static_cast<std::size_t>(rows) * 4)
         throw std::invalid_argument("quantized SH Adam storage does not match the parameter");
     if (!parameter.is_contiguous() || !state.first.is_contiguous() ||
@@ -166,9 +166,9 @@ void cuda_backend::sh_adam_quant_step(
     if (gradient.device() != device || state.first.device() != device ||
         state.packed.device() != device || state.bounds.device() != device)
         throw std::invalid_argument("quantized SH Adam tensors must share a device");
-    const tinytensor::Tensor gradient_storage =
+    const photara_tensor::Tensor gradient_storage =
         gradient.is_contiguous() ? gradient : gradient.contiguous();
-    if (device != tinytensor::Device::CUDA)
+    if (device != photara_tensor::Device::CUDA)
         throw std::invalid_argument("CUDA quantized SH Adam requires CUDA tensors");
     constexpr int k_threads = 128;
     const int blocks = (rows + k_threads / 32 - 1) / (k_threads / 32);

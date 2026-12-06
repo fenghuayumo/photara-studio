@@ -2683,7 +2683,7 @@ class SplatRasterizer::Impl {
         dispatch_infos(project_pipeline, project_infos, project_push, div_up(count_, 256), 1, 1,
                        sh_adam ? &sh_adam->settings : nullptr);
         write_backward_timestamp(3, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
-        // The packed gradients feed TinyTensor's optimizer batch, which is
+        // The packed gradients feed Photara Tensor's optimizer batch, which is
         // queued after this submit; only collect_backward_timestamps (a query
         // read, gated on its own profiling switch) needs the queue idle.
         submit_batch(backward_profile_enabled_);
@@ -3192,7 +3192,7 @@ class SplatRasterizer::Impl {
     // Stages that only feed later GPU work submit without draining: the queue is
     // in order, so the next stage sees the previous one's writes without the
     // host stopping to wait for them. That is what lets the next iteration's
-    // host work (image upload, dispatch recording, TinyTensor enqueues) overlap
+    // host work (image upload, dispatch recording, Photara Tensor enqueues) overlap
     // with the GPU still running the previous stage. A stage whose result the
     // host reads (the frame counts, a loss scalar, a download) keeps draining.
     void submit_batch(const bool wait) {

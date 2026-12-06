@@ -2,8 +2,8 @@
 // existing depth-normal finite differences and planar multi-view oracle.
 void test_vulkan_geometry_chain(bool cuda_parity = true) {
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    using tinytensor::Device;
+    using photara_tensor::Tensor;
+    using photara_tensor::Device;
     constexpr std::size_t side = 32, pixels = side * side;
     Camera camera;
     camera.world_to_camera = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
@@ -94,7 +94,7 @@ void test_vulkan_geometry_chain(bool cuda_parity = true) {
                     QueryEnvironment::set("1");
                     const auto reference=rasterizer.sample_depth(m,points,c,options);
                     const auto reference_points=reference.camera_points.to_vector();
-                    const auto reference_inside=reference.inside.to(tinytensor::DataType::Float32).to_vector();
+                    const auto reference_inside=reference.inside.to(photara_tensor::DataType::Float32).to_vector();
                     require(reference_inside.size()==n,"Query inside mask was not materialized");
                     if (n==4099) {
                         require(std::find(reference_inside.begin(),reference_inside.end(),1.F)!=reference_inside.end(),
@@ -105,7 +105,7 @@ void test_vulkan_geometry_chain(bool cuda_parity = true) {
                     const auto reference_grad=rasterizer.sample_depth_backward(m,reference,upstream);
                     QueryEnvironment::set("");
                     const auto tiled=rasterizer.sample_depth(m,points,c,options);
-                    require(tiled.inside.to(tinytensor::DataType::Float32).to_vector()==reference_inside,
+                    require(tiled.inside.to(photara_tensor::DataType::Float32).to_vector()==reference_inside,
                         "Tiled query changed inside mask or original query indices");
                     const auto actual=tiled.camera_points.to_vector();
                     require(actual.size()==reference_points.size(),"Tiled query output shape changed");
@@ -288,10 +288,10 @@ void test_vulkan_geometry_chain(bool cuda_parity = true) {
 }
 
 void test_vulkan_normal_field() {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     using namespace photara::splat;
-    using tinytensor::Tensor;
-    using tinytensor::Device;
+    using photara_tensor::Tensor;
+    using photara_tensor::Device;
     const auto compare = [](const Tensor& a, const Tensor& b, double tolerance, const char* label) {
         const auto x = a.to_vector(), y = b.to_vector();
         require(x.size() == y.size(), label);
@@ -547,7 +547,7 @@ void test_vulkan_geometry_trainer() {
     require(completed == o.iterations && mv_pixels > 0 && ncc_pixels > 0,
         "Vulkan trainer did not complete actual MV geometry/NCC supervision");
     require(model.size() > 4 && model.filter_3d.numel() == model.size() &&
-        model.filter_3d.device() == tinytensor::Device::Vulkan,
+        model.filter_3d.device() == photara_tensor::Device::Vulkan,
         "Vulkan filter was not recomputed after densification");
     require_finite(model.means,"Non-finite Vulkan trained means");
     require(model.filter_mode == SplatFilterMode::mip_3d, "Vulkan densification lost the 3D filter mode");

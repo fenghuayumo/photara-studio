@@ -1,8 +1,8 @@
 #pragma once
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 #include <cstdint>
 namespace photara::tensor {
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
 void select_axis_cuda(
     const void* source,
     void* destination,

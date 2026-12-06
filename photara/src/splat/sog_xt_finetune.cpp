@@ -13,7 +13,7 @@
 #include <stdexcept>
 
 // Keep CUDA-only builds free of references to absent Vulkan implementations.
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
 #define SOG_XT_BACKEND(name) (vulkan_backend ? detail::name##_vulkan : detail::name)
 #else
 #define SOG_XT_BACKEND(name) detail::name
@@ -26,11 +26,11 @@ GaussianModel Trainer::finetune_sog_xt(
     const std::filesystem::path& output,
     ProgressCallback progress) const {
     const bool vulkan_backend = options_.backend == TrainingBackend::vulkan;
-#ifndef TINYTENSOR_HAS_VULKAN
+#ifndef PHOTARA_TENSOR_HAS_VULKAN
     if (vulkan_backend)
         throw std::invalid_argument("SOG-XT Vulkan backend is not enabled in this build");
 #endif
-    const auto device = vulkan_backend ? tinytensor::Device::Vulkan : tinytensor::Device::CUDA;
+    const auto device = vulkan_backend ? photara_tensor::Device::Vulkan : photara_tensor::Device::CUDA;
     if (input.means.device() != device)
         throw std::invalid_argument("SOG-XT model device does not match the training backend");
     if (input.render_method != RenderMethod::gaussian_3dgs || input.sh_degree == 0 ||
@@ -106,7 +106,7 @@ GaussianModel Trainer::finetune_sog_xt(
             const auto target = loader.get(v);
             const auto rendered = raster.forward(decoded, target.camera, settings);
             const auto diff = rendered.color.clamp(0.F, 1.F).sub(target.rgb);
-            score += diff.mul(diff).mean().to(tinytensor::Device::CPU).item();
+            score += diff.mul(diff).mean().to(photara_tensor::Device::CPU).item();
         }
         return score / validation_views.size();
     };
@@ -140,7 +140,7 @@ GaussianModel Trainer::finetune_sog_xt(
             auto rendered = raster.forward(decoded, target.camera, raster_options);
             auto loss_render = rendered;
             loss_render.context.impl.reset();
-            const tinytensor::Tensor *photo = &rendered.color, *ppisp_input = nullptr,
+            const photara_tensor::Tensor *photo = &rendered.color, *ppisp_input = nullptr,
                                      *grid_input = nullptr;
             const auto apply_ppisp = [&] {
                 ppisp_input = photo;
@@ -161,7 +161,7 @@ GaussianModel Trainer::finetune_sog_xt(
             auto loss = detail::compute_training_loss(
                 loss_render, target, options, true, false, false, false);
             loss_value += loss.total / batch;
-            const tinytensor::Tensor* gradient = &loss.color;
+            const photara_tensor::Tensor* gradient = &loss.color;
             const auto backward_ppisp = [&] {
                 SOG_XT_BACKEND(backward_ppisp)(ppisp, *ppisp_input, *gradient, target.camera, view);
                 SOG_XT_BACKEND(step_ppisp)(ppisp, appearance_options, (step - 1) * batch + micro + 1);
@@ -177,7 +177,7 @@ GaussianModel Trainer::finetune_sog_xt(
             }
             if (options.use_ppisp && options.ppisp_before_bilagrid)
                 backward_ppisp();
-            tinytensor::Tensor combined_gradient = *gradient;
+            photara_tensor::Tensor combined_gradient = *gradient;
             if (options.sog_xt_reference_weight > 0) {
                 auto teacher_settings = raster_options;
                 teacher_settings.record_backward_state = false;
@@ -193,10 +193,10 @@ GaussianModel Trainer::finetune_sog_xt(
             }
             auto gradients =
                 raster.backward(decoded, rendered, combined_gradient, loss.alpha, {}, {});
-            const std::array<tinytensor::Tensor*, 5> dst{
+            const std::array<photara_tensor::Tensor*, 5> dst{
                 &accumulated.means, &accumulated.log_scales, &accumulated.quaternions,
                 &accumulated.opacity_logits, &accumulated.sh};
-            const std::array<const tinytensor::Tensor*, 5> src{
+            const std::array<const photara_tensor::Tensor*, 5> src{
                 &gradients.means, &gradients.log_scales, &gradients.quaternions,
                 &gradients.opacity_logits, &gradients.sh};
             for (unsigned t = 0; t < dst.size(); ++t)

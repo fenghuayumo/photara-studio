@@ -7,7 +7,7 @@
 namespace photara::splat::densification {
 
 struct IgsSelection {
-    tinytensor::Tensor parents;
+    photara_tensor::Tensor parents;
     std::size_t replacement{}, oversized{}, growth{};
 };
 
@@ -28,9 +28,9 @@ struct IgsSelectionProfile {
 
 // Allocate disjoint sets before their union, preserving replacement priority.
 IgsSelection select_igs_parents(
-    const tinytensor::Tensor& replacement_weights,
-    const tinytensor::Tensor& oversize_scores,
-    const tinytensor::Tensor& growth_weights,
+    const photara_tensor::Tensor& replacement_weights,
+    const photara_tensor::Tensor& oversize_scores,
+    const photara_tensor::Tensor& growth_weights,
     std::size_t replacement_slots,
     std::size_t desired_growth,
     std::size_t capacity,

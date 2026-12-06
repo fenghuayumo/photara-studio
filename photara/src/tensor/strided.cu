@@ -1,10 +1,10 @@
-#include "core/data_types.hpp"
+#include "photara_tensor/types.hpp"
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <stdexcept>
 #include <vector>
 
-namespace tinytensor::tensor_ops {
+namespace photara_tensor::tensor_ops {
 namespace {
 struct DeviceLayout {
     const size_t* shape;
@@ -128,4 +128,4 @@ void launch_strided_scatter_int32_to_float32(
     if (error != cudaSuccess)
         throw std::runtime_error(cudaGetErrorString(error));
 }
-} // namespace tinytensor::tensor_ops
+} // namespace photara_tensor::tensor_ops

@@ -4,7 +4,7 @@
 #include "io/image.hpp"
 #include "../src/splat/adc_backends.hpp"
 #include "../src/splat/geometry_vulkan.hpp"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -13,8 +13,8 @@
 #include <stdexcept>
 #include <thread>
 using namespace photara::splat;
-using tinytensor::Tensor;
-constexpr auto gpu = tinytensor::Device::Vulkan;
+using photara_tensor::Tensor;
+constexpr auto gpu = photara_tensor::Device::Vulkan;
 void require(bool b, const char* message) {
     if (!b)
         throw std::runtime_error(message);
@@ -386,6 +386,6 @@ int main() {
         }
     });
     worker.join();
-    tinytensor::vulkan::shutdown();
+    photara_tensor::vulkan::shutdown();
     return status;
 }

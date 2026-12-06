@@ -776,20 +776,20 @@ BilateralGridState cuda_backend::make_bilateral_grid_state(
     state.luma = static_cast<int>(std::max(options.bilateral_grid_luma, 1U));
     state.shared = options.bilateral_grid_shared;
     const std::size_t rows = state.shared ? 1 : views;
-    state.grids = tinytensor::Tensor::empty(
+    state.grids = photara_tensor::Tensor::empty(
         {rows, static_cast<std::size_t>(state.luma), static_cast<std::size_t>(state.grid_height),
          static_cast<std::size_t>(state.grid_width), static_cast<std::size_t>(k_affine_channels)},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     const long long cells =
         static_cast<long long>(rows) * state.luma * state.grid_height * state.grid_width;
     launch_identity(state.grids.ptr<float>(), cells);
-    state.gradient = tinytensor::Tensor::zeros_like(state.grids);
+    state.gradient = photara_tensor::Tensor::zeros_like(state.grids);
     state.adam = make_adam_state(state.grids);
     return state;
 }
 
 void cuda_backend::apply_bilateral_grid(
-    const tinytensor::Tensor& color,
+    const photara_tensor::Tensor& color,
     BilateralGridState& state,
     const std::size_t view,
     const bool wrap_horizontal) {
@@ -816,8 +816,8 @@ void cuda_backend::apply_bilateral_grid(
 
 void cuda_backend::backward_bilateral_grid(
     BilateralGridState& state,
-    const tinytensor::Tensor& color,
-    const tinytensor::Tensor& output_gradient,
+    const photara_tensor::Tensor& color,
+    const photara_tensor::Tensor& output_gradient,
     const std::size_t view,
     const bool wrap_horizontal) {
     if (color.numel() == 0)

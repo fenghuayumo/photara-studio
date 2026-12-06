@@ -225,9 +225,9 @@ void check() {
 } // namespace
 
 GaussianModel cuda_backend::sog_xt_training_forward(SogXtTrainingCodec& codec) {
-    using tinytensor::Tensor;
+    using photara_tensor::Tensor;
     auto& p = codec.latent;
-    if (p.means.device() != tinytensor::Device::CUDA)
+    if (p.means.device() != photara_tensor::Device::CUDA)
         throw std::invalid_argument("SOG-XT adaptation requires CUDA tensors");
     GaussianModel out = p;
     out.means = Tensor::empty_like(p.means);
@@ -281,7 +281,7 @@ void cuda_backend::sog_xt_training_backward(
             p.opacity_logits.ptr<float>(), p.sh.ptr<float>(), g.means.ptr<float>(),
             g.log_scales.ptr<float>(), g.quaternions.ptr<float>(), g.opacity_logits.ptr<float>(),
             g.sh.ptr<float>(), tv, qtv);
-    auto sums = tinytensor::Tensor::zeros_like(codec.centers);
+    auto sums = photara_tensor::Tensor::zeros_like(codec.centers);
     center_grad_sum<<<(n * dims + 255) / 256, 256>>>(
         n, dims, stride, codec.labels.ptr<int>(), g.sh.ptr<float>(), sums.ptr<float>());
     center_grad_expand<<<(n * dims + 255) / 256, 256>>>(

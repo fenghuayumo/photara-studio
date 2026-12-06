@@ -7,14 +7,14 @@
 
 namespace photara::splat::detail {
 
-AdamState make_adam_state(const tinytensor::Tensor& parameter) {
-    tinytensor::VramScope scope("optimizer.state");
-    return {tinytensor::Tensor::zeros_like(parameter), tinytensor::Tensor::zeros_like(parameter)};
+AdamState make_adam_state(const photara_tensor::Tensor& parameter) {
+    photara_tensor::VramScope scope("optimizer.state");
+    return {photara_tensor::Tensor::zeros_like(parameter), photara_tensor::Tensor::zeros_like(parameter)};
 }
 
 void adam_step(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     const float learning_rate,
     const unsigned step,
@@ -24,8 +24,8 @@ void adam_step(
     const float clamp_min,
     const float clamp_max,
     const float grouped_rest_regularization) {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (parameter.device() == tinytensor::Device::Vulkan) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (parameter.device() == photara_tensor::Device::Vulkan) {
         adam_step_vulkan(
             parameter, gradient, state, learning_rate, step, options, group_stride,
             secondary_learning_rate, clamp_min, clamp_max, 0, grouped_rest_regularization);
@@ -49,8 +49,8 @@ void adam_step_structure(
     const TrainingOptions& options,
     const float minimum_log_scale,
     const float maximum_log_scale) {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (model.means.device() == tinytensor::Device::Vulkan) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (model.means.device() == photara_tensor::Device::Vulkan) {
         adam_step_structure_vulkan(
             model, gradient, means, scales, rotations, opacity, means_lr, step, options,
             minimum_log_scale, maximum_log_scale);
@@ -63,8 +63,8 @@ void adam_step_structure(
 }
 
 void adam_step_active_prefix(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     const float learning_rate,
     const unsigned step,
@@ -73,8 +73,8 @@ void adam_step_active_prefix(
     const std::size_t active_row_stride,
     const float secondary_learning_rate,
     const float grouped_rest_regularization) {
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (parameter.device() == tinytensor::Device::Vulkan) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (parameter.device() == photara_tensor::Device::Vulkan) {
         adam_step_vulkan(
             parameter, gradient, state, learning_rate, step, options, full_row_stride,
             secondary_learning_rate, -std::numeric_limits<float>::infinity(),

@@ -224,7 +224,7 @@ std::vector<std::uint8_t> training_checkpoint_bytes(const std::filesystem::path&
         portable.set_chunk(ChunkType::training_model_info, training_checkpoint_info_bytes(*info));
         portable.set_chunk(
             ChunkType::gaussians,
-            encode_gaussians(load_gaussians(info->model_path, tinytensor::Device::CPU)));
+            encode_gaussians(load_gaussians(info->model_path, photara_tensor::Device::CPU)));
         return portable.encode();
     }
     const auto source = Archive::open(path);
@@ -240,10 +240,10 @@ std::vector<std::uint8_t> training_checkpoint_bytes(const std::filesystem::path&
 
 GaussianModel checkpoint_model(const std::filesystem::path& path) {
     if (auto info = read_model_checkpoint(path))
-        return load_gaussians(info->model_path, tinytensor::Device::CPU);
+        return load_gaussians(info->model_path, photara_tensor::Device::CPU);
     const auto archive = Archive::open(path);
     if (archive.has(ChunkType::training_model_info))
-        return decode_gaussians(archive.chunk(ChunkType::gaussians), tinytensor::Device::CPU);
+        return decode_gaussians(archive.chunk(ChunkType::gaussians), photara_tensor::Device::CPU);
     throw std::runtime_error("Unsupported training checkpoint format; start a new training run.");
 }
 void restore_training_checkpoint(
@@ -254,7 +254,7 @@ void restore_training_checkpoint(
     if (portable.has(ChunkType::training_model_info) && portable.has(ChunkType::gaussians)) {
         auto info = decode_info(portable.chunk(ChunkType::training_model_info));
         const auto model =
-            decode_gaussians(portable.chunk(ChunkType::gaussians), tinytensor::Device::CPU);
+            decode_gaussians(portable.chunk(ChunkType::gaussians), photara_tensor::Device::CPU);
         detail::save_model_checkpoint(path, info, model);
         return;
     }

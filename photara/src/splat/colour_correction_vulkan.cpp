@@ -4,7 +4,7 @@
 #include "rasterizer_vulkan.hpp"
 
 #include "splat_drender/vulkan_api.h"
-#include "vulkan/backend.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
 
 #include <algorithm>
 #include <array>
@@ -29,7 +29,7 @@ struct CorrectionBackend {
 
     CorrectionBackend()
         : context([] {
-              const auto handles = tinytensor::vulkan::device_handles();
+              const auto handles = photara_tensor::vulkan::device_handles();
               splat_drender::vulkan::ContextOptions options;
               options.external_device.instance = handles.instance;
               options.external_device.physical_device = handles.physical_device;
@@ -37,9 +37,9 @@ struct CorrectionBackend {
               options.external_device.queue = handles.queue;
               options.external_device.queue_family = handles.queue_family;
               options.external_device.push_descriptors =
-                  tinytensor::vulkan::device_info().push_descriptors;
+                  photara_tensor::vulkan::device_info().push_descriptors;
               options.external_device.buffer_float32_atomic_add =
-                  tinytensor::vulkan::device_info().buffer_atomic_f32;
+                  photara_tensor::vulkan::device_info().buffer_atomic_f32;
               return options;
           }()),
           dispatcher(context) {
@@ -51,10 +51,10 @@ CorrectionBackend& backend() {
     return instance;
 }
 
-DeviceView buffer(const tinytensor::Tensor& tensor) {
+DeviceView buffer(const photara_tensor::Tensor& tensor) {
     if (!tensor.is_valid())
         return {};
-    const auto view = tinytensor::vulkan::buffer_view(tensor);
+    const auto view = photara_tensor::vulkan::buffer_view(tensor);
     return {view.buffer, view.offset, view.bytes};
 }
 
@@ -67,7 +67,7 @@ std::uint32_t groups(std::size_t count) {
 
 void launch(std::uint32_t mode, const Buffers& buffers, Push push, std::uint32_t group_count) {
     push[7] = mode;
-    tinytensor::vulkan::submit_async();
+    photara_tensor::vulkan::submit_async();
     const std::array commands{Command{buffers, push, group_count}};
     if (!vulkan_dispatch_color_correction(commands))
         backend().dispatcher.color_correction_batch_device(commands);
@@ -79,18 +79,18 @@ Command command(std::uint32_t mode, const Buffers& buffers, Push push, std::uint
 }
 
 void launch_batch(std::span<const Command> commands) {
-    tinytensor::vulkan::submit_async();
+    photara_tensor::vulkan::submit_async();
     if (!vulkan_dispatch_color_correction(commands))
         backend().dispatcher.color_correction_batch_device(commands);
 }
 
-void image_shape(const tinytensor::Tensor& color) {
-    if (color.device() != tinytensor::Device::Vulkan || color.shape().rank() != 3 ||
+void image_shape(const photara_tensor::Tensor& color) {
+    if (color.device() != photara_tensor::Device::Vulkan || color.shape().rank() != 3 ||
         color.shape()[0] != 3)
         throw std::invalid_argument("Vulkan color correction expects [3,H,W]");
 }
 
-Push image_push(const tinytensor::Tensor& color, std::size_t view) {
+Push image_push(const photara_tensor::Tensor& color, std::size_t view) {
     Push push{};
     push[0] = static_cast<std::uint32_t>(color.shape()[2]);
     push[1] = static_cast<std::uint32_t>(color.shape()[1]);
@@ -115,17 +115,17 @@ PpispState make_ppisp_state_vulkan(std::size_t views, const TrainingOptions& opt
                 initial[view * 36 + 25 + 4 * c] = 0.013658988289535046F;
                 initial[view * 36 + 26 + 4 * c] = 0.37816452980041504F;
             }
-    state.parameters = tinytensor::Tensor::from_vector(
-        initial, {views, static_cast<std::size_t>(state.num_params)}, tinytensor::Device::Vulkan);
-    state.gradient = tinytensor::Tensor::zeros_like(state.parameters);
+    state.parameters = photara_tensor::Tensor::from_vector(
+        initial, {views, static_cast<std::size_t>(state.num_params)}, photara_tensor::Device::Vulkan);
+    state.gradient = photara_tensor::Tensor::zeros_like(state.parameters);
     state.adam = make_adam_state(state.parameters);
     state.colour_pullback =
-        tinytensor::Tensor::empty({std::size_t{81}}, tinytensor::Device::Vulkan);
+        photara_tensor::Tensor::empty({std::size_t{81}}, photara_tensor::Device::Vulkan);
     return state;
 }
 
 void apply_ppisp_vulkan(
-    const tinytensor::Tensor& color,
+    const photara_tensor::Tensor& color,
     PpispState& state,
     const Camera& camera,
     std::size_t view) {
@@ -133,7 +133,7 @@ void apply_ppisp_vulkan(
     if (!state.is_valid() || view >= state.parameters.shape()[0])
         throw std::invalid_argument("PPISP view index is out of range");
     if (!state.output.is_valid() || state.output.shape() != color.shape())
-        state.output = tinytensor::Tensor::empty(color.shape(), tinytensor::Device::Vulkan);
+        state.output = photara_tensor::Tensor::empty(color.shape(), photara_tensor::Device::Vulkan);
     Push push = image_push(color, view);
     push[3] = static_cast<std::uint32_t>(state.num_params);
     push[9] = state.clamp_output;
@@ -146,8 +146,8 @@ void apply_ppisp_vulkan(
 
 void backward_ppisp_vulkan(
     PpispState& state,
-    const tinytensor::Tensor& color,
-    const tinytensor::Tensor& output_gradient,
+    const photara_tensor::Tensor& color,
+    const photara_tensor::Tensor& output_gradient,
     const Camera& camera,
     std::size_t view) {
     image_shape(color);
@@ -155,12 +155,12 @@ void backward_ppisp_vulkan(
         throw std::invalid_argument("PPISP backward shape/view mismatch");
     const std::size_t pixels = color.shape()[1] * color.shape()[2];
     const std::size_t block_count = (pixels + 2047) / 2048;
-    const tinytensor::TensorShape partial_shape{
+    const photara_tensor::TensorShape partial_shape{
         block_count, static_cast<std::size_t>(state.num_params)};
     if (!state.raw_sums.is_valid() || state.raw_sums.shape() != partial_shape)
-        state.raw_sums = tinytensor::Tensor::empty(partial_shape, tinytensor::Device::Vulkan);
+        state.raw_sums = photara_tensor::Tensor::empty(partial_shape, photara_tensor::Device::Vulkan);
     if (!state.input_grad.is_valid() || state.input_grad.shape() != color.shape())
-        state.input_grad = tinytensor::Tensor::empty(color.shape(), tinytensor::Device::Vulkan);
+        state.input_grad = photara_tensor::Tensor::empty(color.shape(), photara_tensor::Device::Vulkan);
     state.gradient.zero_();
     Push push = image_push(color, view);
     push[3] = static_cast<std::uint32_t>(state.num_params);
@@ -240,18 +240,18 @@ BilateralGridState make_bilateral_grid_state_vulkan(
     for (std::size_t cell = 0; cell < cells; ++cell)
         for (int c = 0; c < 3; ++c)
             initial[cell * 12 + 5 * c] = 1.F;
-    state.grids = tinytensor::Tensor::from_vector(
+    state.grids = photara_tensor::Tensor::from_vector(
         initial,
         {rows, static_cast<std::size_t>(state.luma), static_cast<std::size_t>(state.grid_height),
          static_cast<std::size_t>(state.grid_width), std::size_t{12}},
-        tinytensor::Device::Vulkan);
-    state.gradient = tinytensor::Tensor::zeros_like(state.grids);
+        photara_tensor::Device::Vulkan);
+    state.gradient = photara_tensor::Tensor::zeros_like(state.grids);
     state.adam = make_adam_state(state.grids);
     return state;
 }
 
 void apply_bilateral_grid_vulkan(
-    const tinytensor::Tensor& color,
+    const photara_tensor::Tensor& color,
     BilateralGridState& state,
     std::size_t view,
     bool wrap_horizontal) {
@@ -259,7 +259,7 @@ void apply_bilateral_grid_vulkan(
     if (!state.is_valid() || (!state.shared && view >= state.grids.shape()[0]))
         throw std::invalid_argument("bilateral grid view index is out of range");
     if (!state.output.is_valid() || state.output.shape() != color.shape())
-        state.output = tinytensor::Tensor::empty(color.shape(), tinytensor::Device::Vulkan);
+        state.output = photara_tensor::Tensor::empty(color.shape(), photara_tensor::Device::Vulkan);
     Push push = image_push(color, state.shared ? 0 : view);
     push[3] = state.luma;
     push[4] = state.grid_width;
@@ -272,8 +272,8 @@ void apply_bilateral_grid_vulkan(
 
 void backward_bilateral_grid_vulkan(
     BilateralGridState& state,
-    const tinytensor::Tensor& color,
-    const tinytensor::Tensor& output_gradient,
+    const photara_tensor::Tensor& color,
+    const photara_tensor::Tensor& output_gradient,
     std::size_t view,
     bool wrap_horizontal) {
     image_shape(color);
@@ -281,7 +281,7 @@ void backward_bilateral_grid_vulkan(
         output_gradient.shape() != color.shape())
         throw std::invalid_argument("bilateral grid backward shape/view mismatch");
     if (!state.input_grad.is_valid() || state.input_grad.shape() != color.shape())
-        state.input_grad = tinytensor::Tensor::empty(color.shape(), tinytensor::Device::Vulkan);
+        state.input_grad = photara_tensor::Tensor::empty(color.shape(), photara_tensor::Device::Vulkan);
     Push push = image_push(color, state.shared ? 0 : view);
     push[3] = state.luma;
     push[4] = state.grid_width;
@@ -342,10 +342,10 @@ void step_bilateral_grid_vulkan(
     std::array<Command, 2> projection_commands{};
     std::size_t projection_count = 0;
     if (options.bilateral_grid_identity_projection) {
-        const tinytensor::TensorShape mean_shape{state.grids.shape()[0], std::size_t{12}};
+        const photara_tensor::TensorShape mean_shape{state.grids.shape()[0], std::size_t{12}};
         if (!state.projection_means.is_valid() || state.projection_means.shape() != mean_shape)
             state.projection_means =
-                tinytensor::Tensor::empty(mean_shape, tinytensor::Device::Vulkan);
+                photara_tensor::Tensor::empty(mean_shape, photara_tensor::Device::Vulkan);
         projection_commands[projection_count++] = command(
             14, {buffer(state.grids), {}, {}, buffer(state.projection_means), {}, {}}, push,
             static_cast<std::uint32_t>(state.grids.shape()[0] * 12));

@@ -5,7 +5,7 @@
 #include "sh_adam_quant.hpp"
 #include "core/logging.hpp"
 
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -17,7 +17,7 @@
 namespace photara::splat::densification {
 namespace {
 
-template <typename T> std::vector<T> download(const tinytensor::Tensor& tensor) {
+template <typename T> std::vector<T> download(const photara_tensor::Tensor& tensor) {
     std::vector<T> values(tensor.numel());
     if (!values.empty()) {
         const cudaError_t error = cudaMemcpy(
@@ -29,11 +29,11 @@ template <typename T> std::vector<T> download(const tinytensor::Tensor& tensor) 
     return values;
 }
 
-tinytensor::Tensor index_tensor(const std::vector<int>& indices, const tinytensor::Device device) {
-    return tinytensor::Tensor::from_vector(indices, {indices.size()}, device);
+photara_tensor::Tensor index_tensor(const std::vector<int>& indices, const photara_tensor::Device device) {
+    return photara_tensor::Tensor::from_vector(indices, {indices.size()}, device);
 }
 
-GaussianModel select_model_rows(const GaussianModel& model, const tinytensor::Tensor& indices) {
+GaussianModel select_model_rows(const GaussianModel& model, const photara_tensor::Tensor& indices) {
     GaussianModel selected;
     selected.means = model.means.index_select(0, indices);
     selected.log_scales = model.log_scales.index_select(0, indices);
@@ -51,17 +51,17 @@ GaussianModel select_model_rows(const GaussianModel& model, const tinytensor::Te
 void append_model(GaussianModel& model, const GaussianModel& added) {
     if (added.size() == 0)
         return;
-    model.means = tinytensor::Tensor::cat({model.means, added.means}, 0);
-    model.log_scales = tinytensor::Tensor::cat({model.log_scales, added.log_scales}, 0);
-    model.quaternions = tinytensor::Tensor::cat({model.quaternions, added.quaternions}, 0);
-    model.opacity_logits = tinytensor::Tensor::cat({model.opacity_logits, added.opacity_logits}, 0);
-    model.sh = tinytensor::Tensor::cat({model.sh, added.sh}, 0);
+    model.means = photara_tensor::Tensor::cat({model.means, added.means}, 0);
+    model.log_scales = photara_tensor::Tensor::cat({model.log_scales, added.log_scales}, 0);
+    model.quaternions = photara_tensor::Tensor::cat({model.quaternions, added.quaternions}, 0);
+    model.opacity_logits = photara_tensor::Tensor::cat({model.opacity_logits, added.opacity_logits}, 0);
+    model.sh = photara_tensor::Tensor::cat({model.sh, added.sh}, 0);
     if (model.normal_features.is_valid())
         model.normal_features =
-            tinytensor::Tensor::cat({model.normal_features, added.normal_features}, 0);
+            photara_tensor::Tensor::cat({model.normal_features, added.normal_features}, 0);
 }
 
-void select_adam_rows(detail::AdamState& state, const tinytensor::Tensor& indices) {
+void select_adam_rows(detail::AdamState& state, const photara_tensor::Tensor& indices) {
     if (!state.first.is_valid() || !state.second.is_valid())
         return;
     state.first = state.first.index_select(0, indices);
@@ -71,12 +71,12 @@ void select_adam_rows(detail::AdamState& state, const tinytensor::Tensor& indice
 void append_zero_adam(detail::AdamState& state, const std::size_t count) {
     if (count == 0 || !state.first.is_valid() || !state.second.is_valid())
         return;
-    const auto append_zeros = [count](tinytensor::Tensor& tensor) {
+    const auto append_zeros = [count](photara_tensor::Tensor& tensor) {
         std::vector<std::size_t> dimensions = tensor.shape().dims();
         dimensions[0] = count;
-        tensor = tinytensor::Tensor::cat(
+        tensor = photara_tensor::Tensor::cat(
             {tensor,
-             tinytensor::Tensor::zeros(tinytensor::TensorShape(dimensions), tensor.device())},
+             photara_tensor::Tensor::zeros(photara_tensor::TensorShape(dimensions), tensor.device())},
             0);
     };
     append_zeros(state.first);
@@ -86,7 +86,7 @@ void append_zero_adam(detail::AdamState& state, const std::size_t count) {
 void zero_adam_rows(
     const std::vector<int>& rows,
     const AdamStates& states,
-    const tinytensor::Device device) {
+    const photara_tensor::Device device) {
     if (rows.empty())
         return;
     const auto indices = index_tensor(rows, device);
@@ -129,9 +129,9 @@ void grow_training_model(
     for (std::size_t index = 0; index < parents.size(); ++index)
         if (static_cast<std::size_t>(parents[index]) < screen_sizes.size())
             selected_screen_sizes[index] = screen_sizes[static_cast<std::size_t>(parents[index])];
-    auto random_tensor = tinytensor::Tensor::from_vector(samples, {parents.size(), 3}, device);
+    auto random_tensor = photara_tensor::Tensor::from_vector(samples, {parents.size(), 3}, device);
     auto screen_tensor =
-        tinytensor::Tensor::from_vector(selected_screen_sizes, {parents.size()}, device);
+        photara_tensor::Tensor::from_vector(selected_screen_sizes, {parents.size()}, device);
     detail::split_gaussians(
         model, children, indices, random_tensor, screen_tensor, split_mode, options.prune_opacity,
         split_mode == detail::SplitMode::adc_covariance ? options.densify_screen_threshold : 0.F,

@@ -329,17 +329,17 @@ GaussianModel to_model(const SplatSet& set) {
         logs[i * 3 + 2] = std::log(std::max(set.scale[i * 3 + 2], k_scale_eps));
         logits[i] = logit(set.opacity[i]);
     }
-    const auto cpu = tinytensor::Device::CPU;
-    model.means = tinytensor::Tensor::from_vector(set.mean, {set.n, 3}, cpu);
-    model.log_scales = tinytensor::Tensor::from_vector(logs, {set.n, 3}, cpu);
-    model.quaternions = tinytensor::Tensor::from_vector(set.quat, {set.n, 4}, cpu);
-    model.opacity_logits = tinytensor::Tensor::from_vector(logits, {set.n, 1}, cpu);
+    const auto cpu = photara_tensor::Device::CPU;
+    model.means = photara_tensor::Tensor::from_vector(set.mean, {set.n, 3}, cpu);
+    model.log_scales = photara_tensor::Tensor::from_vector(logs, {set.n, 3}, cpu);
+    model.quaternions = photara_tensor::Tensor::from_vector(set.quat, {set.n, 4}, cpu);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(logits, {set.n, 1}, cpu);
     const std::size_t bases = std::max<std::size_t>(1, set.sh_dim / 3);
-    model.sh = tinytensor::Tensor::from_vector(set.sh, {set.n, bases, 3}, cpu);
+    model.sh = photara_tensor::Tensor::from_vector(set.sh, {set.n, bases, 3}, cpu);
     if (!set.normal.empty())
-        model.normal_features = tinytensor::Tensor::from_vector(set.normal, {set.n, 4}, cpu);
+        model.normal_features = photara_tensor::Tensor::from_vector(set.normal, {set.n, 4}, cpu);
     if (!set.filter.empty())
-        model.filter_3d = tinytensor::Tensor::from_vector(set.filter, {set.n, 1}, cpu);
+        model.filter_3d = photara_tensor::Tensor::from_vector(set.filter, {set.n, 1}, cpu);
     return model;
 }
 
@@ -602,7 +602,7 @@ GaussianModel simplify_gaussians(const GaussianModel& model, const SimplifyOptio
             }
         }
         if (options.vulkan && !edges.empty()) {
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
             std::vector<float> values(set.n * 16, 0.F);
             for (std::size_t i = 0; i < set.n; ++i) {
                 float* row = values.data() + i * 16;

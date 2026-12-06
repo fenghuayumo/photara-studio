@@ -43,11 +43,11 @@ GaussianModel model(unsigned n) {
     }
     GaussianModel m;
     m.sh_degree = 0;
-    m.means = tinytensor::Tensor::from_vector(means, {n, 3}, tinytensor::Device::CPU);
-    m.log_scales = tinytensor::Tensor::from_vector(logs, {n, 3}, tinytensor::Device::CPU);
-    m.quaternions = tinytensor::Tensor::from_vector(q, {n, 4}, tinytensor::Device::CPU);
-    m.opacity_logits = tinytensor::Tensor::from_vector(opacity, {n, 1}, tinytensor::Device::CPU);
-    m.sh = tinytensor::Tensor::from_vector(sh, {n, 1, 3}, tinytensor::Device::CPU);
+    m.means = photara_tensor::Tensor::from_vector(means, {n, 3}, photara_tensor::Device::CPU);
+    m.log_scales = photara_tensor::Tensor::from_vector(logs, {n, 3}, photara_tensor::Device::CPU);
+    m.quaternions = photara_tensor::Tensor::from_vector(q, {n, 4}, photara_tensor::Device::CPU);
+    m.opacity_logits = photara_tensor::Tensor::from_vector(opacity, {n, 1}, photara_tensor::Device::CPU);
+    m.sh = photara_tensor::Tensor::from_vector(sh, {n, 1, 3}, photara_tensor::Device::CPU);
     return m;
 }
 ptree read_json(const std::filesystem::path &p) {
@@ -56,7 +56,7 @@ ptree read_json(const std::filesystem::path &p) {
     return t;
 }
 void verify_gpu_costs(const GaussianModel &m) {
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
     const auto means = m.means.to_vector(), logs = m.log_scales.to_vector(),
                quats = m.quaternions.to_vector(), sh = m.sh.to_vector();
     std::vector<float> rows(m.size() * 16, 0);
@@ -181,7 +181,7 @@ void verify_lod(const std::filesystem::path &folder, unsigned source_count) {
             require(count <= previous && count > 0, "LOD count must decrease");
             previous = count;
             auto chunk =
-                load_gaussians(folder / files[file], GaussianFormat::sog, tinytensor::Device::CPU);
+                load_gaussians(folder / files[file], GaussianFormat::sog, photara_tensor::Device::CPU);
             require(chunk.size() == count, "SOG chunk count disagrees");
             require(std::filesystem::exists((folder / files[file]).parent_path() / "means_l.webp"),
                     "Unbundled SOG textures missing");

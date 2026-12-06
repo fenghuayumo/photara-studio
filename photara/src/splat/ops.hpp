@@ -12,16 +12,16 @@
 namespace photara::splat::detail {
 
 struct ActivatedParameters {
-    tinytensor::Tensor scales;
-    tinytensor::Tensor quaternions;
-    tinytensor::Tensor opacities;
+    photara_tensor::Tensor scales;
+    photara_tensor::Tensor quaternions;
+    photara_tensor::Tensor opacities;
 };
 
 struct LossGradients {
-    tinytensor::Tensor color;
-    tinytensor::Tensor alpha;
-    tinytensor::Tensor depth;
-    tinytensor::Tensor normal;
+    photara_tensor::Tensor color;
+    photara_tensor::Tensor alpha;
+    photara_tensor::Tensor depth;
+    photara_tensor::Tensor normal;
     float total{};
     float rgb{};
     float alpha_value{};
@@ -30,33 +30,33 @@ struct LossGradients {
 };
 
 struct DecodedTrainingPixels {
-    tinytensor::Tensor rgb;
-    tinytensor::Tensor gray;
-    tinytensor::Tensor mask;
+    photara_tensor::Tensor rgb;
+    photara_tensor::Tensor gray;
+    photara_tensor::Tensor mask;
 };
 
 struct DensificationStats {
-    tinytensor::Tensor gradient;
-    tinytensor::Tensor count;
-    tinytensor::Tensor max_screen_radius;
+    photara_tensor::Tensor gradient;
+    photara_tensor::Tensor count;
+    photara_tensor::Tensor max_screen_radius;
     // Dense/ADC+: weighted priority. IGS: accumulated log2 screen oversize.
-    tinytensor::Tensor priority;
-    tinytensor::Tensor geometry_gradient;
+    photara_tensor::Tensor priority;
+    photara_tensor::Tensor geometry_gradient;
     // Distinct contributing camera support, saturated at two per window.
-    tinytensor::Tensor first_view;
-    tinytensor::Tensor view_support;
+    photara_tensor::Tensor first_view;
+    photara_tensor::Tensor view_support;
     // Sum of contribution-normalized image error, independent of gradients.
-    tinytensor::Tensor image_error;
+    photara_tensor::Tensor image_error;
     // Optional temporary growth ceiling; never used to prune existing rows.
     std::size_t growth_cap{};
 };
 
 // Clear selected parent moments without temporary zero tensors or per-state scatters.
-void zero_adam_rows(const tinytensor::Tensor& indices, const std::array<AdamState*, 6>& states);
+void zero_adam_rows(const photara_tensor::Tensor& indices, const std::array<AdamState*, 6>& states);
 
 struct AdcPlusPruneResult {
-    tinytensor::Tensor keep_indices;
-    tinytensor::Tensor opacities;
+    photara_tensor::Tensor keep_indices;
+    photara_tensor::Tensor opacities;
     std::size_t pruned{};
 };
 
@@ -89,25 +89,25 @@ ActivatedParameters activate_parameters(const GaussianModel& model);
 
 // Exact per-axis finite quantiles, returned as min.xyz/max.xyz. Only six
 // floats cross to the CPU; the full position array stays on the device.
-std::array<float, 6> percentile_bounds(const tinytensor::Tensor& means, float percentile);
+std::array<float, 6> percentile_bounds(const photara_tensor::Tensor& means, float percentile);
 
 // Convert GaussianWrapping's [direction.xyz, orientation_logit] features to
 // normalize(direction) * tanh(logit), and chain gradients back to features.
-tinytensor::Tensor normal_features_to_normals(const tinytensor::Tensor& normal_features);
-tinytensor::Tensor normal_features_backward(
-    const tinytensor::Tensor& normal_features,
-    const tinytensor::Tensor& grad_normals);
+photara_tensor::Tensor normal_features_to_normals(const photara_tensor::Tensor& normal_features);
+photara_tensor::Tensor normal_features_backward(
+    const photara_tensor::Tensor& normal_features,
+    const photara_tensor::Tensor& grad_normals);
 
 // Expand a resident RGBA8 image without another host upload.
 DecodedTrainingPixels decode_packed_training_pixels(
-    const tinytensor::Tensor& packed,
+    const photara_tensor::Tensor& packed,
     std::uint32_t width,
     std::uint32_t height,
     bool decode_mask,
     bool decode_gray);
 
-tinytensor::Tensor decode_packed_training_normals(
-    const tinytensor::Tensor& packed,
+photara_tensor::Tensor decode_packed_training_normals(
+    const photara_tensor::Tensor& packed,
     std::uint32_t width,
     std::uint32_t height);
 
@@ -129,9 +129,9 @@ AdcPlusPruneResult adc_plus_prune(
 // device masks so a caller can keep its own recycle/cap policy on the GPU
 // instead of paying a host round trip. Nothing crosses back to the host.
 struct PruneMasks {
-    tinytensor::Tensor keep;      // Bool {N}: not hard and opacity >= floor
-    tinytensor::Tensor hard;      // Bool {N}: non-finite / out of bounds
-    tinytensor::Tensor opacities; // Float32 {N}: sigmoid(opacity_logits)
+    photara_tensor::Tensor keep;      // Bool {N}: not hard and opacity >= floor
+    photara_tensor::Tensor hard;      // Bool {N}: non-finite / out of bounds
+    photara_tensor::Tensor opacities; // Float32 {N}: sigmoid(opacity_logits)
 };
 
 PruneMasks prune_masks(
@@ -140,34 +140,34 @@ PruneMasks prune_masks(
     float maximum_bounds,
     const std::array<float, 3>& scene_center);
 
-tinytensor::Tensor compute_3d_filter(
-    const tinytensor::Tensor& means,
+photara_tensor::Tensor compute_3d_filter(
+    const photara_tensor::Tensor& means,
     const std::vector<Camera>& cameras,
     float minimum_scale_factor = 0.1F);
 
 MultiViewLoss add_multi_view_loss(
-    const tinytensor::Tensor& sampled_neighbour_points,
-    const tinytensor::Tensor& sampled_inside,
+    const photara_tensor::Tensor& sampled_neighbour_points,
+    const photara_tensor::Tensor& sampled_inside,
     const RenderResult& reference_render,
     const TrainingView& reference,
     const TrainingView& neighbour,
     const TrainingOptions& options,
     LossGradients& gradients,
-    tinytensor::Tensor& grad_sampled_points,
+    photara_tensor::Tensor& grad_sampled_points,
     bool collect_scalar_terms,
-    tinytensor::Tensor* stability_accumulator = nullptr);
+    photara_tensor::Tensor* stability_accumulator = nullptr);
 
 GeometryDistributionSummary summarize_geometry_distribution(const GaussianModel& model);
 
 OpacityProgressStats summarize_opacity_progress(
-    const tinytensor::Tensor& opacity_logits,
-    const tinytensor::Tensor& opacity_gradients);
+    const photara_tensor::Tensor& opacity_logits,
+    const photara_tensor::Tensor& opacity_gradients);
 
-tinytensor::Tensor unproject_depth_to_world(const tinytensor::Tensor& depth, const Camera& camera);
+photara_tensor::Tensor unproject_depth_to_world(const photara_tensor::Tensor& depth, const Camera& camera);
 
 void add_sample_depth_point_gradients(
     const Camera& reference_camera,
-    const tinytensor::Tensor& grad_world_points,
+    const photara_tensor::Tensor& grad_world_points,
     LossGradients& image_gradients);
 
 void add_sample_depth_model_gradients(
@@ -177,9 +177,9 @@ void add_sample_depth_model_gradients(
 void chain_parameter_gradients(
     const GaussianModel& model,
     const ActivatedParameters& activated,
-    const tinytensor::Tensor& grad_scales,
-    const tinytensor::Tensor& grad_quaternions,
-    const tinytensor::Tensor& grad_opacities,
+    const photara_tensor::Tensor& grad_scales,
+    const photara_tensor::Tensor& grad_quaternions,
+    const photara_tensor::Tensor& grad_opacities,
     ModelGradients& gradients);
 
 LossGradients compute_training_loss(
@@ -208,11 +208,11 @@ void add_model_gradients(
 
 DensificationStats make_densification_stats(
     std::size_t count,
-    tinytensor::Device device = tinytensor::Device::CUDA);
+    photara_tensor::Device device = photara_tensor::Device::CUDA);
 
 void add_sh_regularization(
-    const tinytensor::Tensor& sh,
-    tinytensor::Tensor& gradient,
+    const photara_tensor::Tensor& sh,
+    photara_tensor::Tensor& gradient,
     float weight);
 
 void add_geometry_regularization(
@@ -222,9 +222,9 @@ void add_geometry_regularization(
     float scale_weight);
 
 void accumulate_densification_stats(
-    const tinytensor::Tensor& refine_weight,
-    const tinytensor::Tensor& visibility,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& refine_weight,
+    const photara_tensor::Tensor& visibility,
+    const photara_tensor::Tensor& radii,
     DensificationStats& stats,
     std::uint32_t width,
     std::uint32_t height,
@@ -232,49 +232,49 @@ void accumulate_densification_stats(
     bool require_contribution_visibility,
     float step_score_power = 1.F,
     float oversize_screen_threshold = 0.F,
-    const tinytensor::Tensor& geometry_gradient = {},
+    const photara_tensor::Tensor& geometry_gradient = {},
     int view_index = -1,
-    const tinytensor::Tensor& image_error = {},
-    const tinytensor::Tensor& normalized_size = {});
+    const photara_tensor::Tensor& image_error = {},
+    const photara_tensor::Tensor& normalized_size = {});
 
 // World-covariance tangent-plane 3-sigma angular radius, normalized to the
 // shared screen threshold with an internal 30-degree oversize gate. Independent
 // of image resolution, camera orientation, longitude seam and latitude stretch.
-tinytensor::Tensor panorama_densification_sizes(
+photara_tensor::Tensor panorama_densification_sizes(
     const GaussianModel& model,
     const std::array<float, 3>& camera_position,
     float screen_threshold,
     float scale_modifier = 1.F);
 
 // Per-pixel nonnegative (1 - SSIM contrast-structure)^power, shape [H, W].
-tinytensor::Tensor compute_ssim_cs_error_map(
-    const tinytensor::Tensor& prediction,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+photara_tensor::Tensor compute_ssim_cs_error_map(
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     bool mask_enabled,
     float power = 1.F);
 
 // Per-view Avg reduction: sum(error*alpha*T) / sum(alpha*T).
-tinytensor::Tensor densify_avg_scores(
-    const tinytensor::Tensor& numerator,
-    const tinytensor::Tensor& denominator);
+photara_tensor::Tensor densify_avg_scores(
+    const photara_tensor::Tensor& numerator,
+    const photara_tensor::Tensor& denominator);
 
 // Sample the error map at each Gaussian's projected mean (3x3 max).
-tinytensor::Tensor scatter_error_map_to_gaussians(
-    const tinytensor::Tensor& error_hw,
+photara_tensor::Tensor scatter_error_map_to_gaussians(
+    const photara_tensor::Tensor& error_hw,
     const float* mean2d,
-    const tinytensor::Tensor& radii,
-    const tinytensor::Tensor& visibility);
+    const photara_tensor::Tensor& radii,
+    const photara_tensor::Tensor& visibility);
 
-tinytensor::Tensor densify_oversize_weights(
-    const tinytensor::Tensor& scores,
-    const tinytensor::Tensor& screens,
+photara_tensor::Tensor densify_oversize_weights(
+    const photara_tensor::Tensor& scores,
+    const photara_tensor::Tensor& screens,
     float screen_threshold,
     float blend);
 
 void clip_log_scale_by_screen(
-    tinytensor::Tensor& log_scales,
-    const tinytensor::Tensor& screens,
+    photara_tensor::Tensor& log_scales,
+    const photara_tensor::Tensor& screens,
     float screen_threshold,
     float hardness);
 
@@ -314,9 +314,9 @@ enum class SplitMode {
 void split_gaussians(
     GaussianModel& parents,
     GaussianModel& children,
-    const tinytensor::Tensor& parent_indices,
-    const tinytensor::Tensor& random_samples,
-    const tinytensor::Tensor& screen_sizes,
+    const photara_tensor::Tensor& parent_indices,
+    const photara_tensor::Tensor& random_samples,
+    const photara_tensor::Tensor& screen_sizes,
     SplitMode mode,
     float minimum_opacity,
     float split_at_screen_size,
@@ -328,8 +328,8 @@ void split_gaussians(
 // rows and clears the destination optimizer moments.
 void relocate_long_axis(
     GaussianModel& model,
-    const tinytensor::Tensor& parent_indices,
-    const tinytensor::Tensor& destination_indices,
+    const photara_tensor::Tensor& parent_indices,
+    const photara_tensor::Tensor& destination_indices,
     float split_opacity_k);
 
 // EMC revised mean noise: per-step, opacity-gated exploration whose
@@ -337,7 +337,7 @@ void relocate_long_axis(
 // noise_lr -> noise_lr_final exponential schedule.
 void inject_emc_noise(
     GaussianModel& model,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& radii,
     float scaler,
     unsigned seed);
 
@@ -359,7 +359,7 @@ void apply_shape_regularizers(
 // so a flat splat stays flat while it shrinks.
 void apply_oversize_penalty(
     GaussianModel& model,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& radii,
     float inverse_resolution,
     float screen_limit,
     float penalty,
@@ -367,17 +367,17 @@ void apply_oversize_penalty(
 
 void apply_adc_decay(GaussianModel& model, float opacity_decay, float scale_decay);
 
-tinytensor::Tensor adc_plus_footprint_weights(
-    const tinytensor::Tensor& gradients,
-    const tinytensor::Tensor& screens);
+photara_tensor::Tensor adc_plus_footprint_weights(
+    const photara_tensor::Tensor& gradients,
+    const photara_tensor::Tensor& screens);
 
 void inject_adc_noise(
     GaussianModel& model,
-    const tinytensor::Tensor& visibility,
+    const photara_tensor::Tensor& visibility,
     float standard_deviation,
     float maximum_noise,
     unsigned seed,
-    const tinytensor::Tensor& radii = {},
+    const photara_tensor::Tensor& radii = {},
     bool revised = false);
 
 void reset_opacity(GaussianModel& model, float maximum_opacity);

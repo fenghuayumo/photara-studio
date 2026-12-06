@@ -2,7 +2,7 @@
 
 #include "photara_tensor/tensor.hpp"
 
-#include "core/cuda_runtime_api.hpp"
+#include "photara_tensor/cuda_runtime.hpp"
 
 #include <stdexcept>
 #include <string>
@@ -16,9 +16,9 @@ inline void check_cuda(const cudaError_t error, const char* operation) {
         throw std::runtime_error(std::string(operation) + ": " + cudaGetErrorString(error));
 }
 
-inline void ensure_same_shape(tinytensor::Tensor& tensor, const tinytensor::Tensor& like) {
+inline void ensure_same_shape(photara_tensor::Tensor& tensor, const photara_tensor::Tensor& like) {
     if (!tensor.is_valid() || tensor.shape() != like.shape() || tensor.device() != like.device())
-        tensor = tinytensor::Tensor::empty(like.shape(), like.device());
+        tensor = photara_tensor::Tensor::empty(like.shape(), like.device());
 }
 
 } // namespace photara::splat::detail

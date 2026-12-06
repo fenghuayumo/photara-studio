@@ -2,12 +2,12 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
-using tinytensor::Tensor;
+using photara_tensor::Tensor;
 int main() {
     try {
-        auto device = tinytensor::Device::Vulkan;
+        auto device = photara_tensor::Device::Vulkan;
         auto a = Tensor::from_vector({1.F, 2.F, 3.F}, {3}, device);
-        auto values = a.add(a).to(tinytensor::Device::CPU);
+        auto values = a.add(a).to(photara_tensor::Device::CPU);
         if (std::abs(values.ptr<float>()[2] - 6.F) > 1e-5F)
             throw std::runtime_error("Vulkan tensor addition failed");
         photara::splat::GaussianModel m;
@@ -24,7 +24,7 @@ int main() {
         photara::splat::RasterizeOptions o;
         o.active_sh_degree = 0; o.require_depth = false; o.record_backward_state = false;
         auto r = photara::splat::Rasterizer{}.forward(m,c,o);
-        auto pixels = r.color.to(tinytensor::Device::CPU);
+        auto pixels = r.color.to(photara_tensor::Device::CPU);
         if (pixels.numel() != 3*32*32 || !std::isfinite(pixels.ptr<float>()[16*32+16]))
             throw std::runtime_error("Vulkan rasterizer output is invalid");
         std::cout << "Vulkan tensor addition and Gaussian render passed\n";

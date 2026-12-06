@@ -1,4 +1,4 @@
-// Float32 unary/scalar chain used by TinyTensor's existing lazy pointwise IR.
+// Float32 unary/scalar chain used by Photara Tensor's existing lazy pointwise IR.
 // Keeping the recipe in a small storage buffer avoids exceeding Vulkan's
 // portable 128-byte push-constant limit for the 16-op recipe.
 

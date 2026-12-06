@@ -6,19 +6,19 @@
 
 namespace photara::splat::detail {
 void fused_l1_ssim_loss(
-    const tinytensor::Tensor& prediction,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     const bool mask_enabled,
     const float ssim_weight,
     const float photometric_weight,
-    tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& gradient,
     float* scalar_terms,
     const std::uint32_t width,
     const std::uint32_t height) {
 
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
-    if (prediction.device() == tinytensor::Device::CUDA)
+    if (prediction.device() == photara_tensor::Device::CUDA)
         return cuda_backend::fused_l1_ssim_loss(
             prediction, target, mask, mask_enabled, ssim_weight, photometric_weight, gradient,
             scalar_terms, width, height);
@@ -27,15 +27,15 @@ void fused_l1_ssim_loss(
 }
 
 float fused_ssim_metric(
-    const tinytensor::Tensor& prediction,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     const bool mask_enabled,
     const std::uint32_t width,
     const std::uint32_t height) {
 
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
-    if (prediction.device() == tinytensor::Device::CUDA)
+    if (prediction.device() == photara_tensor::Device::CUDA)
         return cuda_backend::fused_ssim_metric(
             prediction, target, mask, mask_enabled, width, height);
 #endif

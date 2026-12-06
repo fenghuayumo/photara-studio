@@ -18,11 +18,11 @@ struct SogXtTrainingCodec {
     GaussianModel latent;
     SogXtFiles files;
     std::vector<unsigned> pixels;
-    tinytensor::Tensor low, high, sh_low, sh_high, labels, counts, neighbors;
-    tinytensor::Tensor centers;
-    tinytensor::Tensor raw_centers;
+    photara_tensor::Tensor low, high, sh_low, sh_high, labels, counts, neighbors;
+    photara_tensor::Tensor centers;
+    photara_tensor::Tensor raw_centers;
     // Vulkan gather topology for frozen labels and image-neighbor edges.
-    tinytensor::Tensor center_offsets, center_indices, tv_offsets, tv_sources;
+    photara_tensor::Tensor center_offsets, center_indices, tv_offsets, tv_sources;
     unsigned side{}, center_side{}, dimensions{};
 };
 

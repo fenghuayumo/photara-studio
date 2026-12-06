@@ -3,8 +3,8 @@
 #include "core/logging.hpp"
 #include "densification_internal.hpp"
 #include "sh_adam_quant.hpp"
-#ifdef TINYTENSOR_HAS_VULKAN
-#include "vulkan/ops.hpp"
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+#include "photara_tensor/vulkan/ops.hpp"
 #endif
 
 #include <algorithm>
@@ -15,7 +15,7 @@
 namespace photara::splat::densification {
 namespace gpu_detail {
 
-GaussianModel select_model_rows(const GaussianModel& model, const tinytensor::Tensor& indices) {
+GaussianModel select_model_rows(const GaussianModel& model, const photara_tensor::Tensor& indices) {
     GaussianModel selected;
     selected.means = model.means.index_select(0, indices);
     selected.log_scales = model.log_scales.index_select(0, indices);
@@ -33,17 +33,17 @@ GaussianModel select_model_rows(const GaussianModel& model, const tinytensor::Te
 void append_model(GaussianModel& model, const GaussianModel& added) {
     if (added.size() == 0)
         return;
-    model.means = tinytensor::Tensor::cat({model.means, added.means}, 0);
-    model.log_scales = tinytensor::Tensor::cat({model.log_scales, added.log_scales}, 0);
-    model.quaternions = tinytensor::Tensor::cat({model.quaternions, added.quaternions}, 0);
-    model.opacity_logits = tinytensor::Tensor::cat({model.opacity_logits, added.opacity_logits}, 0);
-    model.sh = tinytensor::Tensor::cat({model.sh, added.sh}, 0);
+    model.means = photara_tensor::Tensor::cat({model.means, added.means}, 0);
+    model.log_scales = photara_tensor::Tensor::cat({model.log_scales, added.log_scales}, 0);
+    model.quaternions = photara_tensor::Tensor::cat({model.quaternions, added.quaternions}, 0);
+    model.opacity_logits = photara_tensor::Tensor::cat({model.opacity_logits, added.opacity_logits}, 0);
+    model.sh = photara_tensor::Tensor::cat({model.sh, added.sh}, 0);
     if (model.normal_features.is_valid())
         model.normal_features =
-            tinytensor::Tensor::cat({model.normal_features, added.normal_features}, 0);
+            photara_tensor::Tensor::cat({model.normal_features, added.normal_features}, 0);
 }
 
-void select_adam_rows(detail::AdamState& state, const tinytensor::Tensor& indices) {
+void select_adam_rows(detail::AdamState& state, const photara_tensor::Tensor& indices) {
     if (!state.first.is_valid() || !state.second.is_valid())
         return;
     state.first = state.first.index_select(0, indices);
@@ -53,12 +53,12 @@ void select_adam_rows(detail::AdamState& state, const tinytensor::Tensor& indice
 void append_zero_adam(detail::AdamState& state, const std::size_t count) {
     if (count == 0 || !state.first.is_valid() || !state.second.is_valid())
         return;
-    const auto append_zeros = [count](tinytensor::Tensor& tensor) {
+    const auto append_zeros = [count](photara_tensor::Tensor& tensor) {
         std::vector<std::size_t> dimensions = tensor.shape().dims();
         dimensions[0] = count;
-        tensor = tinytensor::Tensor::cat(
+        tensor = photara_tensor::Tensor::cat(
             {tensor,
-             tinytensor::Tensor::zeros(tinytensor::TensorShape(dimensions), tensor.device())},
+             photara_tensor::Tensor::zeros(photara_tensor::TensorShape(dimensions), tensor.device())},
             0);
     };
     append_zeros(state.first);
@@ -67,7 +67,7 @@ void append_zero_adam(detail::AdamState& state, const std::size_t count) {
 
 void select_training_rows_gpu(
     GaussianModel& model,
-    const tinytensor::Tensor& indices,
+    const photara_tensor::Tensor& indices,
     const AdamStates& states) {
     model = select_model_rows(model, indices);
     for (detail::AdamState* state : states)
@@ -76,32 +76,32 @@ void select_training_rows_gpu(
         detail::sh_adam_quant_select_rows(*states.sh_quant, indices);
 }
 
-tinytensor::Tensor weighted_sample_without_replacement(
-    const tinytensor::Tensor& weights,
+photara_tensor::Tensor weighted_sample_without_replacement(
+    const photara_tensor::Tensor& weights,
     const std::size_t count) {
     if (count == 0 || weights.numel() == 0)
         return {};
     // The host rule kept finite, strictly positive weights only; multi-
     // nomial-without-replacement then realises the same ordered draw.
     const auto valid = weights.isfinite().logical_and(weights.gt(0.F));
-    const auto indices = valid.nonzero().squeeze(1).to(tinytensor::DataType::Int32);
+    const auto indices = valid.nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
     const std::size_t available = indices.numel();
     if (available == 0)
         return {};
     const std::size_t requested = std::min(count, available);
-    const auto slots = tinytensor::Tensor::multinomial(
+    const auto slots = photara_tensor::Tensor::multinomial(
         weights.index_select(0, indices).clamp_min(1e-12F), static_cast<int>(requested), false);
-    return indices.index_select(0, slots).to(tinytensor::DataType::Int32);
+    return indices.index_select(0, slots).to(photara_tensor::DataType::Int32);
 }
 
 void grow_igs_random_gpu(
     GaussianModel& model,
-    const tinytensor::Tensor& parents,
-    const tinytensor::Tensor& screen_sizes,
+    const photara_tensor::Tensor& parents,
+    const photara_tensor::Tensor& screen_sizes,
     const TrainingOptions& options,
     std::mt19937& random,
     const AdamStates& states,
-    const tinytensor::Tensor& retained_indices) {
+    const photara_tensor::Tensor& retained_indices) {
     const std::size_t count = parents.numel();
     if (count == 0) {
         if (retained_indices.is_valid())
@@ -115,9 +115,9 @@ void grow_igs_random_gpu(
     for (float& value : samples)
         value = normal(random);
     const auto random_tensor =
-        tinytensor::Tensor::from_vector(samples, {count, std::size_t{3}}, model.means.device());
-#ifdef TINYTENSOR_HAS_VULKAN
-    if (model.means.device() == tinytensor::Device::Vulkan) {
+        photara_tensor::Tensor::from_vector(samples, {count, std::size_t{3}}, model.means.device());
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (model.means.device() == photara_tensor::Device::Vulkan) {
         // Split original parents before the single final gather/append. No
         // full retained model or optimizer copy is materialized first.
         const auto source_parents =
@@ -130,9 +130,9 @@ void grow_igs_random_gpu(
         detail::zero_adam_rows(source_parents, states.values);
         if (states.sh_quant)
             detail::sh_adam_quant_zero_rows(*states.sh_quant, source_parents);
-        const auto merge = [&](tinytensor::Tensor& original, const tinytensor::Tensor& added) {
+        const auto merge = [&](photara_tensor::Tensor& original, const photara_tensor::Tensor& added) {
             original =
-                tinytensor::vulkan::remap_append_rows(original, retained_indices, added, count);
+                photara_tensor::vulkan::remap_append_rows(original, retained_indices, added, count);
         };
         merge(model.means, children.means);
         merge(model.log_scales, children.log_scales);
@@ -165,10 +165,10 @@ void grow_igs_random_gpu(
 
 void grow_parents_gpu(
     GaussianModel& model,
-    const tinytensor::Tensor& parents,
-    const tinytensor::Tensor& screen_sizes,
+    const photara_tensor::Tensor& parents,
+    const photara_tensor::Tensor& screen_sizes,
     const detail::SplitMode mode,
-    const tinytensor::Tensor& samples,
+    const photara_tensor::Tensor& samples,
     const float minimum_opacity,
     const float split_at_screen_size,
     const bool keep_parent_adam,
@@ -180,7 +180,7 @@ void grow_parents_gpu(
     const auto split_samples =
         samples.is_valid()
             ? samples
-            : tinytensor::Tensor::zeros({count, std::size_t{3}}, model.means.device());
+            : photara_tensor::Tensor::zeros({count, std::size_t{3}}, model.means.device());
     const auto selected_screen = screen_sizes.index_select(0, parents);
     detail::split_gaussians(
         model, children, parents, split_samples, selected_screen, mode, minimum_opacity,
@@ -201,10 +201,10 @@ void grow_parents_gpu(
 
 } // namespace gpu_detail
 
-tinytensor::Tensor AdcPlusStrategy::growth_candidates(
-    const tinytensor::Tensor& eligible,
-    const tinytensor::Tensor& selected) const {
-    return eligible.logical_and(!selected).nonzero().squeeze(1).to(tinytensor::DataType::Int32);
+photara_tensor::Tensor AdcPlusStrategy::growth_candidates(
+    const photara_tensor::Tensor& eligible,
+    const photara_tensor::Tensor& selected) const {
+    return eligible.logical_and(!selected).nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
 }
 
 RefinementCounts AdcPlusStrategy::refine(
@@ -242,7 +242,7 @@ RefinementCounts AdcPlusStrategy::refine(
         const auto evidence = kept_counts.ge(k_evidence_visible_steps);
         const auto supported = evidence.logical_or(kept_opacities.ge(low_visibility_opacity));
         const auto supported_positions =
-            supported.nonzero().squeeze(1).to(tinytensor::DataType::Int32);
+            supported.nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
         if (supported_positions.numel() != 0) {
             evidence_pruned = keep_indices.numel() - supported_positions.numel();
             keep_indices = keep_indices.index_select(0, supported_positions);
@@ -260,7 +260,7 @@ RefinementCounts AdcPlusStrategy::refine(
                                        ? count_cap
                                        : std::min(count_cap, std::max(old_count, stats.growth_cap));
     const std::size_t capacity = growth_cap > retained ? growth_cap - retained : 0;
-    auto selected = tinytensor::Tensor::zeros_bool({retained}, model.means.device());
+    auto selected = photara_tensor::Tensor::zeros_bool({retained}, model.means.device());
     std::size_t selected_count = 0;
     std::size_t replacement_selected = 0;
     std::size_t oversized_selected_count = 0;
@@ -298,7 +298,7 @@ RefinementCounts AdcPlusStrategy::refine(
             oversize_weights = oversize_weights.masked_fill(selected, 0.F);
             oversize_weights = oversize_weights.masked_fill(growth_eligible.logical_not(), 0.F);
             auto oversize_indices =
-                oversize_weights.gt(0.F).nonzero().squeeze(1).to(tinytensor::DataType::Int32);
+                oversize_weights.gt(0.F).nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
             n_oversize = std::min(n_oversize, oversize_indices.numel());
             if (n_oversize != 0) {
                 auto sampled =
@@ -311,7 +311,7 @@ RefinementCounts AdcPlusStrategy::refine(
             auto oversized =
                 growth_eligible.logical_and(retained_screen.gt(options.densify_screen_threshold));
             oversized = oversized.logical_and(!selected);
-            auto oversized_indices = oversized.nonzero().squeeze(1).to(tinytensor::DataType::Int32);
+            auto oversized_indices = oversized.nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
             const std::size_t oversized_count =
                 std::min(oversized_indices.numel(), capacity - selected_count);
             if (oversized_count != 0) {
@@ -330,7 +330,7 @@ RefinementCounts AdcPlusStrategy::refine(
         if (sampled_oversize)
             extra_budget -= std::min(extra_budget, repair_growth);
         auto visible_indices = growth_eligible.logical_and(!selected).nonzero().squeeze(1).to(
-            tinytensor::DataType::Int32);
+            photara_tensor::DataType::Int32);
         const std::size_t replacement_count = std::min(
             {pruning.pruned > selected_count ? pruning.pruned - selected_count : 0,
              capacity - selected_count, visible_indices.numel()});
@@ -338,10 +338,10 @@ RefinementCounts AdcPlusStrategy::refine(
             auto weights = options.densify_relocate
                                ? retained_gradient.index_select(0, visible_indices)
                                : retained_opacity.index_select(0, visible_indices);
-            auto sampled_slots = tinytensor::Tensor::multinomial(
+            auto sampled_slots = photara_tensor::Tensor::multinomial(
                 weights.clamp_min(1e-12F), static_cast<int>(replacement_count), false);
             auto sampled =
-                visible_indices.index_select(0, sampled_slots).to(tinytensor::DataType::Int32);
+                visible_indices.index_select(0, sampled_slots).to(photara_tensor::DataType::Int32);
             selected.index_fill_(0, sampled, 1.F);
             selected_count += replacement_count;
             replacement_selected = replacement_count;
@@ -360,16 +360,16 @@ RefinementCounts AdcPlusStrategy::refine(
                         raw_weights, retained_screen.index_select(0, growth_indices))
                         .clamp_min(1e-12F);
                 auto sampled_slots =
-                    tinytensor::Tensor::multinomial(weights, static_cast<int>(growth_count), false);
+                    photara_tensor::Tensor::multinomial(weights, static_cast<int>(growth_count), false);
                 auto sampled =
-                    growth_indices.index_select(0, sampled_slots).to(tinytensor::DataType::Int32);
+                    growth_indices.index_select(0, sampled_slots).to(photara_tensor::DataType::Int32);
                 selected.index_fill_(0, sampled, 1.F);
                 growth_selected_count = growth_count;
             }
         }
     }
 
-    auto split_parents = selected.nonzero().squeeze(1).to(tinytensor::DataType::Int32);
+    auto split_parents = selected.nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
     gpu_detail::grow_parents_gpu(
         model, split_parents, retained_screen, detail::SplitMode::adc_covariance, {},
         options.prune_opacity, options.densify_screen_threshold, options.densify_keep_parent_adam,

@@ -1,4 +1,4 @@
-// Manual exactness check for the tinytensor Vulkan order-statistic selection
+// Manual exactness check for the photara_tensor Vulkan order-statistic selection
 // (vulkan::select_topk_indices / vulkan::select_nth_value).
 //
 // The IGS refinement replaced a bitonic sort of the retained rows with two
@@ -10,8 +10,8 @@
 // Usage: photara_select_check [ROWS]
 
 #include "photara_tensor/tensor.hpp"
-#include "vulkan/backend.hpp"
-#include "vulkan/ops.hpp"
+#include "photara_tensor/vulkan/backend.hpp"
+#include "photara_tensor/vulkan/ops.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -24,9 +24,9 @@
 
 namespace {
 
-using tinytensor::DataType;
-using tinytensor::Device;
-using tinytensor::Tensor;
+using photara_tensor::DataType;
+using photara_tensor::Device;
+using photara_tensor::Tensor;
 
 int failures = 0;
 
@@ -46,7 +46,7 @@ std::size_t rows_from_args(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     try {
-        if (!tinytensor::vulkan::available()) {
+        if (!photara_tensor::vulkan::available()) {
             std::printf("vulkan backend unavailable\n");
             return 1;
         }
@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
             for (const bool descending : {true, false}) {
                 const auto expected = topk_reference(k, descending);
                 std::uint32_t emitted = 0;
-                auto picked = tinytensor::vulkan::select_topk_indices(
+                auto picked = photara_tensor::vulkan::select_topk_indices(
                     device_values, device_mask, static_cast<std::uint32_t>(k), descending,
                     &emitted);
                 std::vector<int> got;
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
                 });
                 const float expected = values[order[rank - 1]];
                 float got = 0.0F;
-                const bool ok = tinytensor::vulkan::select_nth_value(
+                const bool ok = photara_tensor::vulkan::select_nth_value(
                     device_values, device_mask, static_cast<std::uint32_t>(rank),
                     descending, &got);
                 const std::string label = "nth rank=" + std::to_string(rank) +
@@ -160,7 +160,7 @@ int main(int argc, char** argv) {
             std::vector<float> masked_values;
             for (const std::size_t index : masked) masked_values.push_back(values[index]);
             float past_end = 0.0F;
-            const bool resolved = tinytensor::vulkan::select_nth_value(
+            const bool resolved = photara_tensor::vulkan::select_nth_value(
                 device_values, device_mask,
                 static_cast<std::uint32_t>(masked.size() + 1), true, &past_end);
             const auto extreme = std::minmax_element(masked_values.begin(),
@@ -190,7 +190,7 @@ int main(int argc, char** argv) {
                 auto reference_host = reference.to_vector_int();
                 std::sort(reference_host.begin(), reference_host.end());
                 std::uint32_t emitted = 0;
-                auto picked = tinytensor::vulkan::select_topk_indices(
+                auto picked = photara_tensor::vulkan::select_topk_indices(
                     scores, eligible, static_cast<std::uint32_t>(k), true, &emitted);
                 std::vector<int> got;
                 if (picked.is_valid()) got = picked.to_vector_int();
@@ -217,9 +217,9 @@ int main(int argc, char** argv) {
         // path is free of the random draws the training sampler depends on
         // (nothing in the op touches the tensor RNG).
         {
-            const auto first = tinytensor::vulkan::select_topk_indices(
+            const auto first = photara_tensor::vulkan::select_topk_indices(
                 device_values, device_mask, 50000, true, nullptr);
-            const auto second = tinytensor::vulkan::select_topk_indices(
+            const auto second = photara_tensor::vulkan::select_topk_indices(
                 device_values, device_mask, 50000, true, nullptr);
             auto first_host = first.is_valid() ? first.to_vector_int() : std::vector<int>{};
             auto second_host = second.is_valid() ? second.to_vector_int() : std::vector<int>{};

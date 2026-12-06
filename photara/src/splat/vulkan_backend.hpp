@@ -6,15 +6,15 @@
 #include "sh_adam_quant.hpp"
 #include "formats_sog_xt.hpp"
 
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
 namespace photara::splat::detail::vulkan_backend {
-std::array<float, 6> percentile_bounds(const tinytensor::Tensor& means, const float percentile);
+std::array<float, 6> percentile_bounds(const photara_tensor::Tensor& means, const float percentile);
 
-tinytensor::Tensor normal_features_to_normals(const tinytensor::Tensor& normal_features);
+photara_tensor::Tensor normal_features_to_normals(const photara_tensor::Tensor& normal_features);
 
-tinytensor::Tensor normal_features_backward(
-    const tinytensor::Tensor& normal_features,
-    const tinytensor::Tensor& grad_normals);
+photara_tensor::Tensor normal_features_backward(
+    const photara_tensor::Tensor& normal_features,
+    const photara_tensor::Tensor& grad_normals);
 
 PruneMasks prune_masks(
     const GaussianModel& model,
@@ -22,30 +22,30 @@ PruneMasks prune_masks(
     const float maximum_bounds,
     const std::array<float, 3>& scene_center);
 
-tinytensor::Tensor compute_3d_filter(
-    const tinytensor::Tensor& means,
+photara_tensor::Tensor compute_3d_filter(
+    const photara_tensor::Tensor& means,
     const std::vector<Camera>& cameras,
     const float minimum_scale_factor);
 
 MultiViewLoss add_multi_view_loss(
-    const tinytensor::Tensor& sampled_neighbour_points,
-    const tinytensor::Tensor& sampled_inside,
+    const photara_tensor::Tensor& sampled_neighbour_points,
+    const photara_tensor::Tensor& sampled_inside,
     const RenderResult& reference_render,
     const TrainingView& reference,
     const TrainingView& neighbour,
     const TrainingOptions& options,
     LossGradients& gradients,
-    tinytensor::Tensor& grad_sampled_points,
+    photara_tensor::Tensor& grad_sampled_points,
     const bool collect_scalar_terms,
-    tinytensor::Tensor* stability_accumulator);
+    photara_tensor::Tensor* stability_accumulator);
 
 GeometryDistributionSummary summarize_geometry_distribution(const GaussianModel& model);
 
-tinytensor::Tensor unproject_depth_to_world(const tinytensor::Tensor& depth, const Camera& camera);
+photara_tensor::Tensor unproject_depth_to_world(const photara_tensor::Tensor& depth, const Camera& camera);
 
 void add_sample_depth_point_gradients(
     const Camera& reference_camera,
-    const tinytensor::Tensor& grad_world_points,
+    const photara_tensor::Tensor& grad_world_points,
     LossGradients& image_gradients);
 
 void add_sample_depth_model_gradients(
@@ -67,7 +67,7 @@ LossGradients compute_normal_field_loss(
     const float weight,
     const bool collect_scalar_terms);
 
-void zero_adam_rows(const tinytensor::Tensor& indices, const std::array<AdamState*, 6>& states);
+void zero_adam_rows(const photara_tensor::Tensor& indices, const std::array<AdamState*, 6>& states);
 
 void add_geometry_regularization(
     const GaussianModel& model,
@@ -75,7 +75,7 @@ void add_geometry_regularization(
     const float opacity_weight,
     const float scale_weight);
 
-tinytensor::Tensor panorama_densification_sizes(
+photara_tensor::Tensor panorama_densification_sizes(
     const GaussianModel& model,
     const std::array<float, 3>& camera_position,
     const float screen_threshold,
@@ -84,9 +84,9 @@ tinytensor::Tensor panorama_densification_sizes(
 void split_gaussians(
     GaussianModel& parents,
     GaussianModel& children,
-    const tinytensor::Tensor& parent_indices,
-    const tinytensor::Tensor& random_samples,
-    const tinytensor::Tensor& screen_sizes,
+    const photara_tensor::Tensor& parent_indices,
+    const photara_tensor::Tensor& random_samples,
+    const photara_tensor::Tensor& screen_sizes,
     const SplitMode mode,
     const float minimum_opacity,
     const float split_at_screen_size,
@@ -103,7 +103,7 @@ void apply_shape_regularizers(
 
 void apply_oversize_penalty(
     GaussianModel& model,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& radii,
     const float inverse_resolution,
     const float screen_limit,
     const float penalty,
@@ -112,22 +112,22 @@ void apply_oversize_penalty(
 void apply_adc_decay(GaussianModel& model, const float opacity_decay, const float scale_decay);
 
 void clip_log_scale_by_screen(
-    tinytensor::Tensor& log_scales,
-    const tinytensor::Tensor& screens,
+    photara_tensor::Tensor& log_scales,
+    const photara_tensor::Tensor& screens,
     const float screen_threshold,
     const float hardness);
 } // namespace photara::splat::detail::vulkan_backend
 
 namespace photara::splat::detail::vulkan_backend {
-tinytensor::Tensor pam_field_gradients(
+photara_tensor::Tensor pam_field_gradients(
     const PamGpuField& field,
-    const tinytensor::Tensor& points,
+    const photara_tensor::Tensor& points,
     unsigned neighbors);
 
 void pam_refine_points(
     const PamGpuField& field,
-    tinytensor::Tensor& points,
-    const tinytensor::Tensor& occupancy,
+    photara_tensor::Tensor& points,
+    const photara_tensor::Tensor& occupancy,
     unsigned neighbors,
     float iso_value,
     float minimum_gradient_norm_squared,
@@ -135,13 +135,13 @@ void pam_refine_points(
 } // namespace photara::splat::detail::vulkan_backend
 
 namespace photara::splat::detail::vulkan_backend {
-void sh_adam_quant_select_rows(ShAdamQuant& state, const tinytensor::Tensor& indices);
+void sh_adam_quant_select_rows(ShAdamQuant& state, const photara_tensor::Tensor& indices);
 
-void sh_adam_quant_zero_rows(ShAdamQuant& state, const tinytensor::Tensor& indices);
+void sh_adam_quant_zero_rows(ShAdamQuant& state, const photara_tensor::Tensor& indices);
 
 void sh_adam_quant_step(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     ShAdamQuant& state,
     const int active_stride,
     const float learning_rate,

@@ -2201,22 +2201,22 @@ __global__ void reset_opacity_kernel(
 } // namespace
 
 DecodedTrainingPixels cuda_backend::decode_packed_training_pixels(
-    const tinytensor::Tensor& packed,
+    const photara_tensor::Tensor& packed,
     const std::uint32_t width,
     const std::uint32_t height,
     const bool decode_mask,
     const bool decode_gray) {
     const std::size_t pixels = static_cast<std::size_t>(width) * height;
-    if (!packed.is_valid() || packed.device() != tinytensor::Device::CUDA ||
-        packed.dtype() != tinytensor::DataType::Int32 || !packed.is_contiguous() ||
+    if (!packed.is_valid() || packed.device() != photara_tensor::Device::CUDA ||
+        packed.dtype() != photara_tensor::DataType::Int32 || !packed.is_contiguous() ||
         packed.numel() != pixels)
         throw std::invalid_argument("Invalid CUDA packed training image");
     DecodedTrainingPixels result{
-        tinytensor::Tensor::empty({std::size_t{3}, height, width}, tinytensor::Device::CUDA),
-        decode_gray ? tinytensor::Tensor::empty({height, width}, tinytensor::Device::CUDA)
-                    : tinytensor::Tensor::zeros({std::size_t{1}}, tinytensor::Device::CUDA),
-        decode_mask ? tinytensor::Tensor::empty({height, width}, tinytensor::Device::CUDA)
-                    : tinytensor::Tensor::zeros({std::size_t{1}}, tinytensor::Device::CUDA)};
+        photara_tensor::Tensor::empty({std::size_t{3}, height, width}, photara_tensor::Device::CUDA),
+        decode_gray ? photara_tensor::Tensor::empty({height, width}, photara_tensor::Device::CUDA)
+                    : photara_tensor::Tensor::zeros({std::size_t{1}}, photara_tensor::Device::CUDA),
+        decode_mask ? photara_tensor::Tensor::empty({height, width}, photara_tensor::Device::CUDA)
+                    : photara_tensor::Tensor::zeros({std::size_t{1}}, photara_tensor::Device::CUDA)};
     if (pixels == 0)
         return result;
     unpack_training_pixels_kernel<<<(pixels + k_threads - 1) / k_threads, k_threads>>>(
@@ -2227,15 +2227,15 @@ DecodedTrainingPixels cuda_backend::decode_packed_training_pixels(
     return result;
 }
 
-tinytensor::Tensor cuda_backend::decode_packed_training_normals(
-    const tinytensor::Tensor& packed,
+photara_tensor::Tensor cuda_backend::decode_packed_training_normals(
+    const photara_tensor::Tensor& packed,
     std::uint32_t width,
     std::uint32_t height) {
     const std::size_t pixels = std::size_t(width) * height;
-    if (packed.device() != tinytensor::Device::CUDA ||
-        packed.dtype() != tinytensor::DataType::Int32 || !packed.is_contiguous() || packed.numel() != pixels)
+    if (packed.device() != photara_tensor::Device::CUDA ||
+        packed.dtype() != photara_tensor::DataType::Int32 || !packed.is_contiguous() || packed.numel() != pixels)
         throw std::invalid_argument("Invalid CUDA packed normal image");
-    auto result = tinytensor::Tensor::empty({std::size_t{3}, height, width}, tinytensor::Device::CUDA);
+    auto result = photara_tensor::Tensor::empty({std::size_t{3}, height, width}, photara_tensor::Device::CUDA);
     if (pixels)
         unpack_training_normals_kernel<<<(pixels + k_threads - 1) / k_threads, k_threads>>>(
             reinterpret_cast<const unsigned*>(packed.ptr<int>()), result.ptr<float>(), pixels);
@@ -2244,24 +2244,24 @@ tinytensor::Tensor cuda_backend::decode_packed_training_normals(
 }
 
 std::array<float, 6> cuda_backend::percentile_bounds(
-    const tinytensor::Tensor& means,
+    const photara_tensor::Tensor& means,
     const float percentile) {
 
     const std::size_t count = means.shape()[0];
     if (count == 0)
         return {-1.F, -1.F, -1.F, 1.F, 1.F, 1.F};
 
-    auto axes = tinytensor::Tensor::empty({3, count}, tinytensor::Device::CUDA);
-    auto sorted = tinytensor::Tensor::empty({3, count}, tinytensor::Device::CUDA);
-    auto bounds = tinytensor::Tensor::empty({6}, tinytensor::Device::CUDA);
+    auto axes = photara_tensor::Tensor::empty({3, count}, photara_tensor::Device::CUDA);
+    auto sorted = photara_tensor::Tensor::empty({3, count}, photara_tensor::Device::CUDA);
+    auto bounds = photara_tensor::Tensor::empty({6}, photara_tensor::Device::CUDA);
     std::size_t scratch_bytes{};
     check_cuda(
         cub::DeviceRadixSort::SortKeys(
             nullptr, scratch_bytes, axes.ptr<float>(), sorted.ptr<float>(),
             static_cast<int>(count)),
         "size coordinate sort scratch");
-    auto scratch = tinytensor::Tensor::empty(
-        {scratch_bytes}, tinytensor::Device::CUDA, tinytensor::DataType::UInt8);
+    auto scratch = photara_tensor::Tensor::empty(
+        {scratch_bytes}, photara_tensor::Device::CUDA, photara_tensor::DataType::UInt8);
     pack_finite_coordinate_axes<<<(count + k_threads - 1) / k_threads, k_threads>>>(
         means.ptr<float>(), axes.ptr<float>(), count);
     check_cuda(cudaGetLastError(), "pack coordinate axes");
@@ -2284,9 +2284,9 @@ std::array<float, 6> cuda_backend::percentile_bounds(
 ActivatedParameters cuda_backend::activate_parameters(const GaussianModel& model) {
     const std::size_t count = model.size();
     ActivatedParameters result{
-        tinytensor::Tensor::empty({count, 3}, tinytensor::Device::CUDA),
-        tinytensor::Tensor::empty({count, 4}, tinytensor::Device::CUDA),
-        tinytensor::Tensor::empty({count, 1}, tinytensor::Device::CUDA)};
+        photara_tensor::Tensor::empty({count, 3}, photara_tensor::Device::CUDA),
+        photara_tensor::Tensor::empty({count, 4}, photara_tensor::Device::CUDA),
+        photara_tensor::Tensor::empty({count, 1}, photara_tensor::Device::CUDA)};
     if (count == 0)
         return result;
     activate_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
@@ -2299,15 +2299,15 @@ ActivatedParameters cuda_backend::activate_parameters(const GaussianModel& model
     return result;
 }
 
-tinytensor::Tensor cuda_backend::normal_features_to_normals(
-    const tinytensor::Tensor& normal_features) {
-    if (!normal_features.is_valid() || normal_features.device() != tinytensor::Device::CUDA ||
-        normal_features.dtype() != tinytensor::DataType::Float32 ||
+photara_tensor::Tensor cuda_backend::normal_features_to_normals(
+    const photara_tensor::Tensor& normal_features) {
+    if (!normal_features.is_valid() || normal_features.device() != photara_tensor::Device::CUDA ||
+        normal_features.dtype() != photara_tensor::DataType::Float32 ||
         !normal_features.is_contiguous() || normal_features.shape().rank() != 2 ||
         normal_features.shape()[1] != 4)
         throw std::invalid_argument("GGGS normal features must be contiguous CUDA float32 [N,4]");
     const std::size_t count = normal_features.shape()[0];
-    auto normals = tinytensor::Tensor::zeros({count, std::size_t{3}}, tinytensor::Device::CUDA);
+    auto normals = photara_tensor::Tensor::zeros({count, std::size_t{3}}, photara_tensor::Device::CUDA);
     if (count != 0)
         normal_features_forward_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
             normal_features.ptr<float>(), normals.ptr<float>(), count);
@@ -2315,14 +2315,14 @@ tinytensor::Tensor cuda_backend::normal_features_to_normals(
     return normals;
 }
 
-tinytensor::Tensor cuda_backend::normal_features_backward(
-    const tinytensor::Tensor& normal_features,
-    const tinytensor::Tensor& grad_normals) {
+photara_tensor::Tensor cuda_backend::normal_features_backward(
+    const photara_tensor::Tensor& normal_features,
+    const photara_tensor::Tensor& grad_normals) {
     if (!grad_normals.is_valid() || grad_normals.shape().rank() != 2 ||
         grad_normals.shape()[0] != normal_features.shape()[0] || grad_normals.shape()[1] != 3)
         throw std::invalid_argument("GGGS normal gradient must have shape [N,3]");
     const std::size_t count = normal_features.shape()[0];
-    auto result = tinytensor::Tensor::zeros_like(normal_features);
+    auto result = photara_tensor::Tensor::zeros_like(normal_features);
     if (count != 0)
         normal_features_backward_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
             normal_features.ptr<float>(), grad_normals.ptr<float>(), result.ptr<float>(), count);
@@ -2334,8 +2334,8 @@ void cuda_backend::bake_3d_filter(GaussianModel& model) {
     if (!model.filter_3d.is_valid())
         return;
     const std::size_t count = model.size();
-    if (model.filter_3d.device() != tinytensor::Device::CUDA ||
-        model.filter_3d.dtype() != tinytensor::DataType::Float32 ||
+    if (model.filter_3d.device() != photara_tensor::Device::CUDA ||
+        model.filter_3d.dtype() != photara_tensor::DataType::Float32 ||
         model.filter_3d.shape().rank() != 2 || model.filter_3d.shape()[0] != count ||
         model.filter_3d.shape()[1] != 1)
         throw std::invalid_argument("GGGS 3D filter must be CUDA float32 shaped [N,1]");
@@ -2411,7 +2411,7 @@ AdcPlusPruneResult cuda_backend::adc_plus_prune(
                 cudaMemcpyHostToDevice),
             "upload ADC+ fallback keep mask");
     }
-    auto keep_indices = keep.nonzero().squeeze(1).to(tinytensor::DataType::Int32);
+    auto keep_indices = keep.nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
     return {std::move(keep_indices), std::move(opacities), count - retained};
 }
 
@@ -2423,9 +2423,9 @@ PruneMasks cuda_backend::prune_masks(
     const std::size_t count = model.size();
     const auto device = model.means.device();
     PruneMasks masks{
-        tinytensor::Tensor::zeros_bool({count}, device),
-        tinytensor::Tensor::zeros_bool({count}, device),
-        tinytensor::Tensor::empty({count}, device)};
+        photara_tensor::Tensor::zeros_bool({count}, device),
+        photara_tensor::Tensor::zeros_bool({count}, device),
+        photara_tensor::Tensor::empty({count}, device)};
     if (count == 0)
         return masks;
 
@@ -2439,21 +2439,21 @@ PruneMasks cuda_backend::prune_masks(
     return masks;
 }
 
-tinytensor::Tensor cuda_backend::compute_3d_filter(
-    const tinytensor::Tensor& means,
+photara_tensor::Tensor cuda_backend::compute_3d_filter(
+    const photara_tensor::Tensor& means,
     const std::vector<Camera>& cameras,
     const float minimum_scale_factor) {
 
-    if (!means.is_valid() || means.device() != tinytensor::Device::CUDA ||
-        means.dtype() != tinytensor::DataType::Float32 || means.shape().rank() != 2 ||
+    if (!means.is_valid() || means.device() != photara_tensor::Device::CUDA ||
+        means.dtype() != photara_tensor::DataType::Float32 || means.shape().rank() != 2 ||
         means.shape()[1] != 3)
         throw std::invalid_argument("GGGS 3D filter requires CUDA float32 means shaped [N,3]");
     if (cameras.empty())
         throw std::invalid_argument("GGGS 3D filter requires at least one camera");
     const std::size_t count = means.shape()[0];
     if (count == 0)
-        return tinytensor::Tensor::empty(
-            {std::size_t{0}, std::size_t{1}}, tinytensor::Device::CUDA);
+        return photara_tensor::Tensor::empty(
+            {std::size_t{0}, std::size_t{1}}, photara_tensor::Device::CUDA);
     std::vector<float> packed(cameras.size() * 17);
     for (std::size_t view = 0; view < cameras.size(); ++view) {
         const Camera& camera = cameras[view];
@@ -2462,12 +2462,12 @@ tinytensor::Tensor cuda_backend::compute_3d_filter(
             packed.begin() + static_cast<std::ptrdiff_t>(17 * view));
         packed[17 * view + 16] = camera.fx;
     }
-    const auto camera_tensor = tinytensor::Tensor::from_vector(
-        packed, {cameras.size(), std::size_t{17}}, tinytensor::Device::CUDA);
+    const auto camera_tensor = photara_tensor::Tensor::from_vector(
+        packed, {cameras.size(), std::size_t{17}}, photara_tensor::Device::CUDA);
     auto result =
-        tinytensor::Tensor::empty({means.shape()[0], std::size_t{1}}, tinytensor::Device::CUDA);
-    auto maximum_bits = tinytensor::Tensor::zeros(
-        {std::size_t{1}}, tinytensor::Device::CUDA, tinytensor::DataType::Int32);
+        photara_tensor::Tensor::empty({means.shape()[0], std::size_t{1}}, photara_tensor::Device::CUDA);
+    auto maximum_bits = photara_tensor::Tensor::zeros(
+        {std::size_t{1}}, photara_tensor::Device::CUDA, photara_tensor::DataType::Int32);
     compute_3d_filter_distance_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
         means.ptr<float>(), camera_tensor.ptr<float>(), count, cameras.size(), result.ptr<float>(),
         reinterpret_cast<unsigned*>(maximum_bits.data_ptr()));
@@ -2480,16 +2480,16 @@ tinytensor::Tensor cuda_backend::compute_3d_filter(
 }
 
 MultiViewLoss cuda_backend::add_multi_view_loss(
-    const tinytensor::Tensor& sampled_neighbour_points,
-    const tinytensor::Tensor& sampled_inside,
+    const photara_tensor::Tensor& sampled_neighbour_points,
+    const photara_tensor::Tensor& sampled_inside,
     const RenderResult& reference_render,
     const TrainingView& reference,
     const TrainingView& neighbour,
     const TrainingOptions& options,
     LossGradients& gradients,
-    tinytensor::Tensor& grad_sampled_points,
+    photara_tensor::Tensor& grad_sampled_points,
     const bool collect_scalar_terms,
-    tinytensor::Tensor* stability_accumulator) {
+    photara_tensor::Tensor* stability_accumulator) {
     const std::size_t pixels =
         static_cast<std::size_t>(reference.camera.width) * reference.camera.height;
     if (pixels == 0 ||
@@ -2517,11 +2517,11 @@ MultiViewLoss cuda_backend::add_multi_view_loss(
             transform[9 + row] -= transform[3 * row + column] * tr[column];
     }
     const auto transform_tensor =
-        tinytensor::Tensor::from_vector(transform, {std::size_t{12}}, tinytensor::Device::CUDA);
-    grad_sampled_points = tinytensor::Tensor::zeros_like(sampled_neighbour_points);
-    auto ncc_depth = tinytensor::Tensor::zeros_like(reference_render.median_depth);
-    auto ncc_normal = tinytensor::Tensor::zeros_like(reference_render.normal);
-    auto terms = tinytensor::Tensor::zeros({std::size_t{5}}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::from_vector(transform, {std::size_t{12}}, photara_tensor::Device::CUDA);
+    grad_sampled_points = photara_tensor::Tensor::zeros_like(sampled_neighbour_points);
+    auto ncc_depth = photara_tensor::Tensor::zeros_like(reference_render.median_depth);
+    auto ncc_normal = photara_tensor::Tensor::zeros_like(reference_render.normal);
+    auto terms = photara_tensor::Tensor::zeros({std::size_t{5}}, photara_tensor::Device::CUDA);
     const bool enable_ncc = options.multi_view_ncc_weight > 0.F;
     const bool count_geometry_candidates = collect_scalar_terms || stability_accumulator != nullptr;
     const dim3 multi_view_block{k_multi_view_block_x, k_multi_view_block_y};
@@ -2542,8 +2542,8 @@ MultiViewLoss cuda_backend::add_multi_view_loss(
         terms.ptr<float>(), pixels);
     check_cuda(cudaGetLastError(), "compute GGGS multi-view loss");
     if (stability_accumulator != nullptr) {
-        if (stability_accumulator->device() != tinytensor::Device::CUDA ||
-            stability_accumulator->dtype() != tinytensor::DataType::Float32 ||
+        if (stability_accumulator->device() != photara_tensor::Device::CUDA ||
+            stability_accumulator->dtype() != photara_tensor::DataType::Float32 ||
             stability_accumulator->numel() != 3)
             throw std::invalid_argument("GGGS stability accumulator must be CUDA float32[3]");
         accumulate_multi_view_stability_kernel<<<1, 1>>>(
@@ -2574,8 +2574,8 @@ GeometryDistributionSummary cuda_backend::summarize_geometry_distribution(
     const std::size_t count = model.size();
     if (count == 0)
         return summary;
-    auto terms = tinytensor::Tensor::zeros(
-        {static_cast<std::size_t>(k_geometry_summary_terms)}, tinytensor::Device::CUDA);
+    auto terms = photara_tensor::Tensor::zeros(
+        {static_cast<std::size_t>(k_geometry_summary_terms)}, photara_tensor::Device::CUDA);
     const std::size_t required_blocks = (count + k_threads - 1) / k_threads;
     const unsigned blocks = static_cast<unsigned>(std::min<std::size_t>(required_blocks, 1024));
     geometry_distribution_summary_kernel<<<blocks, k_threads>>>(
@@ -2602,24 +2602,24 @@ GeometryDistributionSummary cuda_backend::summarize_geometry_distribution(
 }
 
 OpacityProgressStats cuda_backend::summarize_opacity_progress(
-    const tinytensor::Tensor& opacity_logits,
-    const tinytensor::Tensor& opacity_gradients) {
+    const photara_tensor::Tensor& opacity_logits,
+    const photara_tensor::Tensor& opacity_gradients) {
     OpacityProgressStats stats;
     if (!opacity_logits.is_valid() || !opacity_gradients.is_valid())
         return stats;
     const std::size_t count = opacity_logits.numel();
     if (count == 0)
         return stats;
-    if (opacity_logits.device() != tinytensor::Device::CUDA ||
-        opacity_gradients.device() != tinytensor::Device::CUDA ||
-        opacity_logits.dtype() != tinytensor::DataType::Float32 ||
-        opacity_gradients.dtype() != tinytensor::DataType::Float32)
+    if (opacity_logits.device() != photara_tensor::Device::CUDA ||
+        opacity_gradients.device() != photara_tensor::Device::CUDA ||
+        opacity_logits.dtype() != photara_tensor::DataType::Float32 ||
+        opacity_gradients.dtype() != photara_tensor::DataType::Float32)
         throw std::invalid_argument("opacity progress summary requires CUDA float32 tensors");
     if (opacity_gradients.numel() != count)
         throw std::invalid_argument("opacity progress summary requires matching logit and "
                                     "gradient counts");
-    auto terms = tinytensor::Tensor::zeros(
-        {static_cast<std::size_t>(k_opacity_progress_terms)}, tinytensor::Device::CUDA);
+    auto terms = photara_tensor::Tensor::zeros(
+        {static_cast<std::size_t>(k_opacity_progress_terms)}, photara_tensor::Device::CUDA);
     const std::size_t required_blocks = (count + k_threads - 1) / k_threads;
     const unsigned blocks = static_cast<unsigned>(std::min<std::size_t>(required_blocks, 1024));
     opacity_progress_summary_kernel<<<blocks, k_threads>>>(
@@ -2633,14 +2633,14 @@ OpacityProgressStats cuda_backend::summarize_opacity_progress(
     return stats;
 }
 
-tinytensor::Tensor cuda_backend::unproject_depth_to_world(
-    const tinytensor::Tensor& depth,
+photara_tensor::Tensor cuda_backend::unproject_depth_to_world(
+    const photara_tensor::Tensor& depth,
     const Camera& camera) {
 
     const std::size_t pixels = static_cast<std::size_t>(camera.width) * camera.height;
     if (depth.numel() != pixels)
         throw std::invalid_argument("GGGS depth unprojection shape does not match camera");
-    auto result = tinytensor::Tensor::empty({pixels, std::size_t{3}}, tinytensor::Device::CUDA);
+    auto result = photara_tensor::Tensor::empty({pixels, std::size_t{3}}, photara_tensor::Device::CUDA);
     unproject_depth_to_world_kernel<<<(pixels + k_threads - 1) / k_threads, k_threads>>>(
         depth.ptr<float>(), result.ptr<float>(), camera, pixels);
     check_cuda(cudaGetLastError(), "unproject GGGS reference depth");
@@ -2649,7 +2649,7 @@ tinytensor::Tensor cuda_backend::unproject_depth_to_world(
 
 void cuda_backend::add_sample_depth_point_gradients(
     const Camera& reference_camera,
-    const tinytensor::Tensor& grad_world_points,
+    const photara_tensor::Tensor& grad_world_points,
     LossGradients& image_gradients) {
 
     const std::size_t pixels =
@@ -2664,7 +2664,7 @@ void cuda_backend::add_sample_depth_model_gradients(
     const DepthSampleGradients& sample_gradients,
     ModelGradients& model_gradients) {
 
-    const auto add = [](tinytensor::Tensor& target, const tinytensor::Tensor& source) {
+    const auto add = [](photara_tensor::Tensor& target, const photara_tensor::Tensor& source) {
         const std::size_t count = target.numel();
         add_tensor_in_place_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
             target.ptr<float>(), source.ptr<float>(), count);
@@ -2680,8 +2680,8 @@ void cuda_backend::add_model_gradients(
     const ModelGradients& source,
     ModelGradients& destination,
     const bool include_refine_weight) {
-    const auto add = [](const tinytensor::Tensor& source_tensor,
-                        tinytensor::Tensor& destination_tensor) {
+    const auto add = [](const photara_tensor::Tensor& source_tensor,
+                        photara_tensor::Tensor& destination_tensor) {
         if (!source_tensor.is_valid())
             return;
         if (!destination_tensor.is_valid() || destination_tensor.shape() != source_tensor.shape())
@@ -2704,17 +2704,17 @@ void cuda_backend::add_model_gradients(
 void cuda_backend::chain_parameter_gradients(
     const GaussianModel& model,
     const ActivatedParameters& activated,
-    const tinytensor::Tensor& grad_scales,
-    const tinytensor::Tensor& grad_quaternions,
-    const tinytensor::Tensor& grad_opacities,
+    const photara_tensor::Tensor& grad_scales,
+    const photara_tensor::Tensor& grad_quaternions,
+    const photara_tensor::Tensor& grad_opacities,
     ModelGradients& gradients) {
     const std::size_t count = model.size();
     gradients.log_scales =
-        tinytensor::Tensor::empty(model.log_scales.shape(), model.log_scales.device());
+        photara_tensor::Tensor::empty(model.log_scales.shape(), model.log_scales.device());
     gradients.quaternions =
-        tinytensor::Tensor::empty(model.quaternions.shape(), model.quaternions.device());
+        photara_tensor::Tensor::empty(model.quaternions.shape(), model.quaternions.device());
     gradients.opacity_logits =
-        tinytensor::Tensor::empty(model.opacity_logits.shape(), model.opacity_logits.device());
+        photara_tensor::Tensor::empty(model.opacity_logits.shape(), model.opacity_logits.device());
     if (count == 0)
         return;
     chain_gradient_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
@@ -2749,15 +2749,15 @@ LossGradients cuda_backend::compute_training_loss(
         (prior_normal_weight > 0.F && target.normal.numel() != 3 * pixels))
         throw std::invalid_argument("Missing or mismatched CUDA AI prior maps");
     LossGradients result;
-    result.color = tinytensor::Tensor::empty({3, height, width}, tinytensor::Device::CUDA);
-    result.alpha = tinytensor::Tensor::empty({height, width}, tinytensor::Device::CUDA);
+    result.color = photara_tensor::Tensor::empty({3, height, width}, photara_tensor::Device::CUDA);
+    result.alpha = photara_tensor::Tensor::empty({height, width}, photara_tensor::Device::CUDA);
     if (need_geometry_gradients) {
-        result.depth = tinytensor::Tensor::empty({height, width}, tinytensor::Device::CUDA);
-        result.normal = tinytensor::Tensor::empty({3, height, width}, tinytensor::Device::CUDA);
+        result.depth = photara_tensor::Tensor::empty({height, width}, photara_tensor::Device::CUDA);
+        result.normal = photara_tensor::Tensor::empty({3, height, width}, photara_tensor::Device::CUDA);
     }
-    tinytensor::Tensor terms;
+    photara_tensor::Tensor terms;
     if (collect_scalar_terms)
-        terms = tinytensor::Tensor::zeros({4}, tinytensor::Device::CUDA);
+        terms = photara_tensor::Tensor::zeros({4}, photara_tensor::Device::CUDA);
     const bool mask_enabled = target.has_mask && (options.use_mask || target.mask_is_validity);
     const bool use_fused_photometric = target.camera.width > 10 && target.camera.height > 10;
     const float ssim_weight = std::clamp(options.ssim_weight, 0.F, 1.F);
@@ -2827,14 +2827,14 @@ LossGradients cuda_backend::compute_normal_field_loss(
     const float weight,
     const bool collect_scalar_terms) {
     LossGradients result{
-        tinytensor::Tensor::zeros_like(rendered.color),
-        tinytensor::Tensor::zeros_like(rendered.alpha),
-        tinytensor::Tensor::zeros_like(rendered.median_depth),
-        tinytensor::Tensor::zeros_like(rendered.normal)};
+        photara_tensor::Tensor::zeros_like(rendered.color),
+        photara_tensor::Tensor::zeros_like(rendered.alpha),
+        photara_tensor::Tensor::zeros_like(rendered.median_depth),
+        photara_tensor::Tensor::zeros_like(rendered.normal)};
     const std::size_t pixels = static_cast<std::size_t>(camera.width) * camera.height;
-    tinytensor::Tensor terms;
+    photara_tensor::Tensor terms;
     if (collect_scalar_terms)
-        terms = tinytensor::Tensor::zeros({4}, tinytensor::Device::CUDA);
+        terms = photara_tensor::Tensor::zeros({4}, photara_tensor::Device::CUDA);
     if (pixels != 0 && weight > 0.F) {
         if (camera.model == CameraModel::pinhole) {
         normal_field_consistency_kernel<<<(pixels + k_threads - 1) / k_threads, k_threads>>>(
@@ -2861,8 +2861,8 @@ LossGradients cuda_backend::compute_normal_field_loss(
 }
 
 void cuda_backend::adam_step_cuda(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     const float learning_rate,
     const unsigned step,
@@ -2885,7 +2885,7 @@ void cuda_backend::adam_step_cuda(
 }
 
 void cuda_backend::zero_adam_rows(
-    const tinytensor::Tensor& indices,
+    const photara_tensor::Tensor& indices,
     const std::array<AdamState*, 6>& states) {
     if (indices.numel() == 0)
         return;
@@ -2895,7 +2895,7 @@ void cuda_backend::zero_adam_rows(
     for (int i = 0; i < 6; ++i) {
         if (!states[i])
             continue;
-        tinytensor::Tensor* tensors[] = {&states[i]->first, &states[i]->second};
+        photara_tensor::Tensor* tensors[] = {&states[i]->first, &states[i]->second};
         for (int m = 0; m < 2; ++m) {
             auto& t = *tensors[m];
             if (!t.is_valid() || t.numel() == 0)
@@ -2929,7 +2929,7 @@ void cuda_backend::adam_step_structure_cuda(
     float maximum_log_scale) {
     if (model.size() == 0)
         return;
-    const auto group = [](tinytensor::Tensor& p, const tinytensor::Tensor& g, AdamState& state,
+    const auto group = [](photara_tensor::Tensor& p, const photara_tensor::Tensor& g, AdamState& state,
                           float lr, float low, float high) {
         return AdamGroup{p.ptr<float>(),
                          g.ptr<float>(),
@@ -2957,8 +2957,8 @@ void cuda_backend::adam_step_structure_cuda(
 }
 
 void cuda_backend::adam_step_reduced_second_cuda(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     const float learning_rate,
     const unsigned step,
@@ -2984,8 +2984,8 @@ void cuda_backend::adam_step_reduced_second_cuda(
 }
 
 void cuda_backend::adam_step_active_prefix_cuda(
-    tinytensor::Tensor& parameter,
-    const tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& parameter,
+    const photara_tensor::Tensor& gradient,
     AdamState& state,
     const float learning_rate,
     const unsigned step,
@@ -3026,8 +3026,8 @@ void cuda_backend::adam_step_active_prefix_cuda(
 }
 
 void cuda_backend::add_sh_regularization(
-    const tinytensor::Tensor& sh,
-    tinytensor::Tensor& gradient,
+    const photara_tensor::Tensor& sh,
+    photara_tensor::Tensor& gradient,
     const float weight) {
     if (!(weight > 0.F) || sh.numel() == 0 || sh.shape()[1] <= 1)
         return;
@@ -3059,14 +3059,14 @@ void cuda_backend::add_geometry_regularization(
 }
 
 void cuda_backend::accumulate_densification_stats_cuda(
-    const tinytensor::Tensor& refine_weight,
-    const tinytensor::Tensor& visibility,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& refine_weight,
+    const photara_tensor::Tensor& visibility,
+    const photara_tensor::Tensor& radii,
     DensificationStats& stats,
     const AdcStatsOptions& options,
-    const tinytensor::Tensor& geometry_gradient,
-    const tinytensor::Tensor& image_error,
-    const tinytensor::Tensor& normalized_size) {
+    const photara_tensor::Tensor& geometry_gradient,
+    const photara_tensor::Tensor& image_error,
+    const photara_tensor::Tensor& normalized_size) {
     const auto count = options.count;
     accumulate_densification_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
         refine_weight.ptr<float>(), visibility.ptr<float>(), radii.ptr<int>(),
@@ -3082,13 +3082,13 @@ void cuda_backend::accumulate_densification_stats_cuda(
     check_cuda(cudaGetLastError(), "accumulate GGGS densification stats");
 }
 
-tinytensor::Tensor cuda_backend::panorama_densification_sizes(
+photara_tensor::Tensor cuda_backend::panorama_densification_sizes(
     const GaussianModel& model,
     const std::array<float, 3>& camera_position,
     const float screen_threshold,
     const float scale_modifier) {
     const auto device = model.means.device();
-    auto sizes = tinytensor::Tensor::empty({model.size()}, device);
+    auto sizes = photara_tensor::Tensor::empty({model.size()}, device);
     if (model.size() == 0)
         return sizes;
     constexpr float k_angular_threshold_radians = 30.F * CUDART_PI_F / 180.F;
@@ -3105,9 +3105,9 @@ tinytensor::Tensor cuda_backend::panorama_densification_sizes(
 void cuda_backend::split_gaussians(
     GaussianModel& parents,
     GaussianModel& children,
-    const tinytensor::Tensor& parent_indices,
-    const tinytensor::Tensor& random_samples,
-    const tinytensor::Tensor& screen_sizes,
+    const photara_tensor::Tensor& parent_indices,
+    const photara_tensor::Tensor& random_samples,
+    const photara_tensor::Tensor& screen_sizes,
     const SplitMode mode,
     const float minimum_opacity,
     const float split_at_screen_size,
@@ -3173,8 +3173,8 @@ __global__ void relocate_long_axis_kernel(
 
 void cuda_backend::relocate_long_axis(
     GaussianModel& model,
-    const tinytensor::Tensor& parent_indices,
-    const tinytensor::Tensor& destination_indices,
+    const photara_tensor::Tensor& parent_indices,
+    const photara_tensor::Tensor& destination_indices,
     const float split_opacity_k) {
     const std::size_t count = parent_indices.numel();
     if (count == 0 || destination_indices.numel() != count)
@@ -3188,7 +3188,7 @@ void cuda_backend::relocate_long_axis(
 
 void cuda_backend::inject_emc_noise(
     GaussianModel& model,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& radii,
     const float scaler,
     const unsigned seed) {
     if (model.size() == 0 || !radii.is_valid() || radii.numel() != model.size() || !(scaler > 0.F))
@@ -3370,7 +3370,7 @@ __global__ void apply_oversize_penalty_kernel(
 
 void cuda_backend::apply_oversize_penalty(
     GaussianModel& model,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& radii,
     const float inverse_resolution,
     const float screen_limit,
     const float penalty,
@@ -3399,12 +3399,12 @@ void cuda_backend::apply_adc_decay(
     check_cuda(cudaGetLastError(), "decay ADC Gaussian parameters");
 }
 
-tinytensor::Tensor cuda_backend::adc_plus_footprint_weights(
-    const tinytensor::Tensor& gradients,
-    const tinytensor::Tensor& screens) {
+photara_tensor::Tensor cuda_backend::adc_plus_footprint_weights(
+    const photara_tensor::Tensor& gradients,
+    const photara_tensor::Tensor& screens) {
     const std::size_t count = gradients.numel();
     auto weights =
-        tinytensor::Tensor::empty({count == 0 ? std::size_t{1} : count}, tinytensor::Device::CUDA);
+        photara_tensor::Tensor::empty({count == 0 ? std::size_t{1} : count}, photara_tensor::Device::CUDA);
     if (count == 0)
         return weights;
     const bool screens_valid = screens.is_valid() && screens.numel() == count;
@@ -3418,8 +3418,8 @@ tinytensor::Tensor cuda_backend::adc_plus_footprint_weights(
 
 void cuda_backend::inject_adc_noise_cuda(
     GaussianModel& model,
-    const tinytensor::Tensor& visibility,
-    const tinytensor::Tensor& radii,
+    const photara_tensor::Tensor& visibility,
+    const photara_tensor::Tensor& radii,
     const AdcNoiseOptions& options) {
     if (options.revised) {
         inject_revised_noise_kernel<<<(model.size() + k_threads - 1) / k_threads, k_threads>>>(
@@ -3436,10 +3436,10 @@ void cuda_backend::inject_adc_noise_cuda(
     check_cuda(cudaGetLastError(), "inject ADC exploration noise");
 }
 
-tinytensor::Tensor cuda_backend::compute_ssim_cs_error_map(
-    const tinytensor::Tensor& prediction,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+photara_tensor::Tensor cuda_backend::compute_ssim_cs_error_map(
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     const bool mask_enabled,
     const float power) {
     if (!prediction.is_valid() || prediction.shape().rank() != 3)
@@ -3448,9 +3448,9 @@ tinytensor::Tensor cuda_backend::compute_ssim_cs_error_map(
     const int height = static_cast<int>(prediction.shape()[1]);
     const int width = static_cast<int>(prediction.shape()[2]);
     const int pixels = height * width;
-    auto error = tinytensor::Tensor::zeros(
+    auto error = photara_tensor::Tensor::zeros(
         {static_cast<std::size_t>(height), static_cast<std::size_t>(width)},
-        tinytensor::Device::CUDA);
+        photara_tensor::Device::CUDA);
     if (pixels == 0 || channels < 3)
         return error;
     const float* mask_ptr = mask_enabled && mask.is_valid() ? mask.ptr<float>() : nullptr;
@@ -3469,13 +3469,13 @@ tinytensor::Tensor cuda_backend::compute_ssim_cs_error_map(
     return error;
 }
 
-tinytensor::Tensor cuda_backend::scatter_error_map_to_gaussians(
-    const tinytensor::Tensor& error_hw,
+photara_tensor::Tensor cuda_backend::scatter_error_map_to_gaussians(
+    const photara_tensor::Tensor& error_hw,
     const float* mean2d,
-    const tinytensor::Tensor& radii,
-    const tinytensor::Tensor& visibility) {
+    const photara_tensor::Tensor& radii,
+    const photara_tensor::Tensor& visibility) {
     const std::size_t count = radii.numel();
-    auto scores = tinytensor::Tensor::zeros({count}, tinytensor::Device::CUDA);
+    auto scores = photara_tensor::Tensor::zeros({count}, photara_tensor::Device::CUDA);
     if (count == 0 || !error_hw.is_valid() || error_hw.shape().rank() != 2)
         return scores;
     const int height = static_cast<int>(error_hw.shape()[0]);
@@ -3487,11 +3487,11 @@ tinytensor::Tensor cuda_backend::scatter_error_map_to_gaussians(
     return scores;
 }
 
-tinytensor::Tensor cuda_backend::densify_avg_scores(
-    const tinytensor::Tensor& numerator,
-    const tinytensor::Tensor& denominator) {
+photara_tensor::Tensor cuda_backend::densify_avg_scores(
+    const photara_tensor::Tensor& numerator,
+    const photara_tensor::Tensor& denominator) {
     const std::size_t n = numerator.numel();
-    auto out = tinytensor::Tensor::zeros({n}, tinytensor::Device::CUDA);
+    auto out = photara_tensor::Tensor::zeros({n}, photara_tensor::Device::CUDA);
     if (n == 0 || !denominator.is_valid() || denominator.numel() != n)
         return out;
     densify_avg_scores_kernel<<<(n + k_threads - 1) / k_threads, k_threads>>>(
@@ -3500,13 +3500,13 @@ tinytensor::Tensor cuda_backend::densify_avg_scores(
     return out;
 }
 
-tinytensor::Tensor cuda_backend::densify_oversize_weights(
-    const tinytensor::Tensor& scores,
-    const tinytensor::Tensor& screens,
+photara_tensor::Tensor cuda_backend::densify_oversize_weights(
+    const photara_tensor::Tensor& scores,
+    const photara_tensor::Tensor& screens,
     const float screen_threshold,
     const float blend) {
     const std::size_t n = scores.numel();
-    auto weights = tinytensor::Tensor::zeros({n}, tinytensor::Device::CUDA);
+    auto weights = photara_tensor::Tensor::zeros({n}, photara_tensor::Device::CUDA);
     if (n == 0)
         return weights;
     densify_oversize_weights_kernel<<<(n + k_threads - 1) / k_threads, k_threads>>>(
@@ -3517,8 +3517,8 @@ tinytensor::Tensor cuda_backend::densify_oversize_weights(
 }
 
 void cuda_backend::clip_log_scale_by_screen(
-    tinytensor::Tensor& log_scales,
-    const tinytensor::Tensor& screens,
+    photara_tensor::Tensor& log_scales,
+    const photara_tensor::Tensor& screens,
     const float screen_threshold,
     const float hardness) {
     const std::size_t count = screens.numel();

@@ -5,11 +5,11 @@
 namespace photara::splat::detail {
 
 void photometric_loss(
-    const tinytensor::Tensor& prediction,
-    const tinytensor::Tensor& target,
-    const tinytensor::Tensor& mask,
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
     const bool mask_enabled,
-    tinytensor::Tensor& gradient,
+    photara_tensor::Tensor& gradient,
     float* scalar_terms,
     const std::uint32_t width,
     const std::uint32_t height,

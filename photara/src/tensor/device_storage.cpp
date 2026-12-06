@@ -48,7 +48,7 @@ void* allocate_device(std::size_t bytes, cudaStream_t stream) {
         throw;
     }
     try {
-        tinytensor::VramProfiler::instance().recordAllocation(ptr, bytes);
+        photara_tensor::VramProfiler::instance().recordAllocation(ptr, bytes);
     } catch (...) {
         release_device(ptr, stream);
         throw;
@@ -71,7 +71,7 @@ void release_device(void* address, cudaStream_t stream) noexcept {
         data.blocks.erase(it);
     }
     try {
-        tinytensor::VramProfiler::instance().recordDeallocation(address);
+        photara_tensor::VramProfiler::instance().recordDeallocation(address);
     } catch (...) {
         // An allocation failure in diagnostics must not leak device storage.
     }

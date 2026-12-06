@@ -78,7 +78,7 @@ int main(int argc, char** argv) try {
             << " target=" << key.target[0] << ',' << key.target[1] << ',' << key.target[2] << "\n";
     }
     if (mode=="inspect") return 0;
-    auto model=photara::splat::decode_gaussians(archive.chunk(photara::project::ChunkType::gaussians),tinytensor::Device::CPU);
+    auto model=photara::splat::decode_gaussians(archive.chunk(photara::project::ChunkType::gaussians),photara_tensor::Device::CPU);
     std::cout << "Gaussians: " << model.size() << ", render method: " << int(model.render_method) << ", filter: " << int(model.filter_mode) << "\n";
     auto effect=settings.camera_effect.enabled && settings.camera_effect.reconstruction()
         ? settings.camera_effect : photara::project::camera_scan_demo(keys.front().time,keys.back().time);

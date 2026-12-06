@@ -50,7 +50,7 @@ struct RasterizeOptions {
     float point_depth_tolerance{0.F};
     // Optional [N,3] world-space feature colors. When present, SH evaluation
     // is bypassed and backward returns ModelGradients::colors_precomp.
-    tinytensor::Tensor colors_precomp;
+    photara_tensor::Tensor colors_precomp;
 };
 
 template <typename RenderOptions>
@@ -71,21 +71,21 @@ inline Camera raster_sample_camera(Camera camera, const RasterizeOptions& option
 }
 
 struct SHAdamUpdate {
-    tinytensor::Tensor first;
+    photara_tensor::Tensor first;
     float lr{}, rest_lr{}, beta1{.9F}, beta2{.999F};
     float correction1{1.F}, correction2{1.F}, epsilon{1e-8F};
     float regularization_weight{};
     // `first` stores FP16 normalized update u; packed/bounds store the
     // uint8 log-second state.
-    tinytensor::Tensor packed;
-    tinytensor::Tensor bounds;
+    photara_tensor::Tensor packed;
+    photara_tensor::Tensor bounds;
 };
 
 struct StructureAdamUpdate {
-    tinytensor::Tensor means_first, means_second;
-    tinytensor::Tensor scales_first, scales_second;
-    tinytensor::Tensor rotations_first, rotations_second;
-    tinytensor::Tensor opacity_first, opacity_second;
+    photara_tensor::Tensor means_first, means_second;
+    photara_tensor::Tensor scales_first, scales_second;
+    photara_tensor::Tensor rotations_first, rotations_second;
+    photara_tensor::Tensor opacity_first, opacity_second;
     float means_lr{}, scales_lr{}, quaternions_lr{}, opacities_lr{};
     float beta1{.9F}, beta2{.999F};
     float correction1{1.F}, correction2{1.F}, epsilon{1e-15F};
@@ -121,7 +121,7 @@ class Rasterizer {
     // Faster-GS / Speedy-Splat. Evaluates canonical colours, independent of
     // training residuals, and does not update parameters or Adam moments.
     // GaussianPOP sums the squared per-channel counterfactual deletion change.
-    tinytensor::Tensor pruning_scores(
+    photara_tensor::Tensor pruning_scores(
         const GaussianModel& model,
         const Camera& camera,
         RasterizeOptions options = {}, bool gaussian_pop = false) const;
@@ -138,29 +138,29 @@ class Rasterizer {
     RenderResult forward_colors(
         const GaussianModel& model,
         RenderResult& source,
-        const tinytensor::Tensor& colors_precomp) const;
+        const photara_tensor::Tensor& colors_precomp) const;
 
     // Fused training objective primitive. The Vulkan implementation keeps the
     // image gradient in its render context for backward(); CUDA training keeps
     // using the existing fused loss path.
     float photometric_loss(
         const RenderResult& rendered,
-        const tinytensor::Tensor& target,
-        const tinytensor::Tensor& mask,
+        const photara_tensor::Tensor& target,
+        const photara_tensor::Tensor& mask,
         bool mask_enabled,
         float ssim_weight,
         float photometric_weight,
         bool read_loss_value = true,
-        tinytensor::Tensor* color_gradient = nullptr) const;
+        photara_tensor::Tensor* color_gradient = nullptr) const;
 
     ModelGradients backward(
         const GaussianModel& model,
         const RenderResult& rendered,
-        const tinytensor::Tensor& grad_color,
-        const tinytensor::Tensor& grad_alpha,
-        const tinytensor::Tensor& grad_depth,
-        const tinytensor::Tensor& grad_normal,
-        const tinytensor::Tensor& densify_map = {},
+        const photara_tensor::Tensor& grad_color,
+        const photara_tensor::Tensor& grad_alpha,
+        const photara_tensor::Tensor& grad_depth,
+        const photara_tensor::Tensor& grad_normal,
+        const photara_tensor::Tensor& densify_map = {},
         const SHAdamUpdate* sh_adam = nullptr,
         const StructureAdamUpdate* structure_adam = nullptr) const;
 
@@ -170,18 +170,18 @@ class Rasterizer {
 
     DepthSampleResult sample_depth(
         const GaussianModel& model,
-        const tinytensor::Tensor& world_points,
+        const photara_tensor::Tensor& world_points,
         const Camera& camera,
         const RasterizeOptions& options = {}) const;
 
     DepthSampleGradients sample_depth_backward(
         const GaussianModel& model,
         const DepthSampleResult& sampled,
-        const tinytensor::Tensor& grad_camera_points) const;
+        const photara_tensor::Tensor& grad_camera_points) const;
 
     OccupancyResult evaluate_occupancy(
         const GaussianModel& model,
-        const tinytensor::Tensor& world_points,
+        const photara_tensor::Tensor& world_points,
         const Camera& camera,
         const RasterizeOptions& options = {}) const;
 
@@ -200,7 +200,7 @@ class Rasterizer {
     OccupancyResult evaluate_occupancy(
         OccupancyCache& cache,
         std::size_t camera_index,
-        const tinytensor::Tensor& world_points) const;
+        const photara_tensor::Tensor& world_points) const;
     OccupancyCacheStats occupancy_cache_stats(const OccupancyCache& cache) const;
 
     // Packed [N,2] xy pixel centres from the last forward, or null.

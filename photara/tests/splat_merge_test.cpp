@@ -18,22 +18,22 @@ void require(bool ok, const char* message) {
 GaussianModel fixture(
     const std::size_t count, const unsigned degree,
     const std::vector<float>& means) {
-    constexpr auto cpu = tinytensor::Device::CPU;
+    constexpr auto cpu = photara_tensor::Device::CPU;
     GaussianModel model;
     model.sh_degree = degree;
     const std::size_t bases = (degree + 1U) * (degree + 1U);
-    model.means = tinytensor::Tensor::from_vector(means, {count, 3U}, cpu);
+    model.means = photara_tensor::Tensor::from_vector(means, {count, 3U}, cpu);
     model.log_scales =
-        tinytensor::Tensor::from_vector(std::vector<float>(count * 3U, -1.F), {count, 3U}, cpu);
+        photara_tensor::Tensor::from_vector(std::vector<float>(count * 3U, -1.F), {count, 3U}, cpu);
     std::vector<float> rotations(count * 4U, 0.F);
     for (std::size_t index = 0; index < count; ++index) rotations[index * 4U] = 1.F;
-    model.quaternions = tinytensor::Tensor::from_vector(rotations, {count, 4U}, cpu);
-    model.opacity_logits = tinytensor::Tensor::from_vector(
+    model.quaternions = photara_tensor::Tensor::from_vector(rotations, {count, 4U}, cpu);
+    model.opacity_logits = photara_tensor::Tensor::from_vector(
         std::vector<float>(count, -2.F), {count, 1U}, cpu);
     std::vector<float> sh(count * bases * 3U);
     for (std::size_t index = 0; index < sh.size(); ++index)
         sh[index] = static_cast<float>(static_cast<int>(index % 17) - 8) * 0.03F;
-    model.sh = tinytensor::Tensor::from_vector(sh, {count, bases, 3U}, cpu);
+    model.sh = photara_tensor::Tensor::from_vector(sh, {count, bases, 3U}, cpu);
     return model;
 }
 
@@ -94,9 +94,9 @@ void test_transform_and_merge() {
         5.F, 6.F, 7.F, -1.F, -2.F, -3.F, 0.5F, 1.5F, 2.5F};
     GaussianModel second = fixture(3, 1, second_means);
     const std::vector<float> filter{0.25F, 0.5F, 1.F};
-    constexpr auto cpu = tinytensor::Device::CPU;
+    constexpr auto cpu = photara_tensor::Device::CPU;
     second.filter_3d =
-        tinytensor::Tensor::from_vector(filter, {3U, 1U}, cpu);
+        photara_tensor::Tensor::from_vector(filter, {3U, 1U}, cpu);
 
     GaussianTransform transform;
     transform.translation = {10.F, -2.F, 4.F};
@@ -122,7 +122,7 @@ void test_transform_and_merge() {
     // A rigid rotation applies to positions, ellipsoid orientation, normal
     // features and view-dependent SH together; colour should rotate with the object.
     GaussianModel oriented = fixture(1, 1, {1.F, 0.F, 0.F});
-    oriented.normal_features = tinytensor::Tensor::from_vector({1.F,0.F,0.F,0.7F}, {1U,4U}, cpu);
+    oriented.normal_features = photara_tensor::Tensor::from_vector({1.F,0.F,0.F,0.7F}, {1U,4U}, cpu);
     GaussianTransform turn; turn.rotation_degrees = {0.F, 0.F, 90.F};
     const auto turned = transform_gaussians(oriented, turn);
     near(turned.means.to_vector(), {0.F, 1.F, 0.F}, 1e-5F, "Rotation must move Gaussian centres");
@@ -189,16 +189,16 @@ void test_transform_and_merge() {
 }
 
 void test_merge_optional_fields_and_roundtrip() {
-    constexpr auto cpu = tinytensor::Device::CPU;
+    constexpr auto cpu = photara_tensor::Device::CPU;
     GaussianModel first = fixture(2, 1, {0.F, 0.F, 0.F, 1.F, 1.F, 1.F});
     GaussianModel second = fixture(3, 2, {2.F, 0.F, 0.F, 3.F, 0.F, 0.F, 4.F, 0.F, 0.F});
-    first.normal_features = tinytensor::Tensor::from_vector(
+    first.normal_features = photara_tensor::Tensor::from_vector(
         std::vector<float>(2 * 4U, 0.5F), {2U, 4U}, cpu);
-    second.normal_features = tinytensor::Tensor::from_vector(
+    second.normal_features = photara_tensor::Tensor::from_vector(
         std::vector<float>(3 * 4U, 0.25F), {3U, 4U}, cpu);
-    first.filter_3d = tinytensor::Tensor::from_vector(
+    first.filter_3d = photara_tensor::Tensor::from_vector(
         std::vector<float>{0.1F, 0.2F}, {2U, 1U}, cpu);
-    second.filter_3d = tinytensor::Tensor::from_vector(
+    second.filter_3d = photara_tensor::Tensor::from_vector(
         std::vector<float>(3, 0.3F), {3U, 1U}, cpu);
 
     const GaussianModel merged = merge_gaussians({first, second});
@@ -243,7 +243,7 @@ GaussianModel demo_model(
     const std::size_t count, const unsigned degree,
     const std::array<float, 3>& centre, const float radius,
     const std::array<float, 3>& colour) {
-    constexpr auto cpu = tinytensor::Device::CPU;
+    constexpr auto cpu = photara_tensor::Device::CPU;
     constexpr float c0 = 0.282094791773878F;
     const std::size_t bases = (degree + 1U) * (degree + 1U);
     std::vector<float> means, scales, rotations, opacities, sh;
@@ -279,14 +279,14 @@ GaussianModel demo_model(
             }
     }
     GaussianModel model;
-    model.means = tinytensor::Tensor::from_vector(means, {count, 3U}, cpu);
+    model.means = photara_tensor::Tensor::from_vector(means, {count, 3U}, cpu);
     model.log_scales =
-        tinytensor::Tensor::from_vector(scales, {count, 3U}, cpu);
+        photara_tensor::Tensor::from_vector(scales, {count, 3U}, cpu);
     model.quaternions =
-        tinytensor::Tensor::from_vector(rotations, {count, 4U}, cpu);
+        photara_tensor::Tensor::from_vector(rotations, {count, 4U}, cpu);
     model.opacity_logits =
-        tinytensor::Tensor::from_vector(opacities, {count, 1U}, cpu);
-    model.sh = tinytensor::Tensor::from_vector(sh, {count, bases, 3U}, cpu);
+        photara_tensor::Tensor::from_vector(opacities, {count, 1U}, cpu);
+    model.sh = photara_tensor::Tensor::from_vector(sh, {count, bases, 3U}, cpu);
     model.sh_degree = degree;
     return model;
 }

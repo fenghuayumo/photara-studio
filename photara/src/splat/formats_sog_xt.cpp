@@ -532,7 +532,7 @@ SogXtFiles encode_sog_xt(const GaussianModel& model, SogXtTrainingCodec* trainin
                 std::copy_n(
                     src.data() + std::size_t(training->pixels[i]) * channels, channels,
                     dst.data() + i * channels);
-            return tinytensor::Tensor::from_vector(
+            return photara_tensor::Tensor::from_vector(
                 dst, {n, std::size_t(channels)}, model.means.device());
         };
         auto world = means;
@@ -553,7 +553,7 @@ SogXtFiles encode_sog_xt(const GaussianModel& model, SogXtTrainingCodec* trainin
                     full.data() + i * bases * 3 + 3);
         }
         training->latent.sh =
-            tinytensor::Tensor::from_vector(full, {n, std::size_t(bases), 3}, model.means.device());
+            photara_tensor::Tensor::from_vector(full, {n, std::size_t(bases), 3}, model.means.device());
         training->latent.normal_features = {};
         training->latent.filter_3d = {};
     }
@@ -632,7 +632,7 @@ SogXtFiles encode_sog_xt(const GaussianModel& model, SogXtTrainingCodec* trainin
             std::clamp(unsigned(std::sqrt(double(n) / 8)) / 8 * 8, 8U, 256U);
         const unsigned budget = std::min<unsigned>(unsigned(n), centroid_side * centroid_side);
         SogPalette palette;
-#if defined(TINYTENSOR_HAS_VULKAN)
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
         if (n > 64)
             palette = cluster_sog_vulkan(ac, unsigned(n), dims, budget);
         else
@@ -692,12 +692,12 @@ SogXtFiles encode_sog_xt(const GaussianModel& model, SogXtTrainingCodec* trainin
                 ids[i] = int(unsigned(labels[p * 4 + 1]) * cs + labels[p * 4]);
                 ++counts[ids[i]];
             }
-            training->labels = tinytensor::Tensor::from_vector(ids, {n}, model.means.device());
+            training->labels = photara_tensor::Tensor::from_vector(ids, {n}, model.means.device());
             training->counts =
-                tinytensor::Tensor::from_vector(counts, {counts.size()}, model.means.device());
-            training->sh_low = tinytensor::Tensor::from_vector(
+                photara_tensor::Tensor::from_vector(counts, {counts.size()}, model.means.device());
+            training->sh_low = photara_tensor::Tensor::from_vector(
                 quant.low, {std::size_t(dims)}, model.means.device());
-            training->sh_high = tinytensor::Tensor::from_vector(
+            training->sh_high = photara_tensor::Tensor::from_vector(
                 quant.high, {std::size_t(dims)}, model.means.device());
         }
         enqueue("f_rest_labels.webp", std::move(labels), side, side);
@@ -724,8 +724,8 @@ SogXtFiles encode_sog_xt(const GaussianModel& model, SogXtTrainingCodec* trainin
                     }
                 }
         }
-        training->low = tinytensor::Tensor::from_vector(low, {low.size()}, model.means.device());
-        training->high = tinytensor::Tensor::from_vector(high, {high.size()}, model.means.device());
+        training->low = photara_tensor::Tensor::from_vector(low, {low.size()}, model.means.device());
+        training->high = photara_tensor::Tensor::from_vector(high, {high.size()}, model.means.device());
         std::vector<int> reverse(pixels, -1), neighbors(n * 2, -1);
         for (std::size_t i = 0; i < n; ++i)
             reverse[training->pixels[i]] = int(i);
@@ -737,7 +737,7 @@ SogXtFiles encode_sog_xt(const GaussianModel& model, SogXtTrainingCodec* trainin
                 neighbors[i * 2 + 1] = reverse[p + side];
         }
         training->neighbors =
-            tinytensor::Tensor::from_vector(neighbors, {n, 2}, model.means.device());
+            photara_tensor::Tensor::from_vector(neighbors, {n, 2}, model.means.device());
         training->files = files;
     }
     stage("metadata", .97F);
@@ -890,9 +890,9 @@ void refresh_sog_xt_pras(SogXtTrainingCodec& codec) {
         std::copy_n(pq.data() + std::size_t(codec.pixels[i]) * 4, 4, q.data() + i * 4);
         std::copy_n(ps.data() + std::size_t(codec.pixels[i]) * 3, 3, s.data() + i * 3);
     }
-    codec.latent.quaternions = tinytensor::Tensor::from_vector(
+    codec.latent.quaternions = photara_tensor::Tensor::from_vector(
         q, codec.latent.quaternions.shape(), codec.latent.means.device());
-    codec.latent.log_scales = tinytensor::Tensor::from_vector(
+    codec.latent.log_scales = photara_tensor::Tensor::from_vector(
         s, codec.latent.log_scales.shape(), codec.latent.means.device());
     auto low = codec.low.to_vector(), high = codec.high.to_vector();
     const auto& bytes = codec.files.at("container_meta.yaml");
@@ -910,9 +910,9 @@ void refresh_sog_xt_pras(SogXtTrainingCodec& codec) {
         op["transforms"][0]["simple_quantize"] = quant.json();
     }
     codec.low =
-        tinytensor::Tensor::from_vector(low, codec.low.shape(), codec.latent.means.device());
+        photara_tensor::Tensor::from_vector(low, codec.low.shape(), codec.latent.means.device());
     codec.high =
-        tinytensor::Tensor::from_vector(high, codec.high.shape(), codec.latent.means.device());
+        photara_tensor::Tensor::from_vector(high, codec.high.shape(), codec.latent.means.device());
     const auto text = meta.dump();
     codec.files["container_meta.yaml"] = Bytes(text.begin(), text.end());
 }

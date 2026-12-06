@@ -4,7 +4,7 @@
 #include <cstring>
 #include <numeric>
 
-namespace tinytensor {
+namespace photara_tensor {
 namespace {
 Tensor on(const Tensor& t, Device device) {
     return t.device() == device ? t : t.to(device);
@@ -53,7 +53,7 @@ Tensor read_indices(const Tensor& src, int dim, const Tensor& idx, BoundaryMode 
     if (!out.numel())
         return out;
     Tensor ids = on(idx, src.device()).contiguous();
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (src.device() == Device::Vulkan) {
         if (vector)
             vulkan::index_select_into(src, ids, out, int(axis), int(mode));
@@ -63,7 +63,7 @@ Tensor read_indices(const Tensor& src, int dim, const Tensor& idx, BoundaryMode 
     }
 #endif
     const auto strides = src.shape().strides();
-#ifndef TINYTENSOR_NO_CUDA
+#ifndef PHOTARA_TENSOR_NO_CUDA
     if (vector && src.device() == Device::CUDA) {
         auto input = src.contiguous();
         auto indices = ids.to(DataType::Int64);
@@ -107,7 +107,7 @@ Tensor Tensor::index_select(int d, const Tensor& idx, BoundaryMode mode) const {
     return read_indices(*this, d, keys(idx), mode, true);
 }
 void Tensor::index_select_into(Tensor& out, int d, const Tensor& idx, BoundaryMode mode) const {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan && !is_bool_like(idx.dtype()) && out.is_contiguous()) {
         vulkan::index_select_into(*this, on(idx, device()), out, axis_of(*this, d), int(mode));
         return;
@@ -127,7 +127,7 @@ Tensor Tensor::take(const Tensor& idx) const {
 size_t Tensor::count_nonzero() const {
     if (!numel())
         return 0;
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::count_nonzero(*this);
 #endif
@@ -138,7 +138,7 @@ size_t Tensor::count_nonzero() const {
 Tensor Tensor::nonzero() const {
     if (!numel())
         return empty({0, ndim()}, device(), DataType::Int64);
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::nonzero(contiguous());
 #endif
@@ -161,14 +161,14 @@ std::vector<Tensor> Tensor::nonzero_split() const {
     return {nonzero()};
 }
 Tensor Tensor::masked_select(const Tensor& mask) const {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan)
         return vulkan::masked_select(*this, mask);
 #endif
     return reshape({-1}).index_select(0, mask.reshape({-1}));
 }
 Tensor& Tensor::masked_fill_(const Tensor& mask, float value) {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan && is_contiguous()) {
         vulkan::masked_fill(*this, mask, value);
         return *this;
@@ -200,7 +200,7 @@ void write_indices(
         throw std::invalid_argument("scatter shape mismatch");
     if (!src.numel())
         return;
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (dst.device() == Device::Vulkan && vector && dst.is_contiguous() &&
         (mode == ScatterMode::None || mode == ScatterMode::Add)) {
         vulkan::scatter(dst, idx, src, axis, mode == ScatterMode::Add, wrap);
@@ -296,7 +296,7 @@ Tensor& Tensor::scatter_(int d, const Tensor& idx, float v, ScatterMode mode) {
     return scatter_(d, idx, full(TensorShape(dims), v, device(), dtype()), mode);
 }
 Tensor& Tensor::index_fill_(int d, const Tensor& idx, float v) {
-#ifdef TINYTENSOR_HAS_VULKAN
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (device() == Device::Vulkan && is_contiguous()) {
         vulkan::index_fill(*this, on(idx, device()), v, axis_of(*this, d));
         return *this;
@@ -471,4 +471,4 @@ Tensor Tensor::ge(const Tensor& rhs) const {
     return pointwise(vulkan::ElementwiseOp::Ge, &rhs);
 }
 
-} // namespace tinytensor
+} // namespace photara_tensor
