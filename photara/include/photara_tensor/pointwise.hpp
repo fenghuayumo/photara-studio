@@ -1,11 +1,22 @@
 #pragma once
 #include "photara_tensor/vulkan/ops.hpp"
 #include "photara_tensor/cuda_runtime.hpp"
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <type_traits>
 
 namespace photara::tensor {
 using Operation = photara_tensor::vulkan::ElementwiseOp;
+
+inline __host__ __device__ std::uint32_t float_magnitude_bits(float value) {
+#ifdef __CUDA_ARCH__
+    return __float_as_uint(value) & 0x7fffffffU;
+#else
+    return std::bit_cast<std::uint32_t>(value) & 0x7fffffffU;
+#endif
+}
+
 template<class T> __host__ __device__ T evaluate(Operation op, T x, T y) {
     switch (op) {
     case Operation::Add: return x + y;
@@ -62,9 +73,18 @@ template<class T> __host__ __device__ T evaluate(Operation op, T x, T y) {
     case Operation::Ceil: return ceilf(x);
     case Operation::Round: return roundf(x);
     case Operation::Trunc: return truncf(x);
-    case Operation::IsNan: return x != x;
-    case Operation::IsFinite: return std::isfinite(float(x));
-    case Operation::IsInf: return std::isinf(float(x));
+    case Operation::IsNan:
+        if constexpr (std::is_same_v<T, float>)
+            return float_magnitude_bits(x) > 0x7f800000U;
+        return 0;
+    case Operation::IsInf:
+        if constexpr (std::is_same_v<T, float>)
+            return float_magnitude_bits(x) == 0x7f800000U;
+        return 0;
+    case Operation::IsFinite:
+        if constexpr (std::is_same_v<T, float>)
+            return float_magnitude_bits(x) < 0x7f800000U;
+        return 1;
     default: return x;
     }
 }

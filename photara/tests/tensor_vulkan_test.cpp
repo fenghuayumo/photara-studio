@@ -66,6 +66,20 @@ void test_creation(photara_tensor::Device device) {
             "integer sampling dtype and shape");
     require(std::all_of(values.begin(), values.end(), [](int x) { return x >= -3 && x < 2; }),
             "integer sampling interval");
+    const float infinity = std::numeric_limits<float>::infinity();
+    const auto scores = Tensor::from_vector(
+        {0.0f, -0.0f, 0.5f, -0.625f, std::numeric_limits<float>::denorm_min(),
+         std::numeric_limits<float>::max(), infinity, -infinity,
+         std::numeric_limits<float>::quiet_NaN()}, {9}, device);
+    require(scores.isfinite().to_vector_bool() ==
+                std::vector<bool>{true, true, true, true, true, true, false, false, false},
+            "classify finite values, including fractions and zeros");
+    require(scores.isinf().to_vector_bool() ==
+                std::vector<bool>{false, false, false, false, false, false, true, true, false},
+            "classify signed infinities");
+    require(scores.isnan().to_vector_bool() ==
+                std::vector<bool>{false, false, false, false, false, false, false, false, true},
+            "classify NaN");
 }
 
 void test_factory_and_roundtrip() {
