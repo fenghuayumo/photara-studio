@@ -3,6 +3,9 @@
 #include "core/logging.hpp"
 #include "densification_internal.hpp"
 #include "sh_adam_quant.hpp"
+#ifdef PHOTARA_HAS_CUDA_SPLAT
+#include "photara_tensor/cuda/ops.hpp"
+#endif
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
 #include "photara_tensor/vulkan/ops.hpp"
 #endif
@@ -116,8 +119,18 @@ void grow_igs_random_gpu(
         value = normal(random);
     const auto random_tensor =
         photara_tensor::Tensor::from_vector(samples, {count, std::size_t{3}}, model.means.device());
+    using photara_tensor::Tensor;
+    using RemapRows = Tensor (*)(const Tensor&, const Tensor&, const Tensor&, std::size_t);
+    RemapRows remap_rows = nullptr;
+#ifdef PHOTARA_HAS_CUDA_SPLAT
+    if (model.means.device() == photara_tensor::Device::CUDA)
+        remap_rows = photara_tensor::cuda::remap_append_rows;
+#endif
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
-    if (model.means.device() == photara_tensor::Device::Vulkan) {
+    if (model.means.device() == photara_tensor::Device::Vulkan)
+        remap_rows = photara_tensor::vulkan::remap_append_rows;
+#endif
+    if (remap_rows) {
         // Split original parents before the single final gather/append. No
         // full retained model or optimizer copy is materialized first.
         const auto source_parents =
@@ -130,9 +143,8 @@ void grow_igs_random_gpu(
         detail::zero_adam_rows(source_parents, states.values);
         if (states.sh_quant)
             detail::sh_adam_quant_zero_rows(*states.sh_quant, source_parents);
-        const auto merge = [&](photara_tensor::Tensor& original, const photara_tensor::Tensor& added) {
-            original =
-                photara_tensor::vulkan::remap_append_rows(original, retained_indices, added, count);
+        const auto merge = [&](Tensor& original, const Tensor& added) {
+            original = remap_rows(original, retained_indices, added, count);
         };
         merge(model.means, children.means);
         merge(model.log_scales, children.log_scales);
@@ -155,7 +167,6 @@ void grow_igs_random_gpu(
         }
         return;
     }
-#endif
     if (retained_indices.is_valid())
         select_training_rows_gpu(model, retained_indices, states);
     grow_parents_gpu(

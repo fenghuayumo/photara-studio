@@ -5,6 +5,7 @@
 #include "photara_tensor/device_scratch.hpp"
 #include "photara_tensor/profile.hpp"
 #include "photara_tensor/stream.hpp"
+#include "cuda_fill.hpp"
 #include "cuda_selection.hpp"
 #include <array>
 #include <cmath>
@@ -333,9 +334,17 @@ Tensor& Tensor::fill_(float value, cudaStream_t selected) {
             check(cudaMemsetAsync(data_ptr(), 0, bytes(), selected));
             return *this;
         }
-        auto host = empty(shape(), Device::CPU, dtype());
-        host.fill_(value);
-        return copy_from(host);
+#ifndef PHOTARA_TENSOR_NO_CUDA
+        if (is_contiguous()) {
+            ::photara::tensor::fill_contiguous_cuda(*this, value, stream());
+            return *this;
+        }
+        ::photara::tensor::StreamScope scope(stream());
+        auto dense = full(shape(), value, device(), dtype());
+        return copy_from(dense);
+#else
+        throw TensorError("CUDA backend unavailable");
+#endif
     }
     numeric_type(dtype(), [&]<class T>() {
         const T x = static_cast<T>(dtype() == DataType::Bool ? value != 0 : value);

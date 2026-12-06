@@ -1,5 +1,7 @@
 #include "../src/splat/igs_selection_cuda.hpp"
 #include "../src/splat/densification_igs.hpp"
+#include "../src/splat/densification_internal.hpp"
+#include "photara_tensor/cuda/ops.hpp"
 #include <cuda_runtime_api.h>
 #include <algorithm>
 #include <bit>
@@ -90,8 +92,106 @@ void tensor_selection_correctness() {
                 "CUDA argmax differs for ties or nonfinite inputs");
     }
 }
+void cuda_fill_and_remap_correctness() {
+    using photara_tensor::DataType;
+    using photara_tensor::cuda::remap_append_rows;
+    for (const auto type : {DataType::Bool, DataType::UInt8, DataType::Int32, DataType::Int64,
+                            DataType::Float16, DataType::Float32}) {
+        const auto input = Tensor::full({3, 3}, 7.F, cuda, type);
+        require(input.to_vector() == std::vector<float>(9, type == DataType::Bool ? 1.F : 7.F),
+                "CUDA fill changed constant conversion");
+    }
+
+    auto base = Tensor::from_vector({1.F, 2.F, 3.F, 4.F, 5.F, 6.F}, {3, 2}, cuda);
+    auto view = base.slice(1, 1, 2);
+    view.fill_(-2.F);
+    require(base.to_vector() == std::vector<float>{1, -2, 3, -2, 5, -2},
+            "CUDA fill of a strided view wrote outside it");
+
+    const auto rows = Tensor::from_vector(std::vector<int>{2, 0, 2}, {3}, cuda);
+    const auto child = Tensor::full({1, 2}, 6.F, cuda);
+    require(remap_append_rows(base, rows, child, 1).to_vector() ==
+                std::vector<float>{5, -2, 1, -2, 5, -2, 6, 6},
+            "CUDA remap changed retained row order or appended values");
+    require(remap_append_rows(base, {}, {}, 1).to_vector() ==
+                std::vector<float>{1, -2, 3, -2, 5, -2, 0, 0},
+            "CUDA remap without a gather failed to append zero rows");
+    const auto empty = Tensor::empty({0, 2}, cuda);
+    require(remap_append_rows(empty, {}, child, 1).to_vector() == std::vector<float>{6, 6},
+            "CUDA remap cannot append to empty source");
+}
+
+void cuda_igs_remap_correctness() {
+    using namespace photara::splat;
+    using namespace photara::splat::densification::gpu_detail;
+    using densification::AdamStates;
+    using photara_tensor::TensorShape;
+    constexpr std::size_t count = 4;
+    const auto keep = Tensor::from_vector(std::vector<int>{3, 0, 2}, {3}, cuda);
+    const auto parents = Tensor::from_vector(std::vector<int>{0, 2}, {2}, cuda);
+    const auto screen = Tensor::zeros({3}, cuda);
+    const TrainingOptions options;
+    const auto make_model = [] {
+        GaussianModel model;
+        model.means = Tensor::arange(0.F, 12.F, 1.F, cuda).reshape({4, 3});
+        model.log_scales = Tensor::full({count, 3}, -2.F, cuda);
+        model.quaternions = Tensor::from_vector(
+            {1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F},
+            {count, 4}, cuda);
+        model.opacity_logits = Tensor::full({count, 1}, -0.25F, cuda);
+        model.sh = Tensor::arange(0.F, 192.F, 1.F, cuda).reshape({4, 16, 3});
+        model.normal_features = Tensor::arange(0.F, 16.F, 1.F, cuda).reshape({4, 4});
+        return model;
+    };
+    const auto run = [&](bool fused) {
+        auto model = make_model();
+        const auto make_state = [](TensorShape shape) {
+            return detail::AdamState{Tensor::full(shape, 1.F, cuda), Tensor::full(shape, 2.F, cuda)};
+        };
+        auto means = make_state(model.means.shape());
+        auto scales = make_state(model.log_scales.shape());
+        auto rotations = make_state(model.quaternions.shape());
+        auto opacity = make_state(model.opacity_logits.shape());
+        detail::AdamState sh;
+        auto normals = make_state(model.normal_features.shape());
+        auto quant = detail::make_sh_adam_quant(count, 48, cuda);
+        quant.first.fill_(1.5F);
+        quant.packed.fill_(19.F);
+        quant.bounds.fill_(2.5F);
+        const AdamStates states{&means, &scales, &rotations, &opacity, &sh, &normals, &quant};
+        std::mt19937 random(42);
+        if (fused) {
+            grow_igs_random_gpu(model, parents, screen, options, random, states, keep);
+        } else {
+            std::vector<float> samples(parents.numel() * 3);
+            std::normal_distribution<float> normal(0.F, 1.F);
+            for (auto& value : samples)
+                value = normal(random);
+            select_training_rows_gpu(model, keep, states);
+            grow_parents_gpu(model, parents, screen, detail::SplitMode::igs_random,
+                             Tensor::from_vector(samples, {parents.numel(), 3}, cuda),
+                             options.prune_opacity, 0.F, false, states);
+        }
+        std::vector<std::vector<float>> snapshot;
+        for (const auto* t : {&model.means, &model.log_scales, &model.quaternions,
+                             &model.opacity_logits, &model.sh, &model.normal_features,
+                             &quant.first, &quant.packed, &quant.bounds})
+            snapshot.push_back(t->to_vector());
+        for (const auto* state : states) {
+            if (state->first.is_valid()) {
+                snapshot.push_back(state->first.to_vector());
+                snapshot.push_back(state->second.to_vector());
+            }
+        }
+        return snapshot;
+    };
+    require(run(true) == run(false), "Fused IGS remap changed the model or Adam moments");
+}
+
 void correctness() {
     tensor_selection_correctness();
+    cuda_fill_and_remap_correctness();
+    cuda_igs_remap_correctness();
     const auto nan = std::numeric_limits<float>::quiet_NaN();
     const auto inf = std::numeric_limits<float>::infinity();
     for (std::size_t n : {1U, 31U, 255U, 256U, 257U, 2049U}) {

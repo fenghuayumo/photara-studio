@@ -48,6 +48,7 @@ if(NOT PHOTARA_TENSOR_BUILD_VULKAN_RUNTIME_ONLY)
         enable_language(CUDA)
         find_package(CUDAToolkit REQUIRED)
         target_sources(photara_tensor PRIVATE
+            cuda_storage.cu
             matrix_product.cu
             pointwise.cu
             pooling.cu
