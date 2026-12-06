@@ -471,6 +471,9 @@ after training:
   --mesh-method tsdf
 ```
 
+When the CLI trains Gaussians with `--mesh`, it defaults to Mip3D. Use
+`--splat-filter-mode classic` or another explicit mode to override it.
+
 `--mesh-method pam` enables the learned-normal PAM path. It turns on normal
 field training, constructs a tetrahedral seed surface, refines samples against
 Gaussian occupancy, and performs a final CGAL Delaunay classification. PAM

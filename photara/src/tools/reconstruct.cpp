@@ -197,7 +197,7 @@ struct ReconstructCli {
     unsigned splat_sh_degree{3};
     unsigned splat_max_resolution{1'920};
     bool splat_undistort{false};
-    photara::splat::SplatFilterMode splat_filter_mode{photara::splat::SplatFilterMode::classic};
+    std::optional<photara::splat::SplatFilterMode> splat_filter_mode;
     photara::splat::RasterizationPolicy splat_rasterization;
     bool splat_progressive_resolution{true};
     unsigned splat_progressive_interval{3'000};
@@ -490,7 +490,8 @@ void print_help(const cxxopts::Options& options) {
         << "  --splat-prefetch-adaptive BOOL  grow the prefetch lookahead from the measured\n"
         << "                              host-load/iteration times (default true)\n"
               << "  --splat-sh-degree N  spherical-harmonic bands 0..3 (default 3)\n"
-              << "  --splat-filter-mode classic|mip2d|mip3d (default classic)\n"
+              << "  --splat-filter-mode classic|mip2d|mip3d\n"
+              << "               default mip3d with --mesh during splat training, classic otherwise\n"
               << "  --splat-progressive-resolution BOOL  1/4 -> 1/2 -> full schedule (default true)\n"
               << "  --splat-progressive-interval N  iterations per resolution level (default 3000)\n"
               << "  --splat-eval-split-every N  hold out every Nth view for PSNR/SSIM (default 0 = every view trains; metrics then come from three training views)\n"
@@ -926,8 +927,8 @@ ReconstructCli parse_cli(int argc, char** argv) {
         ("splat-undistort",
          "Resample OpenCV fisheye views onto a pinhole camera before splat training",
          cxxopts::value<bool>()->default_value("false")->implicit_value("true"))
-        ("splat-filter-mode", "Filtering: classic, mip2d or mip3d; mip is a combined-filter ablation",
-         cxxopts::value<std::string>()->default_value("classic"))
+        ("splat-filter-mode", "Override filtering: classic, mip2d, mip3d or mip",
+         cxxopts::value<std::string>())
         ("splat-raster-profile", "Raster numerics preset: standard or mip-splatting (0.999, 0.01, half-pixel)",
          cxxopts::value<std::string>()->default_value("standard"))
         ("splat-alpha-clip", "Override per-splat alpha ceiling (0,1)", cxxopts::value<float>())
@@ -1638,13 +1639,15 @@ ReconstructCli parse_cli(int argc, char** argv) {
     cli.splat_max_resolution =
         result["splat-max-resolution"].as<unsigned>();
     cli.splat_undistort = result["splat-undistort"].as<bool>();
-    const auto filter_mode = result["splat-filter-mode"].as<std::string>();
-    using Filter = photara::splat::SplatFilterMode;
-    if (filter_mode == "classic") cli.splat_filter_mode = Filter::classic;
-    else if (filter_mode == "mip2d") cli.splat_filter_mode = Filter::mip_2d;
-    else if (filter_mode == "mip3d") cli.splat_filter_mode = Filter::mip_3d;
-    else if (filter_mode == "mip") cli.splat_filter_mode = Filter::mip;
-    else throw std::invalid_argument("Invalid --splat-filter-mode");
+    if (result.count("splat-filter-mode")) {
+        const auto filter_mode = result["splat-filter-mode"].as<std::string>();
+        using Filter = photara::splat::SplatFilterMode;
+        if (filter_mode == "classic") cli.splat_filter_mode = Filter::classic;
+        else if (filter_mode == "mip2d") cli.splat_filter_mode = Filter::mip_2d;
+        else if (filter_mode == "mip3d") cli.splat_filter_mode = Filter::mip_3d;
+        else if (filter_mode == "mip") cli.splat_filter_mode = Filter::mip;
+        else throw std::invalid_argument("Invalid --splat-filter-mode");
+    }
     const auto profile = result["splat-raster-profile"].as<std::string>();
     if (profile == "mip-splatting") cli.splat_rasterization = {0.999F, 0.01F, 0.5F, true};
     else if (profile != "standard") throw std::invalid_argument("Invalid --splat-raster-profile");
@@ -3688,7 +3691,29 @@ std::optional<photara::mvs::Mesh> run_splat_training(
     options.lambda_d = cli.splat_lambda_d;
     options.lambda_n = cli.splat_lambda_n;
     options.prior_directory = cli.splat_prior_directory;
-    options.filter_mode = cli.splat_filter_mode;
+    using Filter = photara::splat::SplatFilterMode;
+    options.filter_mode = cli.splat_filter_mode.value_or(Filter::classic);
+    if (!cli.splat_filter_mode && cli.mesh && !cli.splat_mesh_only) {
+        if (!cli.splat_resume) {
+            options.filter_mode = Filter::mip_3d;
+        } else if (const auto checkpoint =
+                       photara::splat::inspect_training_checkpoint(options.checkpoint_path);
+                   checkpoint && !checkpoint->model_path.empty()) {
+            // An older checkpoint may have used Classic with the same command.
+            // Read only the saved PLY header; the trainer loads the model itself.
+            std::ifstream model(checkpoint->model_path, std::ios::binary);
+            for (std::string line; std::getline(model, line);) {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+                if (line == "end_header")
+                    break;
+                if (line == "comment photara_filter_mode mip3d") {
+                    options.filter_mode = Filter::mip_3d;
+                    break;
+                }
+            }
+        }
+    }
     options.rasterization = cli.splat_rasterization;
     options.progressive_resolution = cli.splat_progressive_resolution;
     options.progressive_resolution_interval =
