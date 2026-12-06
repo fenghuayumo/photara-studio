@@ -1,6 +1,6 @@
 # splat_drender
 
-Differentiable 3D Gaussian splatting backends, built for Photara. CUDA and
+Differentiable 3D Gaussian splatting backends with public C++ APIs. CUDA and
 Vulkan both implement the training-critical forward/backward path; Vulkan can
 also draw a trained model without creating a CUDA context.
 
@@ -43,6 +43,61 @@ instances and pixel snapshots of the last forward stay resident for backward.
 For a real registered dataset, `photara_splat_vulkan_parity --train-smoke`
 runs render, image loss, full Vulkan backward and a backtracking parameter
 update, failing on non-finite gradients or a non-descending objective.
+
+## Use from a training project
+
+Configure from a recursive checkout of the repository. This Vulkan build uses
+the Vulkan SDK, DXC and the `photara_vk` submodule:
+
+```bash
+cmake -S third_party/splat_drender -B build/splat-sdk \
+  -DCMAKE_BUILD_TYPE=Release -DSPLAT_DRENDER_ENABLE_CUDA=OFF \
+  -DSPLAT_DRENDER_ENABLE_VULKAN=ON
+cmake --build build/splat-sdk --config Release
+cmake --install build/splat-sdk --config Release --prefix "$PWD/build/photara-sdk"
+```
+
+Set `SPLAT_DRENDER_ENABLE_CUDA=ON` to build the CUDA backend with CUDA Toolkit
+12 or later. You can disable Vulkan for a CUDA-only build. Configure the
+consumer with `-DCMAKE_PREFIX_PATH=/path/to/photara-sdk` and link the backend it
+uses:
+
+```cmake
+find_package(splat_drender CONFIG REQUIRED)
+target_link_libraries(my_trainer PRIVATE splat_drender::vulkan)
+# CUDA target: splat_drender::splat_drender
+```
+
+For a source dependency, add the `third_party/splat_drender` subdirectory in
+your CMake project and link the same targets. The renderer accepts the
+caller's GPU buffers. A trainer that manages buffers or evaluates its loss
+with Photara Tensor can link `photara_tensor::photara_tensor` separately.
+
+- **CUDA** — Call `forward()` with device pointers and workspace allocators.
+  Keep the model, camera, forward outputs and workspace alive until
+  `backward()` completes on the default stream. Feed RGB loss gradients in
+  `[3,H,W]` order. Supply zero-initialized `ModelGradients` buffers when
+  starting a new gradient accumulation.
+- **Vulkan** — Set `pixel_snapshots=true` when rendering a training frame, then
+  call `backward()` before rendering the next frame. For device-resident
+  training, use `bind_model_device()`, `render_device()` and
+  `backward_device()` with buffers on the renderer's Vulkan device.
+  When sharing a device with Photara Tensor, pass its device and queue handles
+  through `ContextOptions::external_device`. Submit tensor writes before the
+  renderer reads the corresponding buffers.
+
+The [training example](examples/train_step/main.cpp) uses Photara Tensor to
+compute a mean-squared RGB loss and Vulkan rasterization to differentiate the
+loss with respect to Gaussian opacity. After installing
+[Photara Tensor](../../docs/BUILD_AND_USAGE.md#standalone-c-libraries) and the
+Vulkan renderer into the same prefix, run it with CMake:
+
+```bash
+cmake -S third_party/splat_drender/examples/train_step -B build/splat-train-step \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build/photara-sdk"
+cmake --build build/splat-train-step --config Release
+ctest --test-dir build/splat-train-step -C Release --output-on-failure
+```
 
 ### Vulkan frame cost
 

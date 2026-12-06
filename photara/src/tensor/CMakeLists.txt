@@ -3,12 +3,16 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(PhotaraTensor LANGUAGES CXX)
 endif()
 
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
 option(PHOTARA_TENSOR_BUILD_VULKAN_RUNTIME_ONLY "Build only the Vulkan runtime" OFF)
 option(PHOTARA_TENSOR_ENABLE_CUDA "Build the CUDA tensor backend" ON)
 option(PHOTARA_TENSOR_ENABLE_VULKAN "Build the Vulkan tensor backend"
     ${PHOTARA_TENSOR_BUILD_VULKAN_RUNTIME_ONLY})
 
 set(photara_tensor_include "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
+set(photara_tensor_package_cuda OFF)
 if(NOT PHOTARA_TENSOR_BUILD_VULKAN_RUNTIME_ONLY)
     find_package(Eigen3 CONFIG REQUIRED)
     add_library(photara_tensor STATIC
@@ -29,15 +33,18 @@ if(NOT PHOTARA_TENSOR_BUILD_VULKAN_RUNTIME_ONLY)
         stream.cpp
         views.cpp)
     add_library(photara_tensor::photara_tensor ALIAS photara_tensor)
-    target_include_directories(photara_tensor PUBLIC "${photara_tensor_include}")
+    target_include_directories(photara_tensor PUBLIC
+        "$<BUILD_INTERFACE:${photara_tensor_include}>"
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
     target_compile_features(photara_tensor PUBLIC cxx_std_20)
-    target_link_libraries(photara_tensor PRIVATE Eigen3::Eigen)
+    target_link_libraries(photara_tensor PRIVATE "$<BUILD_INTERFACE:Eigen3::Eigen>")
     set_target_properties(photara_tensor PROPERTIES POSITION_INDEPENDENT_CODE ON)
     if(MSVC)
         target_compile_options(photara_tensor PRIVATE
             $<$<COMPILE_LANGUAGE:CXX>:/EHsc;/utf-8>)
     endif()
     if(PHOTARA_TENSOR_ENABLE_CUDA)
+        set(photara_tensor_package_cuda ON)
         enable_language(CUDA)
         find_package(CUDAToolkit REQUIRED)
         target_sources(photara_tensor PRIVATE
@@ -132,16 +139,39 @@ if(PHOTARA_TENSOR_ENABLE_VULKAN)
         DEPENDS "${PHOTARA_TENSOR_SHADER_DIR}/common.hlsli"
                 "${PHOTARA_TENSOR_SHADER_DIR}/shape_regularizers_math.hlsli")
     target_include_directories(photara_tensor_vulkan_runtime
-        PUBLIC "${photara_tensor_include}"
+        PUBLIC "$<BUILD_INTERFACE:${photara_tensor_include}>"
+               "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
         PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/vulkan/generated)
     target_compile_features(photara_tensor_vulkan_runtime PUBLIC cxx_std_20)
     target_compile_definitions(photara_tensor_vulkan_runtime PUBLIC PHOTARA_TENSOR_HAS_VULKAN=1)
     target_link_libraries(photara_tensor_vulkan_runtime PUBLIC Vulkan::Vulkan photara_vk::photara_vk)
-    set_target_properties(photara_tensor_vulkan_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    set_target_properties(photara_tensor_vulkan_runtime PROPERTIES
+        EXPORT_NAME vulkan_runtime POSITION_INDEPENDENT_CODE ON)
     if(TARGET photara_tensor)
         target_sources(photara_tensor PRIVATE vulkan/ops.cpp)
         target_link_libraries(photara_tensor PUBLIC photara_tensor::vulkan_runtime)
     endif()
     message(STATUS "Photara Tensor Vulkan backend: ON (dxc=${PHOTARA_TENSOR_DXC_EXECUTABLE})")
 
+endif()
+
+if(TARGET photara_tensor OR TARGET photara_tensor::vulkan_runtime)
+    if(TARGET photara_tensor)
+        install(TARGETS photara_tensor EXPORT photara_tensorTargets
+            ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT photara_tensor)
+    endif()
+    if(TARGET photara_tensor::vulkan_runtime)
+        install(TARGETS photara_tensor_vulkan_runtime EXPORT photara_tensorTargets
+            ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT photara_tensor)
+    endif()
+    install(DIRECTORY "${photara_tensor_include}/photara_tensor"
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" COMPONENT photara_tensor)
+    set(photara_tensor_config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/photara_tensor")
+    install(EXPORT photara_tensorTargets NAMESPACE photara_tensor::
+        DESTINATION "${photara_tensor_config_dir}" COMPONENT photara_tensor)
+    configure_package_config_file(cmake/photara_tensorConfig.cmake.in
+        "${CMAKE_CURRENT_BINARY_DIR}/photara_tensorConfig.cmake"
+        INSTALL_DESTINATION "${photara_tensor_config_dir}")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/photara_tensorConfig.cmake"
+        DESTINATION "${photara_tensor_config_dir}" COMPONENT photara_tensor)
 endif()

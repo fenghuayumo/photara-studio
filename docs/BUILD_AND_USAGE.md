@@ -710,6 +710,34 @@ The public CMake targets are `Photara::BA`, `Photara::Features`,
 `Photara::Inference`, `Photara::SAM`, and `Photara::SAMCache` when
 their corresponding components are enabled.
 
+### Standalone C++ libraries
+
+Photara Tensor is defined in `photara/src/tensor` and exports
+`photara_tensor::photara_tensor`. Its public headers use the
+`<photara_tensor/...>` include prefix. Build the tensor library separately
+with CMake and Eigen3. The example below builds the CPU backend:
+
+```bash
+cmake -S photara/src/tensor -B build/tensor-sdk \
+  -DCMAKE_BUILD_TYPE=Release -DPHOTARA_TENSOR_ENABLE_CUDA=OFF \
+  -DPHOTARA_TENSOR_ENABLE_VULKAN=OFF
+cmake --build build/tensor-sdk --config Release
+cmake --install build/tensor-sdk --config Release --prefix "$PWD/build/photara-sdk"
+```
+
+Enable `PHOTARA_TENSOR_ENABLE_CUDA` for the CUDA Toolkit backend or
+`PHOTARA_TENSOR_ENABLE_VULKAN` for the Vulkan backend. Vulkan source builds
+use the `photara_vk` submodule, Vulkan SDK and DXC.
+
+```cmake
+find_package(photara_tensor CONFIG REQUIRED)
+target_link_libraries(my_tool PRIVATE photara_tensor::photara_tensor)
+```
+
+The differentiable Gaussian rasterizer has its own CUDA and Vulkan targets,
+public device-buffer APIs and a standalone training example. See the
+[splat_drender build and integration guide](../third_party/splat_drender/README.md).
+
 Shared Vulkan/ggml inference and geometry-prior contracts are documented in
 [`docs/INFERENCE_ARCHITECTURE.md`](INFERENCE_ARCHITECTURE.md).
 

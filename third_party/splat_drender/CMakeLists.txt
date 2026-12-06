@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 
 project(splat_drender VERSION 1.0.0 LANGUAGES CXX)
 
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
 set(_splat_cuda_default ON)
 if(DEFINED PHOTARA_ENABLE_CUDA)
     set(_splat_cuda_default ${PHOTARA_ENABLE_CUDA})
@@ -47,7 +50,7 @@ endif()
 target_include_directories(splat_drender
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>)
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_compile_features(splat_drender PUBLIC cxx_std_20)
 target_link_libraries(splat_drender PUBLIC CUDA::cudart)
 set_target_properties(splat_drender PROPERTIES
@@ -126,20 +129,13 @@ if(SPLAT_DRENDER_ENABLE_VULKAN)
             shaders/splat_project_backward_structure_adam.hlsl
             shaders/splat_project_backward_pinhole_rgb_adam.hlsl
             shaders/splat_pack_rgba.hlsl
-            shaders/splat_blend_rings.hlsl)
-        # Photometric training shaders belong to Photara's splat backend, not
-        # the reusable rasterizer source tree. They are still embedded in the
-        # Vulkan library because its command recorder owns these pipelines.
-        set(SPLAT_DRENDER_PHOTARA_SHADER_DIR
-            "${CMAKE_CURRENT_LIST_DIR}/../../photara/src/splat"
-            CACHE PATH "Photara splat training shader directory")
-        list(APPEND SPLAT_DRENDER_VULKAN_SHADERS
-            "${SPLAT_DRENDER_PHOTARA_SHADER_DIR}/splat_ssim_fused_forward.hlsl"
-            "${SPLAT_DRENDER_PHOTARA_SHADER_DIR}/splat_ssim_fused_backward.hlsl"
-            "${SPLAT_DRENDER_PHOTARA_SHADER_DIR}/splat_loss_reduce.hlsl"
-            "${SPLAT_DRENDER_PHOTARA_SHADER_DIR}/splat_color_correction.hlsl"
-            "${SPLAT_DRENDER_PHOTARA_SHADER_DIR}/splat_color_correction_atomic.hlsl"
-            "${SPLAT_DRENDER_PHOTARA_SHADER_DIR}/splat_preview_pack.hlsl")
+            shaders/splat_blend_rings.hlsl
+            shaders/splat_ssim_fused_forward.hlsl
+            shaders/splat_ssim_fused_backward.hlsl
+            shaders/splat_loss_reduce.hlsl
+            shaders/splat_color_correction.hlsl
+            shaders/splat_color_correction_atomic.hlsl
+            shaders/splat_preview_pack.hlsl)
 
         if(NOT TARGET photara_vk::photara_vk)
             add_subdirectory(
@@ -184,8 +180,8 @@ if(SPLAT_DRENDER_ENABLE_VULKAN)
                 "${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat_blend_backward_no_geometry_subgroup.hlsl"
                 "${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat_sample_depth_backward.hlsl"
                 "${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat_sample_depth_backward_tiled.hlsl"
-                "${SPLAT_DRENDER_PHOTARA_SHADER_DIR}/splat_color_correction.hlsl"
-                "${SPLAT_DRENDER_PHOTARA_SHADER_DIR}/splat_ssim_common.hlsli")
+                "${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat_color_correction.hlsl"
+                "${CMAKE_CURRENT_SOURCE_DIR}/shaders/splat_ssim_common.hlsli")
 
         target_include_directories(splat_drender_vulkan
             PRIVATE
@@ -193,9 +189,11 @@ if(SPLAT_DRENDER_ENABLE_VULKAN)
                 "${CMAKE_CURRENT_BINARY_DIR}/generated"
             PUBLIC
                 $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-                $<INSTALL_INTERFACE:include>)
+                $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
         target_compile_features(splat_drender_vulkan PUBLIC cxx_std_20)
         target_link_libraries(splat_drender_vulkan PUBLIC Vulkan::Vulkan photara_vk::photara_vk)
+        set_target_properties(splat_drender_vulkan PROPERTIES
+            EXPORT_NAME vulkan POSITION_INDEPENDENT_CODE ON)
         target_compile_definitions(splat_drender_vulkan
             PRIVATE SPLAT_DRENDER_ENABLE_VALIDATION=$<BOOL:${SPLAT_DRENDER_ENABLE_VALIDATION}>)
         if(MSVC)
@@ -212,3 +210,25 @@ endif()
 if(NOT SPLAT_DRENDER_ENABLE_CUDA AND NOT SPLAT_DRENDER_ENABLE_VULKAN)
     message(FATAL_ERROR "Enable at least one splat_drender backend")
 endif()
+
+if(TARGET splat_drender::splat_drender)
+    install(TARGETS splat_drender EXPORT splat_drenderTargets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT splat_drender)
+endif()
+if(TARGET splat_drender::vulkan)
+    install(TARGETS splat_drender_vulkan EXPORT splat_drenderTargets
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT splat_drender)
+endif()
+install(DIRECTORY include/splat_drender DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+    COMPONENT splat_drender)
+set(splat_drender_config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/splat_drender")
+install(EXPORT splat_drenderTargets NAMESPACE splat_drender::
+    DESTINATION "${splat_drender_config_dir}" COMPONENT splat_drender)
+configure_package_config_file(cmake/splat_drenderConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/splat_drenderConfig.cmake"
+    INSTALL_DESTINATION "${splat_drender_config_dir}")
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/splat_drenderConfigVersion.cmake"
+    COMPATIBILITY SameMajorVersion)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/splat_drenderConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/splat_drenderConfigVersion.cmake"
+    DESTINATION "${splat_drender_config_dir}" COMPONENT splat_drender)

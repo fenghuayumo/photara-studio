@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+if(@photara_tensor_package_cuda@)
+    find_dependency(CUDAToolkit)
+endif()
+if(@PHOTARA_TENSOR_ENABLE_VULKAN@)
+    find_dependency(Vulkan 1.2)
+    find_dependency(photara_vk CONFIG)
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/photara_tensorTargets.cmake")
+check_required_components(photara_tensor)
