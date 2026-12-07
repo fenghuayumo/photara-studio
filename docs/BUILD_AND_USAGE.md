@@ -221,19 +221,33 @@ the release command.
 
 ### macOS arm64 DMG
 
-After `scripts/build_macos_release.sh`, create an independently relocatable
-application and disk image (FFmpeg must be installed on the packaging machine).
-Rebuild runtime dependencies first to avoid bottles requiring a newer OS:
+Follow the [macOS Vulkan Release](#macos-vulkan-release) steps first. On the
+packaging machine, use Python 3.9+ and an arm64 FFmpeg executable. Keep
+`VULKAN_SDK` set to the SDK used for the build. If FFmpeg or the build tools
+are installed under `PHOTARA_DEPS_PREFIX`, add its `bin/` to `PATH` before
+packaging. Rebuild the bundled OpenMP and SVT-AV1 runtimes for macOS 27.0:
 
 ```sh
+export PATH="$PHOTARA_DEPS_PREFIX/bin:$PATH"
 MACOSX_DEPLOYMENT_TARGET=27.0 scripts/build_macos_runtime_deps.sh
 python3 scripts/package_macos.py --sdk "$VULKAN_SDK" --ffmpeg "$(command -v ffmpeg)" \
   --deployment-target 27.0
 ```
 
+If you built with `PHOTARA_BUILD_DIR`, pass `--build-dir "$PHOTARA_BUILD_DIR"`
+to the packager.
+
 Outputs are in `build/release/`: `Photara-Studio-<version>-macOS-arm64.dmg`,
-its SHA-256 checksum, and a dependency manifest. The DMG includes an Applications
-shortcut and installation instructions. The packager recursively copies all
+its SHA-256 checksum, and a dependency manifest. To verify the image and open it:
+
+```sh
+version=$(cat VERSION)
+(cd build/release && shasum -a 256 -c "Photara-Studio-${version}-macOS-arm64.dmg.sha256") &&
+  open "build/release/Photara-Studio-${version}-macOS-arm64.dmg"
+```
+
+Drag **Photara Studio.app** onto the **Applications** shortcut, then open
+Studio from **Applications**. The packager recursively copies all
 non-system Mach-O dependencies, bundles MoltenVK and its driver manifest, rewrites
 library references to bundle-relative paths, collects dependency license files,
 and validates the final ad-hoc signature. Its native launcher selects the bundled
@@ -761,16 +775,14 @@ Shared Vulkan/ggml inference and geometry-prior contracts are documented in
 | [`docs/DENSE_RECONSTRUCTION.md`](DENSE_RECONSTRUCTION.md) | Dense, splat, mesh, and texture design |
 | [`docs/SPLAT_CPP.md`](SPLAT_CPP.md) | CUDA splat trainer and Photara Tensor backend |
 | [`docs/FEATURES_BACKENDS.md`](FEATURES_BACKENDS.md) | Extractor/matcher combinations and compatibility |
-| [`LICENSE`](../LICENSE) | Apache-2.0 terms for Photara's own source |
-| [`NOTICE`](../NOTICE) | Copyright attribution required by Apache-2.0 |
+| [`LICENSE`](../LICENSE) | GPLv3 text for the combined Photara Studio distribution |
+| [`NOTICE`](../NOTICE) | Photara copyright and attribution |
+| [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | Component and model terms, tensor attribution, and release history |
 | [`docs/LICENSE-Intrinsic.md`](LICENSE-Intrinsic.md) | Delight model licensing and placement |
 
 ## License
 
-Photara's own source in this repository is licensed under the Apache License,
-Version 2.0. See [`LICENSE`](../LICENSE) and [`NOTICE`](../NOTICE).
-
-Third-party code, optional backends, and model weights keep their upstream
-terms. The intrinsic/delight model weights have their own licensing boundary;
-see [`docs/LICENSE-Intrinsic.md`](LICENSE-Intrinsic.md). Review every
-enabled optional dependency before distribution.
+See the [project license and copyright statement](../README.md#license)
+for the GPL-3.0-or-later terms covering the combined source code and binaries.
+The [third-party notices](../THIRD_PARTY_NOTICES.md) document component and
+model terms, including [Intrinsic/Delight](LICENSE-Intrinsic.md).

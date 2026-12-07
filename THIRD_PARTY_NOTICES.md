@@ -1,9 +1,11 @@
 # Third-party notices
 
-Photara Studio is distributed as a whole under [GPL-3.0-or-later](LICENSE).
-Photara's independently authored code is copyright Bingyang Hu, and existing
-[Apache-2.0](licenses/Apache-2.0.txt) grants for that code remain available.
+Photara's independently authored source code and Photara Studio's combined
+source code and binaries are distributed under [GPL-3.0-or-later](LICENSE).
+Photara's independently authored code is copyright © 2026 Bingyang Hu.
 See [NOTICE](NOTICE) for attribution.
+
+Third-party components and model weights retain their own license terms.
 
 This file lists third-party code, SDKs, and model weights that a Photara
 build can pull in. Licenses below are the upstream terms as of this writing.
@@ -29,21 +31,13 @@ is never bundled.
 | Grounding DINO checkpoints | [Apache-2.0](https://github.com/IDEA-Research/GroundingDINO/blob/main/LICENSE) | Text-to-box mask prompts | No weights or vocabulary are bundled; user acceptance is required by Photara policy. |
 | Instant Meshes | BSD-style (Wenzel Jakob et al.) | `PHOTARA_ENABLE_INSTANT_REMESH` via PyNanoInstantMeshes | Linked into mesh tools, not into the core `photara_drender` library. |
 | oneTBB (vendored with Instant Meshes) | Apache-2.0 | Same Instant Meshes fetch | |
-| FFmpeg | Typically LGPL-2.1+ (build-dependent; GPL if `--enable-gpl`) | External executable on `PATH` | Photara calls FFmpeg; it does not vendor or statically link it. |
+| FFmpeg | Typically LGPL-2.1+ (build-dependent; GPL if `--enable-gpl`) | Separate executable for video input | The macOS DMG bundles the selected FFmpeg executable and its non-system libraries. The terms depend on the FFmpeg build used for packaging. |
 
 A default CUDA Studio build, when Vulkan and the submodule are present,
 links texture/mesh tools. Splat training additionally links Photara Tensor. The
 default SIFT extractor is Photara's own CUDA implementation and does not link
 Changchang Wu's SiftGPU. Turn the remaining options off if the corresponding
 terms do not fit the intended distribution.
-
-## Original licenses for Photara-owned trees
-
-| Path | License | Copyright |
-|---|---|---|
-| Photara core, CLI, Photara Studio (`photara/`, `apps/`, `python/` except vendored code) | Apache-2.0 | Bingyang Hu |
-| `photara/src/splat/drender` | Apache-2.0 (Photara rasterizer written for this project) | Bingyang Hu |
-| `third_party/photara_drender` | MIT | photara_drender contributors; see that tree's [LICENSE](third_party/photara_drender/LICENSE) |
 
 ## Vendored source
 
@@ -67,7 +61,8 @@ distributing the library. No Python USD package is required at runtime.
 
 | Component | License | Used for |
 |---|---|---|
-| photara_drender | MIT | UV unwrap, projective texture bake, optional mesh tools |
+| photara_drender | [MIT](third_party/photara_drender/LICENSE), © 2026 photara_drender contributors | UV unwrap, projective texture bake, optional mesh tools |
+| [photara_vk](third_party/photara_vk) | Standalone license unspecified at the pinned revision [`4928425`](https://github.com/fenghuayumo/photara_vk/commit/4928425a655f92bfa43cd75d36977304180845f7) | Vulkan compute runtime used by Studio and Photara Tensor |
 | Microsoft UVAtlas | MIT | Chart parameterization when texture is enabled |
 | Instant Meshes (PyNanoInstantMeshes vendored core) | BSD-style | Optional field-aligned remeshing |
 | Dear ImGui (docking branch) | MIT | Photara Studio |
@@ -92,14 +87,20 @@ distributing the library. No Python USD package is required at runtime.
 | GLFW | Zlib / libpng | Photara Studio windowing |
 | OpenMP | Compiler/runtime license | Parallel CPU paths when available |
 
-## SDKs and toolchains (not redistributed here)
+## SDKs and toolchains
 
 | Component | Terms | Used for |
 |---|---|---|
 | CUDA Toolkit | NVIDIA CUDA EULA | CUDA BA, CUDA MVS, splat training, Photara Tensor |
-| Vulkan SDK, SPIR-V tools, DXC | Khronos / LunarG / LLVM (DXC) terms | Studio, texture baking, Photara Tensor Vulkan compute |
+| Vulkan SDK, SPIR-V tools, DXC | Khronos / LunarG / LLVM (DXC) terms | Studio, texture baking, Photara Tensor Vulkan compute. The macOS DMG includes the Vulkan loader and MoltenVK. |
 | ONNX Runtime | MIT | Optional learned features, LightGlue, delight |
 | CGAL | GPL-3.0-or-later or commercial | Meshing and optional mesh tools |
+
+The [macOS packaging script](scripts/package_macos.py) collects available
+dependency notices under `Photara Studio.app/Contents/Resources/licenses/`.
+When the runtime prefix is prepared with
+[build_macos_runtime_deps.sh](scripts/build_macos_runtime_deps.sh), it also
+includes the supplied SVT-AV1 and LLVM OpenMP license texts.
 
 ## Optional learned models (not shipped)
 
@@ -135,19 +136,31 @@ Full texts for some nested components live next to those trees:
 
 ## Tensor source and release history
 
-Photara Studio v0.3.0 through v0.9.0 bundled TinyTensor, which adapted
-GPL-3.0-or-later source from LichtFeld Studio. Copyright © 2025 LichtFeld Studio
-Authors. The old code also included MIT-licensed OffsetAllocator, copyright ©
-2023 Sebastian Aaltonen. The [historical release notice](LICENSE-RELEASES.md)
-documents the combined distribution license and tagged source revisions.
+Earlier Apache-2.0 grants for Photara-authored code continue to apply to the
+code they covered. The
+[Apache-2.0 license text](https://github.com/fenghuayumo/photara-studio/blob/d782d6bdbd91f4da91b8aa60c1adfa166c38f5f9/licenses/Apache-2.0.txt)
+is available in the repository history.
 
-The current tensor build takes its sources from `photara/src/tensor` and
-`photara/include/photara_tensor`. The Vulkan runtime, tensor adapter and shaders
-continue Photara's earlier Vulkan extension, which first entered the repository
-in [a162102](https://github.com/fenghuayumo/photara-studio/commit/a1621029fecfa7df994efeb5ef84921031e70768).
-The extension is also discussed in the [copyright report](https://github.com/fenghuayumo/photara-studio/issues/2).
-Moving it to the current tensor tree does not establish the licensing of the
-extension or change the terms of historical releases.
+Photara Studio v0.3.0 through v0.9.0 included TinyTensor, which adapted
+GPL-3.0-or-later code from [LichtFeld Studio](https://github.com/MrNeRF/LichtFeld-Studio),
+copyright © 2025 LichtFeld Studio Authors. TinyTensor also included
+MIT-licensed [OffsetAllocator](https://github.com/sebbbi/OffsetAllocator),
+copyright © 2023 Sebastian Aaltonen.
+
+The [archived release notice](https://github.com/fenghuayumo/photara-studio/blob/d782d6bdbd91f4da91b8aa60c1adfa166c38f5f9/LICENSE-RELEASES.md)
+records the GPL-3.0-or-later terms for those combined distributions, the
+tagged source revisions, and the pinned submodules. It also records that
+verification of the complete Corresponding Source for the original binary
+downloads was still in progress.
+
+The current Photara Tensor core replaces the legacy TinyTensor core. Its
+sources live in [photara/src/tensor](photara/src/tensor) and
+[photara/include/photara_tensor](photara/include/photara_tensor). The current
+Vulkan runtime, tensor adapter, and shaders carry forward parts of the Vulkan
+extension introduced in [a162102](https://github.com/fenghuayumo/photara-studio/commit/a1621029fecfa7df994efeb5ef84921031e70768).
+The [copyright report](https://github.com/fenghuayumo/photara-studio/issues/2)
+records the discussion of that extension's provenance. A separate license
+grant for the carried-forward code remains unverified.
 
 ## MoGe-2 geometry-prior model
 

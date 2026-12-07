@@ -105,4 +105,3 @@ This applies to the combined source code and binaries.
 See [NOTICE](NOTICE) and
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and component
 licenses, including the [Intrinsic/Delight model license](docs/LICENSE-Intrinsic.md).
-See the [release license notice](LICENSE-RELEASES.md) for v0.3.0 through v0.9.0.
