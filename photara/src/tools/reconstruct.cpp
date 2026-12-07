@@ -3750,8 +3750,6 @@ std::optional<photara::mvs::Mesh> run_splat_training(
     options.training_prefetch_views = cli.splat_prefetch_views;
     options.training_prefetch_adaptive = cli.splat_prefetch_adaptive;
     if (!cli.gui && cli.splat_eval_checkpoints) {
-        // PNG evaluation reads the model and finishes the renders before returning.
-        options.borrow_vulkan_evaluation_model = true;
         for (const unsigned milestone :
              {1'000U, 5'000U, 10'000U, 15'000U, 30'000U})
             if (milestone < options.iterations)

@@ -463,9 +463,6 @@ struct TrainingOptions {
     unsigned evaluation_split_every{0};
     // Iterations at which the caller may render fixed-view comparison snapshots.
     std::vector<unsigned> evaluation_iterations;
-    // Synchronous Vulkan evaluators can read the training tensors during the
-    // callback. Such evaluators must not mutate or retain the borrowed tensors.
-    bool borrow_vulkan_evaluation_model{false};
     unsigned preview_interval{0};
     // Optional transport hooks. Check before rasterizing; metadata belongs to
     // the exact camera used for that raster, not a later sidecar reread.
