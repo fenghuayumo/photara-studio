@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -829,6 +830,43 @@ void test_radix_selection_and_remap() {
     auto sparse = raw_bytes({1,3,5}, {3,1});
     const auto one_byte_rows = vulkan::remap_append_rows(sparse, indices, {}, 1);
     check(one_byte_rows, {5,1,0}, "unaligned packed rows");
+    auto ordered = Tensor::from_vector(std::vector<int>{0, 2}, {2}, Device::Vulkan);
+    require(!vulkan::try_compact_append_rows_(sparse, ordered, {}, 1),
+            "unaligned rows require out-of-place compaction");
+    require(!vulkan::try_compact_append_rows_(src, ordered, {}, 2),
+            "growth requires out-of-place compaction");
+    auto packed = raw_bytes({1,2,3,4,5,6,7,8,9,10,11,12}, {3,4});
+    auto packed_child = raw_bytes({13,14,15,16}, {1,4});
+    require(vulkan::try_compact_append_rows_(packed, ordered, packed_child, 1),
+            "aligned packed rows reuse storage");
+    check(packed, {1,2,3,4,9,10,11,12,13,14,15,16}, "packed rows keep stable order");
+
+    // Cross a scratch-chunk boundary with overlapping source/destination
+    // rows, then reuse scratch in the same batch before any readback.
+    constexpr std::size_t rows = 90'000;
+    constexpr std::size_t width = 48;
+    std::vector<float> values(rows * width);
+    std::iota(values.begin(), values.end(), 1.F);
+    auto many = Tensor::from_vector(values, {rows, width}, Device::Vulkan);
+    std::vector<int> retained(rows - 1);
+    std::iota(retained.begin(), retained.end(), 1);
+    auto keep = Tensor::from_vector(retained, {retained.size()}, Device::Vulkan);
+    auto child = Tensor::full({1, width}, -7.F, Device::Vulkan);
+    const auto* storage = many.storage_ptr();
+    require(vulkan::try_compact_append_rows_(many, keep, child, 1),
+            "multi-chunk rows reuse storage");
+    require(vulkan::try_compact_append_rows_(many, keep, {}, 1),
+            "multi-chunk moments reuse storage");
+    require(many.storage_ptr() == storage, "compaction preserves the original allocation");
+    const auto compacted = many.to_vector();
+    require(std::equal(values.begin() + 2 * width, values.end(), compacted.begin()),
+            "multi-chunk rows preserve source values and order");
+    require(std::all_of(compacted.end() - 2 * width, compacted.end() - width,
+                        [](float v) { return v == -7.F; }),
+            "multi-chunk rows preserve appended values");
+    require(std::all_of(compacted.end() - width, compacted.end(),
+                        [](float v) { return v == 0.F; }),
+            "multi-chunk moments append zeros");
 }
 
 void test_tensor_storage_and_indexing() {

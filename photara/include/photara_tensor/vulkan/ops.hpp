@@ -230,6 +230,14 @@ Tensor remap_append_rows(
     const Tensor& indices,
     const Tensor& added,
     std::size_t added_rows);
+// Reuse src's allocation for a fixed row count. Indices must be strictly
+// increasing, in-range retained rows. Invalid added means zero-filled rows.
+// Returns false without mutation for unsupported layouts.
+bool try_compact_append_rows_(
+    Tensor& src,
+    const Tensor& indices,
+    const Tensor& added,
+    std::size_t added_rows);
 
 // Exact order statistics over a Float32 array, restricted to the rows `mask`
 // selects (a Bool array of the same length, or an invalid tensor for "all

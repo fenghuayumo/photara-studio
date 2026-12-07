@@ -363,6 +363,15 @@ Tensor masked_fill_copy(const Tensor& src, const Tensor& mask, float value) {
     return out;
 }
 
+namespace {
+struct RemapAppendPush {
+    std::uint32_t count, row_width, retained, elem_size;
+    std::uint32_t src_offset, indices_offset, added_offset, dst_offset;
+    std::uint32_t has_indices, has_added;
+};
+static_assert(sizeof(RemapAppendPush) == 40);
+} // namespace
+
 Tensor remap_append_rows(
     const Tensor& src,
     const Tensor& indices,
@@ -394,11 +403,7 @@ Tensor remap_append_rows(
         return out;
     if (out.numel() > std::numeric_limits<std::uint32_t>::max() / dtype_size(src.dtype()))
         throw std::invalid_argument("Vulkan remap_append output exceeds addressable size");
-    struct Push {
-        std::uint32_t count, row_width, retained, elem_size;
-        std::uint32_t src_offset, indices_offset, added_offset, dst_offset;
-        std::uint32_t has_indices, has_added;
-    } push{
+    RemapAppendPush push{
         u32(out.numel()),
         u32(row_width),
         u32(retained),
@@ -423,6 +428,66 @@ Tensor remap_append_rows(
     Context::get().dispatch(
         ShaderId::RemapAppend, bindings, &push, sizeof(push), groups_for(push.count));
     return out;
+}
+
+bool try_compact_append_rows_(
+    Tensor& src, const Tensor& indices, const Tensor& added, std::size_t added_rows) {
+    if (src.device() != Device::Vulkan || src.ndim() == 0 || !src.is_contiguous() ||
+        src.is_view() || src.storage_offset() != 0 || !indices.is_valid() ||
+        indices.device() != Device::Vulkan ||
+        !indices.is_contiguous() || indices.dtype() != DataType::Int32 || indices.ndim() != 1 ||
+        added_rows == 0 || added_rows > src.size(0) ||
+        indices.numel() != src.size(0) - added_rows)
+        return false;
+
+    constexpr std::size_t max_address = std::numeric_limits<std::uint32_t>::max();
+    constexpr std::size_t scratch_bytes = 16 * 1024 * 1024;
+    const std::size_t row_bytes = src.bytes() / src.size(0);
+    if (row_bytes == 0 || row_bytes % 4 != 0 || row_bytes > scratch_bytes ||
+        src.bytes() > max_address || byte_offset(indices) > max_address - indices.bytes() ||
+        src.storage_ptr() == indices.storage_ptr())
+        return false;
+
+    if (added.is_valid()) {
+        auto shape = src.shape().dims();
+        shape[0] = added_rows;
+        if (added.device() != Device::Vulkan || !added.is_contiguous() ||
+            added.dtype() != src.dtype() || added.shape() != TensorShape(shape) ||
+            byte_offset(added) % 4 != 0 || src.storage_ptr() == added.storage_ptr())
+            return false;
+    }
+
+    auto& context = Context::get();
+    auto& buffer = buffer_of(src);
+    const auto retained_rows = indices.numel();
+    if (retained_rows != 0) {
+        const auto chunk_rows = std::min(retained_rows, scratch_bytes / row_bytes);
+        auto scratch = context.alloc(chunk_rows * row_bytes);
+        const std::array<BufferBinding, 4> bindings{
+            buffer.binding(), bind(indices), dummy_binding(), scratch->binding()};
+        RemapAppendPush push{};
+        push.row_width = u32(row_bytes / 4);
+        push.elem_size = 4;
+        push.has_indices = 1;
+        // A sorted keep list has indices[i] >= i. After gathering a chunk,
+        // writing it back cannot touch a row that a later chunk still needs.
+        for (std::size_t row = 0; row < retained_rows; row += chunk_rows) {
+            const auto rows = std::min(chunk_rows, retained_rows - row);
+            push.count = u32(rows * row_bytes / 4);
+            push.retained = u32(rows);
+            push.indices_offset = u32(byte_offset(indices) + row * sizeof(std::int32_t));
+            context.dispatch(
+                ShaderId::RemapAppend, bindings, &push, sizeof(push), groups_for(push.count));
+            context.copy(buffer, row * row_bytes, *scratch, 0, rows * row_bytes);
+        }
+    }
+
+    const auto tail_offset = retained_rows * row_bytes;
+    if (added.is_valid())
+        context.copy(buffer, tail_offset, buffer_of(added), byte_offset(added), added.bytes());
+    else
+        context.fill_zero(buffer, tail_offset, added_rows * row_bytes);
+    return true;
 }
 
 } // namespace photara_tensor::vulkan

@@ -144,6 +144,12 @@ void grow_igs_random_gpu(
         if (states.sh_quant)
             detail::sh_adam_quant_zero_rows(*states.sh_quant, source_parents);
         const auto merge = [&](Tensor& original, const Tensor& added) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+            if (original.device() == photara_tensor::Device::Vulkan &&
+                photara_tensor::vulkan::try_compact_append_rows_(
+                    original, retained_indices, added, count))
+                return;
+#endif
             original = remap_rows(original, retained_indices, added, count);
         };
         merge(model.means, children.means);
