@@ -205,6 +205,69 @@ int main() {
         require(ok(call("studio.app.quit")) && app.close_approved,
                 "clean quit failed");
 
+        // Conditional write (if_revision) guards against lost updates.
+        const std::uint64_t current_rev = bus.revision();
+        {
+            const int before_iters = app.settings.iterations;
+            auto stale = bus.submit(
+                "studio.params.patch", {{"patch", {{"iterations", before_iters + 5}}}},
+                "test", "rev-stale", current_rev + 99);
+            bus.pump_main_thread(app);
+            require(error_code(stale.get()) == "REVISION_MISMATCH" &&
+                    app.settings.iterations == before_iters,
+                    "stale if_revision modified settings");
+
+            auto matched = bus.submit(
+                "studio.params.patch", {{"patch", {{"iterations", before_iters + 5}}}},
+                "test", "rev-ok", current_rev);
+            bus.pump_main_thread(app);
+            require(ok(matched.get()) && app.settings.iterations == before_iters + 5,
+                    "matching if_revision failed");
+        }
+
+        // Capture enforces the same overwrite policy as save/export.
+        const auto existing_png = folder / "existing_capture.png";
+        {
+            std::ofstream out(existing_png, std::ios::binary);
+            out << "stub";
+        }
+        require(error_code(call("studio.view.capture", {{"path", editor::path_to_utf8(existing_png)}})) == "ALREADY_EXISTS",
+                "capture overwrote existing PNG without overwrite=true");
+
+        // Audit log persists JSONL records for write commands.
+        const auto audit_file = folder / "audit.jsonl";
+        bus.set_audit_log_path(audit_file);
+        require(ok(call("studio.params.patch", {{"patch", {{"iterations", 42}}}}, "audit-1")),
+                "audited patch failed");
+        {
+            std::ifstream audit_in(audit_file);
+            std::string audit_line;
+            require(static_cast<bool>(std::getline(audit_in, audit_line)), "audit log is empty");
+            const json parsed = json::parse(audit_line);
+            require(parsed.value("method", "") == "studio.params.patch" &&
+                    parsed.value("client", "") == "test" &&
+                    parsed.value("request_id", "") == "audit-1" &&
+                    parsed.value("ok", false),
+                    "audit log entry malformed");
+        }
+
+        // Event ring-buffer overflow signals truncation and resync_required.
+        for (int i = 0; i < 2005; ++i) {
+            bus.push_event("test.tick", {{"i", i}});
+        }
+        const json gapped = bus.events_since(1);
+        require(gapped.value("truncated", false) && gapped.value("resync_required", false) &&
+                gapped.value("earliest_id", std::uint64_t{0}) > 2,
+                "overflowed event cursor did not signal truncation");
+        const std::uint64_t latest_id = gapped.value("latest_id", std::uint64_t{0});
+        const json caught_up = bus.events_since(latest_id);
+        require(!caught_up.value("truncated", true) && !caught_up.value("resync_required", true) &&
+                caught_up["events"].empty(),
+                "current event cursor reported unexpected gap");
+        const json future_cursor = bus.events_since(latest_id + 10);
+        require(future_cursor.value("resync_required", false),
+                "future event cursor did not request resync");
+
         auto pending = bus.submit("studio.ping", json::object(), "test");
         bus.stop();
         require(error_code(pending.get()) == "SHUTDOWN", "shutdown left an unresolved command");

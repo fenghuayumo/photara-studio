@@ -7,10 +7,12 @@ import argparse
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -89,6 +91,25 @@ def main():
             except urllib.error.HTTPError as error:
                 assert error.code == 400
             cli('doctor')  # Malformed requests must not kill the server thread.
+            # Concurrent HTTP check: a stalled slow client must not block other requests.
+            parsed_url = urllib.parse.urlparse(endpoint['url'])
+            slow = socket.create_connection((parsed_url.hostname, parsed_url.port), timeout=5)
+            try:
+                slow.sendall(b'GET /v1/health HTTP/1.1\r\n')
+                t0 = time.monotonic()
+                cli('doctor')
+                elapsed = time.monotonic() - t0
+                assert elapsed < 3.0, f'Slow connection blocked doctor for {elapsed:.2f}s'
+            finally:
+                slow.close()
+            # Optimistic concurrency guard via --if-revision.
+            rev = cli('state')['revision']
+            mismatch = cli('--if-revision', str(rev + 100), 'view', 'set', 'yaw=3', codes=(2,))
+            assert mismatch['error']['code'] == 'REVISION_MISMATCH'
+            assert cli('state')['view']['camera']['yaw'] == 2, 'mismatched if_revision modified view'
+            # Event cursor fields include gap metadata.
+            events = cli('events', '--since', '0')
+            assert 'earliest_id' in events and 'truncated' in events and 'resync_required' in events
             unknown = cli('job', 'wait', '--op', 'missing', codes=(2,))
             assert unknown['error']['code'] == 'NOT_FOUND'
             dry_run = cli('job', 'start', 'export_sfm', '--dry-run', codes=(2,))

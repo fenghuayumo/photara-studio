@@ -329,7 +329,13 @@ json execute_command(
         app.splat_export.format = format == "sog-xt" ? 6 : static_cast<int>(selected - formats.begin());
         app.splat_export.sh_degree = degree.get<int>();
         if (!export_trained_model_to_path(app, path)) return failure("INTERNAL", app.message);
-        return success({{"path", path_to_utf8(path)}, {"format", format}, {"completed", !app.splat_export.job.valid()}});
+        const bool completed = !app.splat_export.job.valid();
+        return success({
+            {"path", path_to_utf8(path)},
+            {"format", format},
+            {"completed", completed},
+            {"status", completed ? "succeeded" : "running"},
+        });
     }
     if (method == "studio.view.patch") {
         if (app.loading_scene) return failure("BUSY", "Scene is loading");
@@ -508,18 +514,9 @@ json execute_command(
             {{"action", action}});
     }
     if (method == "studio.view.capture") {
-        std::string text;
-        const json required = require_string(params, "path", text);
-        if (!ok(required)) return required;
-        std::filesystem::path path = path_from_utf8_field(text.c_str());
-        if (lower_extension(path).empty()) path.replace_extension(".png");
-        if (lower_extension(path) != ".png")
-            return failure("INVALID_REQUEST", "Only PNG capture is supported");
-        if (!allowed_capture_path(app, path))
-            return failure(
-                "PERMISSION_DENIED",
-                "Capture path must be under the project, cache, temp directory, "
-                "or PHOTARA_CONTROL_ALLOWED_ROOTS");
+        std::filesystem::path path;
+        const json checked = output_path(app, params, ".png", path);
+        if (!ok(checked)) return checked;
         const std::uint32_t max_long_edge = static_cast<std::uint32_t>(
             std::clamp(params.value("max_long_edge", 0), 0, 8192));
         photara::io::RgbImage image;
@@ -543,11 +540,6 @@ json execute_command(
             return failure(
                 "UNSUPPORTED",
                 "No rendered preview is available yet; start a preview or train first");
-        std::error_code error;
-        if (!path.parent_path().empty())
-            std::filesystem::create_directories(path.parent_path(), error);
-        if (error)
-            return failure("INTERNAL", "Cannot create capture directory");
         try {
             photara::io::save_rgb_png(image, path);
         } catch (const std::exception& exception) {
@@ -557,6 +549,7 @@ json execute_command(
             {"path", path_to_utf8(path)},
             {"width", image.width},
             {"height", image.height},
+            {"completed", true},
         });
     }
     if (method == "studio.project.open") {

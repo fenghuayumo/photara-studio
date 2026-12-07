@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <string>
@@ -68,6 +69,7 @@ struct Options {
     std::string project;
     std::string request_id;
     long long pid{};
+    std::optional<std::uint64_t> if_revision;
     std::vector<std::string> args;
 };
 
@@ -696,6 +698,8 @@ json rpc(
         request["request_id"] = options.request_id.empty()
             ? invocation_prefix + "_" + std::to_string(next_request_seq++)
             : options.request_id;
+        if (options.if_revision.has_value())
+            request["if_revision"] = *options.if_revision;
     }
     const HttpResponse response = http_request(
         host, port, "POST", "/v1/rpc", discovery.token, request.dump());
@@ -845,6 +849,11 @@ Options parse_options(const int argc, char** argv) {
                 pid_set = true;
             } catch (...) {
             }
+        } else if (argument == "--if-revision") {
+            try {
+                options.if_revision = std::stoull(next());
+            } catch (...) {
+            }
         } else {
             options.args.push_back(argument);
         }
@@ -891,6 +900,7 @@ json describe_cli_json() {
             {{"flag", "--token TOKEN"}, {"description", "Explicit bearer token for --url"}},
             {{"flag", "--client NAME"}, {"description", "Client identifier for deduplication and auditing"}},
             {{"flag", "--request-id ID"}, {"description", "Explicit idempotency key for write commands"}},
+            {{"flag", "--if-revision N"}, {"description", "Optimistic concurrency guard; fail with REVISION_MISMATCH if state changed"}},
         })},
         {"commands", json::array({
             {{"command", "describe"}, {"requires_studio", false}, {"usage", "photara-ctl describe [--json]"},
@@ -934,7 +944,7 @@ json describe_cli_json() {
              {"description", "Evaluate alignment and latest training metrics against quality thresholds"}},
             {{"command", "view set"}, {"requires_studio", true}, {"usage", "photara-ctl view set key=value... [--json]"},
              {"description", "Update viewport camera, projection, visualization mode, channel or workspace"}},
-            {{"command", "capture"}, {"requires_studio", true}, {"usage", "photara-ctl capture --out PATH [--max-long-edge N] [--json]"},
+            {{"command", "capture"}, {"requires_studio", true}, {"usage", "photara-ctl capture --out PATH [--max-long-edge N] [--overwrite] [--json]"},
              {"description", "Capture rendered preview pixels to an allowed PNG path"}},
             {{"command", "edit"}, {"requires_studio", true}, {"usage", "photara-ctl edit <select_all|clear_selection|invert_selection|delete_selected|undo|redo> [--json]"},
              {"description", "Apply a splat viewport edit action"}},
@@ -986,7 +996,7 @@ void print_usage() {
         "  photara-ctl job wait [--op OP] [--timeout SECONDS]\n"
         "  photara-ctl job pause|resume|stop\n"
         "  photara-ctl inspect logs [--limit N]\n"
-        "  photara-ctl capture --out PATH [--max-long-edge N]\n"
+        "  photara-ctl capture --out PATH [--max-long-edge N] [--overwrite]\n"
         "  photara-ctl project open <path> [--discard-unsaved]\n"
         "  photara-ctl project set-source <path> [--discard-unsaved]\n"
         "  photara-ctl project set-dataset <path> [--discard-unsaved]\n"
@@ -1005,6 +1015,7 @@ void print_usage() {
         "  --project PATH            Select by project path\n"
         "  --client NAME             Audit client name (or PHOTARA_CLIENT)\n"
         "  --request-id ID           Deduplicate a mutation within this session\n"
+        "  --if-revision N           Require exact state revision before applying a write\n"
         "  --json / --jsonl          Machine-readable output (including errors)\n";
 }
 
@@ -1646,9 +1657,12 @@ int main(const int argc, char** argv) {
     } else if (command == "capture") {
         std::string path;
         std::uint32_t max_long_edge = 0;
+        bool overwrite = false;
         for (std::size_t i = 1; i < options.args.size(); ++i) {
             if (options.args[i] == "--out" && i + 1 < options.args.size())
                 path = options.args[++i];
+            else if (options.args[i] == "--overwrite")
+                overwrite = true;
             else if (
                 options.args[i] == "--max-long-edge" &&
                 i + 1 < options.args.size()) {
@@ -1662,9 +1676,9 @@ int main(const int argc, char** argv) {
         if (path.empty()) {
             return emit_error(options, "INVALID_REQUEST", "capture requires --out PATH", k_exit_usage);
         }
-        const json result = call(
-            "studio.view.capture",
-            json{{"path", path}, {"max_long_edge", max_long_edge}});
+        json params{{"path", path}, {"max_long_edge", max_long_edge}};
+        if (overwrite) params["overwrite"] = true;
+        const json result = call("studio.view.capture", params);
         if (options.json_output) print_json(result, !options.json_lines);
         else std::cout << "Captured " << result.value("path", "") << '\n';
     } else if (command == "window") {

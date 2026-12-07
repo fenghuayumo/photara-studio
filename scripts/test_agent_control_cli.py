@@ -122,6 +122,8 @@ class CliContracts(unittest.TestCase):
              'studio.project.set_dataset', {'path': 'C:/temp/dataset', 'discard_unsaved': True}),
             (['quit', '--no-wait', '--force'],
              'studio.app.quit', {'force': True}),
+            (['capture', '--out', 'C:/temp/preview.png', '--overwrite'],
+             'studio.view.capture', {'path': 'C:/temp/preview.png', 'max_long_edge': 0, 'overwrite': True}),
         ]
         for args, method, params in cases:
             with self.subTest(method=method):
@@ -132,6 +134,15 @@ class CliContracts(unittest.TestCase):
                 self.assertEqual(request['params'], params)
                 if '--request-id' in args:
                     self.assertEqual(request['request_id'], 'save-1')
+
+    def test_if_revision_forwarding(self):
+        code, _ = self.run_cli(
+            ['--if-revision', '7', 'params', 'set', 'iterations=100'],
+            lambda _: {'ok': True, 'changed': ['iterations']})
+        self.assertEqual(code, 0)
+        request = self.server.requests[-1]
+        self.assertEqual(request['method'], 'studio.params.patch')
+        self.assertEqual(request['if_revision'], 7)
 
     def test_describe_offline(self):
         process = subprocess.run(

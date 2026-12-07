@@ -32,15 +32,18 @@ std::filesystem::path platform_config_root() {
 
 std::string random_hex(const std::size_t bytes) {
     std::random_device device;
-    std::mt19937_64 generator(
-        (static_cast<std::uint64_t>(device()) << 32U) ^ device());
     static constexpr char kHex[] = "0123456789abcdef";
     std::string text;
     text.reserve(bytes * 2);
-    for (std::size_t i = 0; i < bytes; ++i) {
-        const auto value = static_cast<unsigned>(generator() & 0xFFU);
-        text.push_back(kHex[value >> 4U]);
-        text.push_back(kHex[value & 0x0FU]);
+    std::size_t generated = 0;
+    while (generated < bytes) {
+        std::uint32_t word = device();
+        for (int shift = 0; shift < 4 && generated < bytes; ++shift, ++generated) {
+            const auto value = static_cast<unsigned>(word & 0xFFU);
+            word >>= 8U;
+            text.push_back(kHex[value >> 4U]);
+            text.push_back(kHex[value & 0x0FU]);
+        }
     }
     return text;
 }

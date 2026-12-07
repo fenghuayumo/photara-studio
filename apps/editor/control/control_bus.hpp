@@ -6,10 +6,12 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <future>
 #include <memory>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,12 +31,14 @@ public:
     [[nodiscard]] const std::string& session_id() const noexcept {
         return session_id_;
     }
+    void set_audit_log_path(std::filesystem::path path);
 
     // Thread-safe. The command is executed on the Studio main thread during
     // pump_main_thread() or pump_post_present().
     std::shared_future<json> submit(
         std::string method, json params, std::string client,
-        std::string request_id = {});
+        std::string request_id = {},
+        std::optional<std::uint64_t> if_revision = std::nullopt);
 
     void pump_main_thread(App& app);
     void pump_post_present(App& app);
@@ -69,6 +73,7 @@ private:
         json params;
         std::string client;
         std::string request_id;
+        std::optional<std::uint64_t> if_revision;
         std::shared_ptr<std::promise<json>> promise;
         std::chrono::steady_clock::time_point deadline;
     };
@@ -82,6 +87,10 @@ private:
     static void resolve(Pending& pending, json value);
     json execute_pending(App& app, Pending& pending);
     static bool should_defer(const Pending& pending);
+    static bool is_read_only_method(const std::string& method);
+    void record_audit(
+        const Pending& pending, const json& outcome,
+        std::int64_t duration_ms) const;
     void sync_revision(const App& app);
     void finish_operation_if_done(const App& app);
 
@@ -111,6 +120,11 @@ private:
     std::map<std::string, json> completed_operations_;
     std::deque<std::string> completed_order_;
     std::chrono::steady_clock::time_point last_state_event_{};
+    bool last_export_running_{};
+    std::string last_export_path_;
+
+    mutable std::mutex audit_mutex_;
+    std::filesystem::path audit_log_path_;
 };
 
 }  // namespace editor::control

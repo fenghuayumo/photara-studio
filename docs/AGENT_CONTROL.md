@@ -156,8 +156,7 @@ The CLI automatically generates request IDs for write commands. For retries acro
 ```
 
 If the session has changed or the request may have left the cache, inspect the actual state before resubmitting a write with a new ID.
-A failed `session_id` check returns `SESSION_CHANGED`. Currently, `revision` marks state changes;
-conditional writes using `if_revision` and multi-client leases are not implemented.
+A failed `session_id` check returns `SESSION_CHANGED`. Write requests may supply top-level `if_revision` (CLI: `--if-revision N`) for optimistic concurrency control; if `revision` changed before main-thread execution, the command returns `REVISION_MISMATCH` without modifying state. Multi-client leases are not yet implemented.
 
 CLI exit codes are 0 for success, 2 for command failure/job failure or cancellation, 3 for discovery or initial connection failure,
 4 for usage errors, and 5 for `job wait` timeout. Connection errors during an RPC call may also return 2 through the command-failure path.
@@ -192,7 +191,8 @@ Executed commands return their application result in `result`, with `ok` indicat
 HTTP wait timeouts can return a top-level error with a non-200 status.
 
 Events use an in-memory ring buffer of up to 2000 entries, including `job.started`, `job.progress`,
-`job.finished` and `state.changed`. Responses include `events`, `next` and `revision`.
+`job.finished`, `export.started`, `export.finished` and `state.changed`. Responses include `events`, `next`, `earliest_id`, `latest_id`, `truncated`, `resync_required` and `revision`. When `truncated` or `resync_required` is true, clients should re-read `studio.get_state` to resynchronize.
+The HTTP listener handles up to 16 concurrent connections so a slow client cannot stall health probes or concurrent requests (excess connections receive `503 BUSY`). Discovery files are written atomically via temp-file rename. Set `PHOTARA_CONTROL_AUDIT_LOG` (or pass `--agent-control-audit-log PATH`) to append JSONL audit records for write commands.
 The transport uses JSON polling. `watch` polls once per second and emits one JSON object per event; SSE is not implemented.
 
 ### 1.7 Save, Edit, Capture and Export Constraints
@@ -205,13 +205,12 @@ system temporary directory or a root listed in `PHOTARA_CONTROL_ALLOWED_ROOTS`. 
 | Save `.ascan` | Requires idle state; the first save needs a path; omitting the path updates the current project file |
 | Save/export overwrite | An explicit existing destination is rejected unless `--overwrite` is supplied; saving the current project without a path updates the original file |
 | Edit | Supports `select_all`, `clear_selection`, `invert_selection`, `delete_selected`, `undo` and `redo`; requires a loaded splat viewport, rejects busy/active-gesture states and shares the UI undo stack |
-| Capture | Reads RGB from the splat renderer or training preview and writes PNG; `max_long_edge` is limited to 0–8192, with 0 meaning unlimited; no available preview returns `UNSUPPORTED` |
-| Model export | Supports `ply/sog/sog-xt/spz/glb`, with `sh_degree` in 0–3; check the returned `completed` field and observe `job.splat_export` for asynchronous exports |
+| Capture | Reads RGB from the splat renderer or training preview and writes PNG; uses the same overwrite protection (`--overwrite` / `overwrite=true`) as save/export; `max_long_edge` is limited to 0–8192, with 0 meaning unlimited; no available preview returns `UNSUPPORTED` |
+| Model export | Supports `ply/sog/sog-xt/spz/glb`, with `sh_degree` in 0–3; returns `completed` and `status`, emits `export.started`/`export.finished` events, and supports `photara-ctl export model --wait` for asynchronous exports |
 | Mesh export | PLY/OBJ geometry and GLB with optional `--include-texture`; textured OBJ sidecar export still requires the UI |
 
-Capture does not currently use the save/export check that requires explicit overwrite for an existing file. Callers should use unique filenames.
 Capture reads preview pixels; it has no interface for a full UI screenshot, arbitrary output dimensions, a temporary camera or independent offscreen rendering.
-Switching inputs with unsaved changes returns `CONFIRMATION_REQUIRED`; save first or resolve the changes in Studio.
+Switching inputs with unsaved changes returns `CONFIRMATION_REQUIRED`; save first or pass `--discard-unsaved` (`discard_unsaved=true`).
 
 ### 1.8 MCP and Recipe Execution
 
@@ -239,14 +238,12 @@ These limitations are established from the current source; they are not a record
 
 | Problem | Current impact |
 |---|---|
-| Incomplete permissions and auditing | A client holding the token can call write methods; no observe/edit/execute permission tiers, general confirmation token or persistent JSONL command audit |
-| No coordination between writers | No leases, command ownership isolation or conditional writes; pause/stop targets the current active job, so clients must avoid contention |
+| Incomplete permissions | A client holding the token can call write methods; no observe/edit/execute permission tiers or general confirmation token (persistent JSONL audit is opt-in via `PHOTARA_CONTROL_AUDIT_LOG`) |
+| No multi-writer leases | Conditional writes (`if_revision`) guard against lost updates, but no writer leases or command ownership isolation exist; pause/stop targets the current active job |
 | In-memory state and request records | Job history, events and deduplication records are lost on Studio restart; old op_ids cannot be used in a new session |
-| No event cursor gap indication | Events beyond the 2000-entry retention window disappear; clients must reread full state after a long disconnection |
-| Serial HTTP connection handling | One slow request can block other clients; concurrent-load behavior is not guaranteed |
 | Limited dry-run coverage | Action availability does not guarantee that files, GPU, dependencies and resources will satisfy actual startup requirements |
-| Capture depends on an existing preview | No independent offscreen-rendering guarantee; capture is unavailable without preview pixels and lacks a consistent overwrite policy |
-| Inconsistent export job tracking | Model export may complete asynchronously through `splat_export`, without a unified export op_id workflow |
+| Capture depends on an existing preview | No independent offscreen-rendering guarantee; capture is unavailable without preview pixels |
+| Asynchronous export op_id | Background `splat_export` now emits `export.started`/`export.finished` events and supports CLI `--wait`, though it does not yet allocate a unified job `op_id` |
 | Limited recipe input branches | The fixed align → train sequence does not skip align for external datasets or existing alignment, and has no mesh/texture/export stages |
 | No recipe persistence or automatic advancement | Up to 128 plans are retained without eviction; clients must keep calling advance; bridge restart loses plans while started Studio jobs require separate tracking |
 | Full project snapshot comparison in recipes | Equality checks include the entire project object, including dirty state; normal state changes may prematurely fail a plan |

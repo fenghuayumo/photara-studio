@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -18,6 +19,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -166,6 +168,17 @@ std::string query_value(const std::string& target, const std::string& key) {
     return {};
 }
 
+bool constant_time_equals(const std::string& a, const std::string& b) {
+    const std::size_t max_len = std::max(a.size(), b.size());
+    unsigned char diff = static_cast<unsigned char>(a.size() != b.size());
+    for (std::size_t i = 0; i < max_len; ++i) {
+        const unsigned char ca = i < a.size() ? static_cast<unsigned char>(a[i]) : 0;
+        const unsigned char cb = i < b.size() ? static_cast<unsigned char>(b[i]) : 0;
+        diff |= static_cast<unsigned char>(ca ^ cb);
+    }
+    return diff == 0;
+}
+
 std::uint64_t parse_u64(const std::string& text, const std::uint64_t fallback) {
     try {
         std::size_t used = 0;
@@ -179,6 +192,8 @@ std::uint64_t parse_u64(const std::string& text, const std::uint64_t fallback) {
 }  // namespace
 
 struct Server::Impl {
+    static constexpr std::size_t k_max_concurrent_clients = 16;
+
     ControlBus* bus{};
     std::atomic_bool running{false};
     std::atomic<std::uint16_t> port{0};
@@ -188,7 +203,9 @@ struct Server::Impl {
     std::filesystem::path discovery_file;
     Socket listener{k_invalid_socket};
     std::thread thread;
-    std::mutex mutex;
+    std::mutex client_mutex;
+    std::condition_variable client_cv;
+    std::size_t active_clients{0};
 
     bool start(ControlBus& target, const std::uint16_t requested_port) {
         bus = &target;
@@ -270,8 +287,11 @@ struct Server::Impl {
             {"version", PHOTARA_VERSION},
             {"started_at_ms", now_milliseconds()},
         };
+        const std::filesystem::path temp_file =
+            discovery_dir() /
+            (std::to_string(current_pid()) + ".json.tmp");
         {
-            std::ofstream output(discovery_file, std::ios::trunc);
+            std::ofstream output(temp_file, std::ios::trunc);
             if (!output) {
                 error = "Cannot write control discovery file";
                 close_socket(listener);
@@ -279,6 +299,33 @@ struct Server::Impl {
                 return false;
             }
             output << discovery.dump(2);
+            output.flush();
+            if (!output) {
+                error = "Cannot flush control discovery file";
+                close_socket(listener);
+                listener = k_invalid_socket;
+                return false;
+            }
+        }
+#if !defined(_WIN32)
+        std::error_code perm_error;
+        std::filesystem::permissions(
+            temp_file,
+            std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+            std::filesystem::perm_options::replace,
+            perm_error);
+#endif
+        std::error_code rename_error;
+        std::filesystem::remove(discovery_file, rename_error);
+        rename_error.clear();
+        std::filesystem::rename(temp_file, discovery_file, rename_error);
+        if (rename_error) {
+            std::error_code cleanup_error;
+            std::filesystem::remove(temp_file, cleanup_error);
+            error = "Cannot publish control discovery file";
+            close_socket(listener);
+            listener = k_invalid_socket;
+            return false;
         }
         running.store(true);
         thread = std::thread([this] { accept_loop(); });
@@ -299,14 +346,44 @@ struct Server::Impl {
                 if (!running.load()) break;
                 continue;
             }
-            try {
-                handle_client(client);
-            } catch (const std::exception& error) {
-                send_failure(client, 400, "INVALID_REQUEST", error.what());
-            } catch (...) {
-                send_failure(client, 500, "INTERNAL", "Unknown request failure");
+            bool accepted = false;
+            {
+                std::lock_guard lock(client_mutex);
+                if (running.load() && active_clients < k_max_concurrent_clients) {
+                    ++active_clients;
+                    accepted = true;
+                }
             }
-            close_socket(client);
+            if (!accepted) {
+                send_failure(client, 503, "BUSY", "Too many concurrent control connections");
+                close_socket(client);
+                continue;
+            }
+            try {
+                std::thread([this, client] {
+                    try {
+                        handle_client(client);
+                    } catch (const std::exception& error) {
+                        send_failure(client, 400, "INVALID_REQUEST", error.what());
+                    } catch (...) {
+                        send_failure(client, 500, "INTERNAL", "Unknown request failure");
+                    }
+                    close_socket(client);
+                    {
+                        std::lock_guard lock(client_mutex);
+                        if (active_clients > 0) --active_clients;
+                    }
+                    client_cv.notify_all();
+                }).detach();
+            } catch (...) {
+                {
+                    std::lock_guard lock(client_mutex);
+                    if (active_clients > 0) --active_clients;
+                }
+                client_cv.notify_all();
+                send_failure(client, 503, "BUSY", "Cannot spawn connection handler");
+                close_socket(client);
+            }
         }
     }
 
@@ -365,7 +442,7 @@ struct Server::Impl {
         const std::string authorization =
             headers.contains("authorization")
                 ? headers["authorization"] : std::string{};
-        if (authorization != "Bearer " + token) {
+        if (!constant_time_equals(authorization, "Bearer " + token)) {
             send_failure(
                 client, 401, "PERMISSION_DENIED",
                 "Missing or invalid control token");
@@ -459,9 +536,21 @@ struct Server::Impl {
             request.contains("id") ? request["id"] : json(nullptr);
         const std::string request_id =
             request.value("request_id", std::string{});
+        std::optional<std::uint64_t> if_revision;
+        if (request.contains("if_revision") && !request["if_revision"].is_null()) {
+            const json& rev = request["if_revision"];
+            if (!rev.is_number_unsigned() &&
+                !(rev.is_number_integer() && rev.get<std::int64_t>() >= 0)) {
+                send_failure(
+                    client, 400, "INVALID_REQUEST",
+                    "if_revision must be a non-negative integer");
+                return;
+            }
+            if_revision = rev.get<std::uint64_t>();
+        }
 
         std::shared_future<json> future =
-            bus->submit(control_method, params, client_name, request_id);
+            bus->submit(control_method, params, client_name, request_id, if_revision);
         if (future.wait_for(std::chrono::seconds(5)) !=
             std::future_status::ready) {
             send_failure(
@@ -499,6 +588,10 @@ struct Server::Impl {
             listener = k_invalid_socket;
         }
         if (thread.joinable()) thread.join();
+        {
+            std::unique_lock lock(client_mutex);
+            client_cv.wait(lock, [this] { return active_clients == 0; });
+        }
         std::error_code error_code;
         if (!discovery_file.empty())
             std::filesystem::remove(discovery_file, error_code);

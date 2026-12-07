@@ -43,6 +43,10 @@ int main(const int argc, char** argv) {
 #if defined(PHOTARA_CONTROL_ENABLED)
     bool agent_control_enabled = false;
     std::uint16_t agent_control_port = 0;
+    std::string agent_control_audit_log;
+    if (const char* env_audit = std::getenv("PHOTARA_CONTROL_AUDIT_LOG");
+        env_audit != nullptr && env_audit[0] != '\0')
+        agent_control_audit_log = env_audit;
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument =
             argv[index] != nullptr ? argv[index] : "";
@@ -55,9 +59,15 @@ int main(const int argc, char** argv) {
                     agent_control_port = static_cast<std::uint16_t>(value);
             } catch (...) {
             }
+        } else if (argument == "--agent-control-audit-log" && index + 1 < argc) {
+            agent_control_audit_log = argv[++index] != nullptr ? argv[index] : "";
         }
     }
     editor::control::ControlBus control_bus;
+    if (!agent_control_audit_log.empty()) {
+        control_bus.set_audit_log_path(
+            editor::path_from_utf8_field(agent_control_audit_log.c_str()));
+    }
     editor::control::Server control_server;
 #endif
     const std::string_view smoke_arg = argc > 1 ? argv[1] : "";
