@@ -153,6 +153,14 @@ __global__ void __launch_bounds__(cfg::kTileThreads) median_scale_walk(
 // ---------------------------------------------------------------------------
 // Bucket-parallel blending backward (FasterGS transposition).
 // ---------------------------------------------------------------------------
+struct ColorPixelGradients {
+    float red[64];
+    float green[64];
+    float blue[64];
+    float final_transmittance[64];
+    float final_transmittance_gradient[64];
+};
+
 template <bool GEOMETRY>
 __global__ void __launch_bounds__(256) blend_bucket_backward(
     const uint2* __restrict__ tile_range, const unsigned* __restrict__ instance_value, int width,
@@ -216,12 +224,13 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
     const float4* __restrict__ snap_normal =
         GEOMETRY ? pst.snap_normal + (std::size_t(bucket_idx) << 8) : nullptr;
 
-    __shared__ unsigned s_last[8][32];
+    __shared__ unsigned s_last[8][GEOMETRY ? 32 : 64];
     __shared__ float4 s_state[8][32];  // color-after init xyz, T init
     __shared__ float4 s_c0[8][32];     // dL_dpixel xyz, dL_dfinalT
     __shared__ float4 s_c1[8][32];     // T_final, mDepth, dL_dmt, dL_dfinalT_render
     __shared__ float4 s_gnorm[8][32];  // geometry: dL_dpixel_normal xyz
     __shared__ float4 s_nstate[8][32]; // geometry: normal-after init xyz
+    __shared__ ColorPixelGradients s_color[8];
 
     // Register accumulators, committed once per lane.
     float acc_color[3] = {0.f, 0.f, 0.f};
@@ -237,9 +246,9 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
     float T = 0.f;
     float cax = 0.f, cay = 0.f, caz = 0.f;
     float nax = 0.f, nay = 0.f, naz = 0.f;
-    // Per-pixel constants ride the same wavefront: a 32-slot staging buffer
-    // alone cannot serve lanes 1..31 because their reads happen after the
-    // next staging refresh.
+    // Geometry passes its per-pixel constants along with mutable state. The
+    // color-only path keeps two batches of constants in shared memory so
+    // lanes can read either batch without shuffling those values every step.
     float gpx = 0.f, gpy = 0.f, gpz = 0.f;
     float dL_fin = 0.f, dL_fin_r = 0.f, T_final = 0.f;
     unsigned last_contrib = 0;
@@ -298,14 +307,24 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
                 }
                 s_state[warp_id][lane] =
                     make_float4(ctot.x - sct.x, ctot.y - sct.y, ctot.z - sct.z, sct.w);
-                s_c0[warp_id][lane] = make_float4(grad.x, grad.y, grad.z, dL_dfinalT);
-                s_c1[warp_id][lane] = make_float4(1.f - w_final, mDepth, dL_dmt, dL_dfinalT_render);
-                s_last[warp_id][lane] = last;
                 if constexpr (GEOMETRY) {
+                    s_c0[warp_id][lane] = make_float4(grad.x, grad.y, grad.z, dL_dfinalT);
+                    s_c1[warp_id][lane] =
+                        make_float4(1.f - w_final, mDepth, dL_dmt, dL_dfinalT_render);
+                    s_last[warp_id][lane] = last;
                     const float4 sn = snap_normal[local];
                     s_nstate[warp_id][lane] =
                         make_float4(ntot.x - sn.x, ntot.y - sn.y, ntot.z - sn.z, 0.f);
                     s_gnorm[warp_id][lane] = make_float4(gnorm.x, gnorm.y, gnorm.z, 0.f);
+                } else {
+                    const int slot = local & 63;
+                    auto& color_grad = s_color[warp_id];
+                    color_grad.red[slot] = grad.x;
+                    color_grad.green[slot] = grad.y;
+                    color_grad.blue[slot] = grad.z;
+                    color_grad.final_transmittance[slot] = 1.f - w_final;
+                    color_grad.final_transmittance_gradient[slot] = dL_dfinalT_render;
+                    s_last[warp_id][slot] = last;
                 }
             }
             __syncwarp();
@@ -318,14 +337,14 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
             cax = __shfl_up_sync(0xffffffffu, cax, 1);
             cay = __shfl_up_sync(0xffffffffu, cay, 1);
             caz = __shfl_up_sync(0xffffffffu, caz, 1);
-            gpx = __shfl_up_sync(0xffffffffu, gpx, 1);
-            gpy = __shfl_up_sync(0xffffffffu, gpy, 1);
-            gpz = __shfl_up_sync(0xffffffffu, gpz, 1);
-            dL_fin = __shfl_up_sync(0xffffffffu, dL_fin, 1);
-            dL_fin_r = __shfl_up_sync(0xffffffffu, dL_fin_r, 1);
-            T_final = __shfl_up_sync(0xffffffffu, T_final, 1);
-            last_contrib = __shfl_up_sync(0xffffffffu, last_contrib, 1);
             if constexpr (GEOMETRY) {
+                gpx = __shfl_up_sync(0xffffffffu, gpx, 1);
+                gpy = __shfl_up_sync(0xffffffffu, gpy, 1);
+                gpz = __shfl_up_sync(0xffffffffu, gpz, 1);
+                dL_fin = __shfl_up_sync(0xffffffffu, dL_fin, 1);
+                dL_fin_r = __shfl_up_sync(0xffffffffu, dL_fin_r, 1);
+                T_final = __shfl_up_sync(0xffffffffu, T_final, 1);
+                last_contrib = __shfl_up_sync(0xffffffffu, last_contrib, 1);
                 nax = __shfl_up_sync(0xffffffffu, nax, 1);
                 nay = __shfl_up_sync(0xffffffffu, nay, 1);
                 naz = __shfl_up_sync(0xffffffffu, naz, 1);
@@ -345,18 +364,18 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
             cay = st.y;
             caz = st.z;
             T = st.w;
-            const float4 c0 = s_c0[warp_id][idx & 31];
-            gpx = c0.x;
-            gpy = c0.y;
-            gpz = c0.z;
-            dL_fin = c0.w;
-            const float4 c1 = s_c1[warp_id][idx & 31];
-            T_final = c1.x;
-            mDepth_reg = c1.y;
-            dL_dmt_reg = c1.z;
-            dL_fin_r = c1.w;
-            last_contrib = s_last[warp_id][idx & 31];
             if constexpr (GEOMETRY) {
+                const float4 c0 = s_c0[warp_id][idx & 31];
+                gpx = c0.x;
+                gpy = c0.y;
+                gpz = c0.z;
+                dL_fin = c0.w;
+                const float4 c1 = s_c1[warp_id][idx & 31];
+                T_final = c1.x;
+                mDepth_reg = c1.y;
+                dL_dmt_reg = c1.z;
+                dL_fin_r = c1.w;
+                last_contrib = s_last[warp_id][idx & 31];
                 const float4 ns = s_nstate[warp_id][idx & 31];
                 nax = ns.x;
                 nay = ns.y;
@@ -373,6 +392,8 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
         const int px = pix_min_x + (idx & 15);
         const int py = pix_min_y + (idx >> 4);
         const bool pin = px < width && py < height;
+        if constexpr (!GEOMETRY)
+            last_contrib = s_last[warp_id][idx & 63];
         if (!valid_instance || !pin || unsigned(pos) >= last_contrib)
             continue;
         // The screen bounds are the exact axis-aligned box of the
@@ -389,6 +410,17 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
         const float alpha = fminf(K.alpha_clip, co.w * G);
         if (alpha < cfg::kAlphaFloor)
             continue;
+
+        if constexpr (!GEOMETRY) {
+            const int slot = idx & 63;
+            const auto& color_grad = s_color[warp_id];
+            gpx = color_grad.red[slot];
+            gpy = color_grad.green[slot];
+            gpz = color_grad.blue[slot];
+            T_final = color_grad.final_transmittance[slot];
+            dL_fin = color_grad.final_transmittance_gradient[slot];
+            dL_fin_r = dL_fin;
+        }
 
         const float blend_weight = alpha * T;
         const float inv_1ma = 1.f / (1.f - alpha);
