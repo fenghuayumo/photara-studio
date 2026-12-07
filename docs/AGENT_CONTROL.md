@@ -69,17 +69,21 @@ Discovery files contain credentials and should stay out of logs and version cont
 
 | Function | Studio method | CLI |
 |---|---|---|
+| Self-discovery (offline) | — | `describe [--json]` |
+| List / prune instances | HTTP `/v1/health`, `studio.get_state` | `instances [--prune]` |
+| Launch & wait for ready | — (spawns Studio detached) | `launch [--studio PATH] [--port PORT] [--allow-root DIR]... [--reuse] [--open\|--source\|--dataset PATH]` |
+| Graceful shutdown | `studio.app.quit` | `quit [--force] [--wait\|--no-wait] [--timeout SECONDS]` |
 | Health and state | `studio.ping`, `studio.get_state` | `doctor`, `state` |
-| Describe, read and update parameters | `studio.params.describe`, `studio.params.patch`; reads use state | `schema`, `params get`, `params set key=value...` |
-| Open a project or set input | `studio.project.open`, `studio.project.set_source`, `studio.project.set_dataset` | `project open/set-source/set-dataset PATH` |
+| Describe, read and update parameters | `studio.params.describe`, `studio.params.patch`; reads use state | `schema`, `params get [key...]`, `params set key=value...` |
+| Open a project or set input | `studio.project.open`, `studio.project.set_source`, `studio.project.set_dataset` | `project open/set-source/set-dataset PATH [--discard-unsaved]` |
 | Save a project | `studio.project.save` | `project save [PATH] [--overwrite]` |
-| Start and inspect jobs | `studio.job.start`, `studio.job.status` | `job start STAGE`, `job status/wait [--op OP]` |
+| Start and inspect jobs | `studio.job.start`, `studio.job.status` | `job start STAGE [--dry-run] [--wait] [--timeout N]`, `job status/wait [--op OP]` |
 | Pause, resume and stop jobs | `studio.job.control` | `job pause/resume/stop` |
 | Read logs | `studio.inspect.logs` | `inspect logs [--limit N]` |
 | Check quality | `studio.inspect.quality` | `quality` |
 | Update the view and capture previews | `studio.view.patch`, `studio.view.capture` | `view set key=value...`, `capture --out PATH` |
 | Edit | `studio.edit.apply` | `edit ACTION` |
-| Export models and meshes | `studio.export.model`, `studio.export.mesh` | `export model/mesh --out PATH` |
+| Export models and meshes | `studio.export.model`, `studio.export.mesh` | `export model [--wait] / mesh --out PATH` |
 | Open auxiliary windows | `studio.window.open` | `window open video/mask` |
 | Read and poll events | HTTP `/v1/events` | `events [--since ID]`, `watch` |
 
@@ -93,32 +97,36 @@ Callers should use the actual `capabilities` and `actions` to choose the next st
 
 ### 1.4 Input, Training, Inspection and Export
 
-The example below pins an instance by PID. Replace the input/output paths with local paths.
-If the output directory is outside the project, cache and system temporary directories, allow it before starting Studio.
+For shell-based coding agents (**Codex**, **dsh**, **Claude Code**, or scripts), use `photara-ctl --json launch` to start Studio detached (without holding stdout/stderr pipes open), inject allowed output roots, wait until `/v1/health` is ready, and return the instance PID. A ready-to-use agent skill is also provided at [.agents/skills/photara-studio/SKILL.md](../.agents/skills/photara-studio/SKILL.md).
 
 ```powershell
-# Set before launching Studio. Separate multiple directories with semicolons.
-$env:PHOTARA_CONTROL_ALLOWED_ROOTS = 'D:/agent-output'
-& ./build/photara/Release/photara_studio.exe --enable-agent-control
-
-# In another terminal, replace 12345 with the Studio process ID.
 $ctl = (Resolve-Path './build/photara/Release/photara-ctl.exe').Path
-& $ctl --pid 12345 project set-source D:/data/scene/images
-& $ctl --pid 12345 params set iterations=30000
-& $ctl --pid 12345 job start align --json
-# Replace OP_ALIGN with the returned op_id. After a timeout, keep waiting for the same ID.
-& $ctl --pid 12345 job wait --op OP_ALIGN --timeout 60 --json
-& $ctl --pid 12345 job start train --json
-# Replace OP_TRAIN with the op_id returned by job start train.
-& $ctl --pid 12345 job wait --op OP_TRAIN --timeout 60 --json
-& $ctl --pid 12345 quality --json
-& $ctl --pid 12345 capture --out D:/agent-output/preview.png --max-long-edge 1280
-& $ctl --pid 12345 project save D:/agent-output/scene.ascan
-& $ctl --pid 12345 export model --out D:/agent-output/model.ply --format ply --sh-degree 3
+
+# 1. Discover CLI capabilities offline (no Studio needed)
+& $ctl --json describe
+
+# 2. Launch (or --reuse an existing instance) and allow the output root
+$launched = (& $ctl --json launch --reuse --allow-root D:/agent-output) | ConvertFrom-Json
+$env:PHOTARA_STUDIO_PID = $launched.pid
+
+# 3. Attach input, configure parameters, and run align + train
+& $ctl --json project set-source D:/data/scene/images --discard-unsaved
+& $ctl --json params set iterations=30000
+& $ctl --json job start align --wait --timeout 600
+& $ctl --json job start train --wait --timeout 1800
+
+# 4. Inspect, capture, save, export (waiting for async export), and quit cleanly
+& $ctl --json quality
+& $ctl --json capture --out D:/agent-output/preview.png --max-long-edge 1280
+& $ctl --json project save D:/agent-output/scene.ascan --overwrite
+& $ctl --json export model --out D:/agent-output/model.ply --format ply --sh-degree 3 --overwrite --wait
+& $ctl --json quit
 ```
 
+When `--json` is passed, connection errors, usage errors, and command failures all emit structured `{"ok": false, "error": {...}}` JSON on stdout alongside the documented exit codes (`0`, `2`, `3`, `4`, `5`). Use `photara-ctl --json instances --prune` to inspect running instances and remove stale discovery files left by crashed sessions.
+
 Confirm that each job succeeds before proceeding. The scene or preview may still be loading before the first `train`;
-check the latest state and handle `BUSY`. A `job wait` timeout does not stop the Studio job.
+check the latest state and handle `BUSY`. A `job wait` or `job start --wait` timeout (exit code `5`) does not stop the Studio job; keep waiting with `job wait --op <OP_ID>`.
 
 For an existing COLMAP, RealityCapture or OpenMVS dataset, use `project set-dataset PATH`,
 then start `train` directly, skipping `align`. This is also the entry point for training from Blender camera/data exports.

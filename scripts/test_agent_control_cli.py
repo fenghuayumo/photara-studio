@@ -116,6 +116,12 @@ class CliContracts(unittest.TestCase):
              'studio.view.patch', {'patch': {'yaw': 1, 'target': [1, 2, 3]}}),
             (['export', 'model', '--out', 'C:/temp/model.ply', '--sh-degree', '0'],
              'studio.export.model', {'path': 'C:/temp/model.ply', 'sh_degree': 0}),
+            (['project', 'set-source', 'C:/temp/images', '--discard-unsaved'],
+             'studio.project.set_source', {'path': 'C:/temp/images', 'discard_unsaved': True}),
+            (['project', 'set-dataset', 'C:/temp/dataset', '--discard-unsaved'],
+             'studio.project.set_dataset', {'path': 'C:/temp/dataset', 'discard_unsaved': True}),
+            (['quit', '--no-wait', '--force'],
+             'studio.app.quit', {'force': True}),
         ]
         for args, method, params in cases:
             with self.subTest(method=method):
@@ -126,6 +132,111 @@ class CliContracts(unittest.TestCase):
                 self.assertEqual(request['params'], params)
                 if '--request-id' in args:
                     self.assertEqual(request['request_id'], 'save-1')
+
+    def test_describe_offline(self):
+        process = subprocess.run(
+            [CLI, '--json', 'describe'],
+            capture_output=True, text=True, encoding='utf-8', timeout=10)
+        self.assertEqual(process.returncode, 0)
+        body = json.loads(process.stdout)
+        self.assertTrue(body['ok'])
+        names = {item['command'] for item in body['commands']}
+        for required in ('describe', 'instances', 'launch', 'quit', 'job start', 'export model'):
+            self.assertIn(required, names)
+
+    def test_instances_list_and_prune_without_leaking_token(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            stale = Path(tmp) / '999999.json'
+            stale.write_text(json.dumps({
+                'pid': 999999,
+                'session_id': 'stale-session',
+                'url': 'http://127.0.0.1:1',
+                'token': 'super-secret-token',
+                'version': '0.9.1',
+                'started_at_ms': 1,
+            }), encoding='utf-8')
+            env = dict(os.environ, PHOTARA_CONTROL_DIR=tmp)
+            listed = subprocess.run(
+                [CLI, '--json', 'instances'],
+                env=env, capture_output=True, text=True, encoding='utf-8', timeout=10)
+            self.assertEqual(listed.returncode, 0)
+            self.assertNotIn('super-secret-token', listed.stdout)
+            body = json.loads(listed.stdout)
+            self.assertEqual(body['count'], 1)
+            self.assertEqual(body['reachable_count'], 0)
+            self.assertFalse(body['instances'][0]['reachable'])
+
+            pruned = subprocess.run(
+                [CLI, '--json', 'instances', '--prune'],
+                env=env, capture_output=True, text=True, encoding='utf-8', timeout=10)
+            self.assertEqual(pruned.returncode, 0)
+            pruned_body = json.loads(pruned.stdout)
+            self.assertEqual(len(pruned_body['pruned']), 1)
+            self.assertFalse(stale.exists())
+
+    def test_json_errors_for_discovery_and_usage(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, PHOTARA_CONTROL_DIR=tmp)
+            env.pop('PHOTARA_STUDIO_PID', None)
+            missing = subprocess.run(
+                [CLI, '--json', 'doctor'],
+                env=env, capture_output=True, text=True, encoding='utf-8', timeout=10)
+            self.assertEqual(missing.returncode, 3)
+            body = json.loads(missing.stdout)
+            self.assertFalse(body['ok'])
+            self.assertEqual(body['error']['code'], 'CONNECTION')
+
+            bad = subprocess.run(
+                [CLI, '--json', 'unknown-subcommand'],
+                env=env, capture_output=True, text=True, encoding='utf-8', timeout=10)
+            self.assertEqual(bad.returncode, 4)
+            bad_body = json.loads(bad.stdout)
+            self.assertFalse(bad_body['ok'])
+            self.assertEqual(bad_body['error']['code'], 'INVALID_REQUEST')
+
+    def test_params_get_filter(self):
+        state_resp = lambda _: {'ok': True, 'settings': {'iterations': 30000, 'sh_degree': 3}}
+        code, body = self.run_cli(['params', 'get', 'iterations'], state_resp)
+        self.assertEqual(code, 0)
+        self.assertEqual(body, {'iterations': 30000})
+
+        code, err = self.run_cli(['params', 'get', 'missing_key'], state_resp)
+        self.assertEqual(code, 2)
+        self.assertEqual(err['error']['code'], 'INVALID_REQUEST')
+
+    def test_job_start_with_wait(self):
+        def respond(request):
+            if request['method'] == 'studio.job.start':
+                return {'ok': True, 'op_id': 'op_42', 'stage': 'align'}
+            self.assertEqual(request['method'], 'studio.job.status')
+            self.assertEqual(request['params'], {'op_id': 'op_42'})
+            running = len(self.server.requests) == 2
+            return {'ok': True, 'job': {
+                'op_id': 'op_42', 'running': running,
+                'status': 'running' if running else 'succeeded',
+                'exit_code': None if running else 0}}
+        code, body = self.run_cli(['job', 'start', 'align', '--wait', '--timeout', '10'], respond)
+        self.assertEqual(code, 0)
+        self.assertEqual(body['op_id'], 'op_42')
+        self.assertEqual(body['status'], 'succeeded')
+
+    def test_export_model_with_wait(self):
+        def respond(request):
+            if request['method'] == 'studio.export.model':
+                return {'ok': True, 'path': 'C:/temp/model.ply', 'format': 'ply', 'completed': False}
+            self.assertEqual(request['method'], 'studio.job.status')
+            running = len(self.server.requests) == 2
+            return {'ok': True, 'job': {
+                'running': False, 'splat_export': {'running': running, 'error': ''}}}
+        code, body = self.run_cli(
+            ['export', 'model', '--out', 'C:/temp/model.ply', '--wait', '--timeout', '10'], respond)
+        self.assertEqual(code, 0)
+        self.assertTrue(body['completed'])
 
 
 if __name__ == '__main__':

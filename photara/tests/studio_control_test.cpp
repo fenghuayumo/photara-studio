@@ -182,15 +182,40 @@ int main() {
         require(!archive.chunk(photara::project::ChunkType::gaussians).empty(), "saved project lacks gaussians");
         require(ok(call("studio.project.save")), "save to current project failed");
         require(!ok(call("studio.project.save", {{"path", "relative.ascan"}})), "relative output accepted");
+
+        // set_dataset must defer to post-present alongside open and set_source.
+        auto deferred_dataset = bus.submit(
+            "studio.project.set_dataset", {{"path", editor::path_to_utf8(folder / "missing_dataset")}}, "test");
+        bus.pump_main_thread(app);
+        require(deferred_dataset.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready,
+                "set_dataset executed before post-present");
+        bus.pump_post_present(app);
+        require(error_code(deferred_dataset.get()) == "NOT_FOUND", "set_dataset did not execute in post-present");
+
+        // studio.app.quit respects unsaved state unless force=true.
+        require(error_code(call("studio.app.quit", {{"force", "yes"}})) == "INVALID_REQUEST",
+                "malformed quit force accepted");
+        app.project_results_dirty = true;
+        require(error_code(call("studio.app.quit")) == "CONFIRMATION_REQUIRED" && !app.close_approved,
+                "quit ignored unsaved changes");
+        require(ok(call("studio.app.quit", {{"force", true}})) && app.close_approved,
+                "forced quit failed");
+        app.close_approved = false;
+        app.project_results_dirty = false;
+        require(ok(call("studio.app.quit")) && app.close_approved,
+                "clean quit failed");
+
         auto pending = bus.submit("studio.ping", json::object(), "test");
         bus.stop();
         require(error_code(pending.get()) == "SHUTDOWN", "shutdown left an unresolved command");
-        std::filesystem::remove_all(folder);
+        std::error_code cleanup_error;
+        std::filesystem::remove_all(folder, cleanup_error);
         std::cout << "Studio control contracts passed\n";
         return 0;
     } catch (const std::exception& error) {
-        std::filesystem::remove_all(folder);
         std::cerr << error.what() << '\n';
+        std::error_code cleanup_error;
+        std::filesystem::remove_all(folder, cleanup_error);
         return 1;
     }
 }

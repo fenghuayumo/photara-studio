@@ -104,7 +104,9 @@ bool ControlBus::should_defer(const Pending& pending) {
     if (pending.method == "studio.edit.apply" || pending.method == "studio.export.mesh") return true;
     if (pending.method == "studio.project.save" || pending.method == "studio.export.model") return true;
     if (pending.method == "studio.project.open" ||
-        pending.method == "studio.project.set_source")
+        pending.method == "studio.project.set_source" ||
+        pending.method == "studio.project.set_dataset" ||
+        pending.method == "studio.app.quit")
         return true;
     if (pending.method == "studio.job.control") {
         return pending.params.contains("action") && pending.params["action"] == "stop";

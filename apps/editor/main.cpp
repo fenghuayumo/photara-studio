@@ -343,6 +343,10 @@ int main(const int argc, char** argv) {
 #if defined(PHOTARA_CONTROL_ENABLED)
             control_bus.pump_post_present(app);
 #endif
+            if (app.close_approved) {
+                glfwSetWindowShouldClose(window, GLFW_TRUE);
+                continue;
+            }
             ImGui_ImplGlfw_Sleep(10);
             continue;
         }

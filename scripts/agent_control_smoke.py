@@ -27,20 +27,36 @@ def main():
         root = Path(temporary)
         discovery = root / 'control'
         env = dict(os.environ, APPDATA=str(root), XDG_CONFIG_HOME=str(root),
-                   PHOTARA_CONTROL_DIR=str(discovery), PHOTARA_CONTROL_ALLOWED_ROOTS=str(root))
-        process = subprocess.Popen([str(studio), '--enable-agent-control'], cwd=studio.parent, env=env)
+                   PHOTARA_CONTROL_DIR=str(discovery))
+        env.pop('PHOTARA_STUDIO_PID', None)
+
+        describe_reply = subprocess.run([str(ctl), '--json', 'describe'],
+            env=env, capture_output=True, text=True, encoding='utf-8', timeout=15)
+        assert describe_reply.returncode == 0, describe_reply.stderr
+        assert json.loads(describe_reply.stdout)['ok'] is True
+
+        launched_reply = subprocess.run([
+            str(ctl), '--json', 'launch', '--studio', str(studio),
+            '--allow-root', str(root), '--timeout', '30'
+        ], env=env, capture_output=True, text=True, encoding='utf-8', timeout=45)
+        if launched_reply.returncode != 0:
+            raise RuntimeError(f'launch failed: exit={launched_reply.returncode} {launched_reply.stdout} {launched_reply.stderr}')
+        launched = json.loads(launched_reply.stdout)
+        studio_pid = launched['pid']
+        assert launched['ok'] is True and launched['reused'] is False
+        endpoint_file = discovery / f'{studio_pid}.json'
+        assert endpoint_file.exists(), 'Studio discovery file missing after launch'
+        endpoint = json.loads(endpoint_file.read_text(encoding='utf-8'))
+
         try:
-            deadline = time.monotonic() + 30
-            while not list(discovery.glob('*.json')):
-                if process.poll() is not None:
-                    raise RuntimeError(f'Studio exited during startup: {process.returncode}')
-                if time.monotonic() > deadline:
-                    raise TimeoutError('Studio did not publish its control endpoint')
-                time.sleep(.1)
-            endpoint = json.loads(next(discovery.glob('*.json')).read_text())
+            instances_reply = subprocess.run([str(ctl), '--json', 'instances'],
+                env=env, capture_output=True, text=True, encoding='utf-8', timeout=15)
+            assert instances_reply.returncode == 0
+            instances = json.loads(instances_reply.stdout)
+            assert instances['reachable_count'] == 1 and instances['instances'][0]['pid'] == studio_pid
 
             def cli(*arguments, codes=(0,)):
-                reply = subprocess.run([str(ctl), '--pid', str(process.pid), '--json', *arguments],
+                reply = subprocess.run([str(ctl), '--pid', str(studio_pid), '--json', *arguments],
                     env=env, capture_output=True, text=True, encoding='utf-8', timeout=45)
                 if reply.returncode not in codes:
                     raise RuntimeError(f'{arguments}: exit={reply.returncode} {reply.stdout} {reply.stderr}')
@@ -104,10 +120,30 @@ def main():
                 cli('export', 'model', '--out', str(root / 'result.ply'))
                 assert (root / 'result.ply').stat().st_size > 0
                 assert (root / 'result.ascan').stat().st_size > 0
-            print('Studio live control smoke passed' + (' (align/train/capture/save/export)' if args.images else ' (protocol/parameters/retries/view)'))
+            reused = subprocess.run([
+                str(ctl), '--json', 'launch', '--reuse', '--studio', str(studio)
+            ], env=env, capture_output=True, text=True, encoding='utf-8', timeout=15)
+            assert reused.returncode == 0
+            reused_body = json.loads(reused.stdout)
+            assert reused_body['reused'] is True and reused_body['pid'] == studio_pid
+
+            quit_reply = cli('quit', '--force', '--timeout', '15')
+            assert quit_reply['ok'] is True and quit_reply['exited'] is True
+            assert not endpoint_file.exists(), 'Discovery file remained after graceful quit'
+            print('Studio live control smoke passed' + (' (launch/align/train/capture/save/export/quit)' if args.images else ' (launch/instances/protocol/parameters/retries/view/quit)'))
         finally:
-            process.terminate()
-            process.wait(timeout=15)
+            if endpoint_file.exists():
+                subprocess.run([str(ctl), '--pid', str(studio_pid), '--json', 'quit', '--force', '--timeout', '10'],
+                    env=env, capture_output=True, text=True, encoding='utf-8', timeout=20)
+                if endpoint_file.exists():
+                    if os.name == 'nt':
+                        subprocess.run(['taskkill', '/PID', str(studio_pid), '/F'], capture_output=True)
+                    else:
+                        import signal
+                        try:
+                            os.kill(studio_pid, signal.SIGTERM)
+                        except OSError:
+                            pass
 
 
 if __name__ == '__main__':

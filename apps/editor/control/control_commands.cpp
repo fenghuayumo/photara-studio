@@ -102,6 +102,17 @@ json require_string(
     return success();
 }
 
+json require_optional_bool(
+    const json& params, const char* name, bool& output) {
+    output = false;
+    if (!params.contains(name)) return success();
+    if (!params[name].is_boolean())
+        return failure(
+            "INVALID_REQUEST", std::string(name) + " must be a boolean");
+    output = params[name].get<bool>();
+    return success();
+}
+
 json job_failure(const App& app, const std::string& stage) {
     const std::string message = app.message.empty()
         ? "The job did not start" : app.message;
@@ -142,6 +153,37 @@ json execute_command(
             {"session_id", bus.session_id()},
             {"pid", current_pid()},
             {"revision", bus.revision()},
+        });
+    }
+    if (method == "studio.app.quit") {
+        bool force = false;
+        const json valid = require_optional_bool(params, "force", force);
+        if (!ok(valid)) return valid;
+        const bool busy = app.job.running() || app.pending_train_prepare.valid() ||
+            app.loading_scene || app.saving_training || app.splat_export.job.valid();
+        if (busy && !force)
+            return failure(
+                "BUSY",
+                "A Studio task is active; stop it first or pass force=true");
+        if (has_unsaved_project_changes(app) && !force)
+            return failure(
+                "CONFIRMATION_REQUIRED",
+                "The current project has unsaved changes; save first or pass force=true");
+        if (force) {
+            if (app.train_preparation) app.train_preparation->cancelled = true;
+            if (app.job.running()) {
+                bus.mark_operation_cancelled();
+                app.job.stop();
+            }
+            if (app.splat_export.cancel) app.splat_export.cancel->store(true);
+        }
+        app.close_requested = false;
+        app.show_close_confirmation = false;
+        app.close_approved = true;
+        return success({
+            {"closing", true},
+            {"force", force},
+            {"pid", current_pid()},
         });
     }
     if (method == "studio.get_state")
@@ -528,10 +570,14 @@ json execute_command(
         std::error_code error;
         if (!std::filesystem::exists(path, error))
             return failure("NOT_FOUND", "Project path does not exist");
-        if (has_unsaved_project_changes(app))
+        bool discard_unsaved = false;
+        const json valid_discard =
+            require_optional_bool(params, "discard_unsaved", discard_unsaved);
+        if (!ok(valid_discard)) return valid_discard;
+        if (!discard_unsaved && has_unsaved_project_changes(app))
             return failure(
                 "CONFIRMATION_REQUIRED",
-                "The current project has unsaved changes; save or discard them in Studio");
+                "The current project has unsaved changes; save first or pass discard_unsaved=true");
         const bool previous = app.project_transition_approved;
         app.project_transition_approved = true;
         try {
@@ -581,10 +627,14 @@ json execute_command(
         std::error_code error;
         if (!std::filesystem::exists(path, error))
             return failure("NOT_FOUND", "Image source does not exist");
-        if (has_unsaved_project_changes(app))
+        bool discard_unsaved = false;
+        const json valid_discard =
+            require_optional_bool(params, "discard_unsaved", discard_unsaved);
+        if (!ok(valid_discard)) return valid_discard;
+        if (!discard_unsaved && has_unsaved_project_changes(app))
             return failure(
                 "CONFIRMATION_REQUIRED",
-                "The current project has unsaved changes; save or discard them in Studio");
+                "The current project has unsaved changes; save first or pass discard_unsaved=true");
         const bool previous = app.project_transition_approved;
         app.project_transition_approved = true;
         try {
@@ -624,10 +674,14 @@ json execute_command(
         if (!std::filesystem::is_directory(path, error) &&
             !std::filesystem::is_regular_file(path, error))
             return failure("NOT_FOUND", "Dataset path does not exist");
-        if (has_unsaved_project_changes(app))
+        bool discard_unsaved = false;
+        const json valid_discard =
+            require_optional_bool(params, "discard_unsaved", discard_unsaved);
+        if (!ok(valid_discard)) return valid_discard;
+        if (!discard_unsaved && has_unsaved_project_changes(app))
             return failure(
                 "CONFIRMATION_REQUIRED",
-                "The current project has unsaved changes; save or discard them in Studio");
+                "The current project has unsaved changes; save first or pass discard_unsaved=true");
         const bool previous = app.project_transition_approved;
         app.project_transition_approved = true;
         try {
