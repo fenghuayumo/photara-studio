@@ -22,7 +22,8 @@ AppPublisher=Photara
 DefaultDirName={autopf}\Photara Studio
 DefaultGroupName=Photara Studio
 DisableProgramGroupPage=yes
-LicenseFile={#MySourceDir}\LICENSE
+; Display GPLv3 for information only without requiring click-through acceptance (GPLv3 section 9).
+InfoBeforeFile={#MySourceDir}\LICENSE
 SetupIconFile={#MySetupIconFile}
 CloseApplications=yes
 OutputDir={#MyOutputDir}
