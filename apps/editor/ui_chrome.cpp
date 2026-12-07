@@ -767,7 +767,7 @@ void draw_about_window(App& app) {
     theme::metric("Backends", "CUDA / Vulkan");
     theme::metric("Developer", "Bingyang Hu");
     theme::metric("Copyright", "© 2026 Bingyang Hu");
-    theme::metric("License", "Apache-2.0");
+    theme::metric("License", "GPL-3.0-or-later");
     ImGui::Spacing();
     const float button_w = 120.F;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (width - button_w) * 0.5F);
