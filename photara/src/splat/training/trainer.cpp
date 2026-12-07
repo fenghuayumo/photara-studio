@@ -1028,27 +1028,17 @@ GaussianModel Trainer::train_impl(
     };
     const auto launch_evaluation = [&](const unsigned iteration, const GaussianModel& current) {
         finish_evaluation();
-        // GUT draw lists can occupy several GiB on wide-angle views.
-        // Evaluate at the iteration boundary so evaluation and training
-        // do not retain separate raster workspaces concurrently.
-        if (current.render_method == RenderMethod::gaussian_3dgut) {
-            auto snapshot = current;
-            if (use_3d_filter)
-                snapshot.filter_3d = detail::compute_3d_filter(
-                    snapshot.means, full_resolution_filter_cameras, filter_3d_factor);
-            evaluate(iteration, snapshot);
-            return;
-        }
-        GaussianModel snapshot = refine::clone_model(current);
+        const bool gut = current.render_method == RenderMethod::gaussian_3dgut;
+        const bool borrow_model = gut || (vulkan_backend && options_.borrow_vulkan_evaluation_model);
+        // The shallow copy owns a separate filter handle for evaluation at
+        // full resolution, even when its other tensors belong to training.
+        GaussianModel snapshot = borrow_model ? current : refine::clone_model(current);
         if (use_3d_filter)
             snapshot.filter_3d = detail::compute_3d_filter(
                 snapshot.means, full_resolution_filter_cameras, filter_3d_factor);
-        // The Vulkan path shares one logical device/queue and has stateful
-        // process-wide tensor and raster runtime state. An evaluation
-        // thread can therefore race the next training submission even when
-        // individual tensor operations are serialized. CUDA evaluation
-        // stays overlapped; Vulkan evaluation runs on the training thread.
-        if (vulkan_backend) {
+        // Vulkan shares a device/queue and stateful raster runtime. GUT draw
+        // lists can occupy several GiB. Both evaluate at the step boundary.
+        if (vulkan_backend || gut) {
             evaluate(iteration, snapshot);
             return;
         }

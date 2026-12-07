@@ -324,12 +324,27 @@ void training_test() {
     o.mean_noise_weight = 1.F;
     o.log_interval = 1;
     o.training_async_upload = false;
+    o.evaluation_iterations = {4, 8};
+    o.borrow_vulkan_evaluation_model = true;
     unsigned reports = 0;
+    std::vector<unsigned> evaluations;
+    const void* final_evaluation_storage = nullptr;
     auto result = Trainer(o).train(scene, [&](const TrainingProgress& p) {
         require(std::isfinite(p.loss), "ADC-IGS produced non-finite loss");
         ++reports;
         return true;
+    }, [&](unsigned iteration, const GaussianModel& model) {
+        evaluations.push_back(iteration);
+        const auto metrics = render_evaluation_png(
+            model, scene.views.front(), root / ("evaluation_" + std::to_string(iteration) + ".png"),
+            o);
+        require(std::isfinite(metrics.ssim), "borrowed checkpoint evaluation produced invalid SSIM");
+        if (iteration == o.iterations)
+            final_evaluation_storage = model.means.storage_ptr();
     });
+    require(evaluations == std::vector<unsigned>{4, 8}, "borrowed evaluation missed a checkpoint");
+    require(final_evaluation_storage == result.means.storage_ptr(),
+            "Vulkan checkpoint evaluation cloned the training model");
     require(
         result.size() > 4 && result.size() <= 16 && reports >= 8,
         "ADC-IGS training did not refine/report");
