@@ -74,7 +74,7 @@ if(NOT PHOTARA_TENSOR_BUILD_VULKAN_RUNTIME_ONLY)
             cuda/scalar_reduce.cu
             cuda/selection.cu
             cuda/strided.cu)
-        target_link_libraries(photara_tensor PUBLIC CUDA::cudart PRIVATE CUDA::cublas)
+        target_link_libraries(photara_tensor PUBLIC CUDA::cudart)
         target_compile_options(photara_tensor PRIVATE
             $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda;--expt-relaxed-constexpr>)
         set_target_properties(photara_tensor PROPERTIES

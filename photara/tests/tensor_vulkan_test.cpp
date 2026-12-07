@@ -474,6 +474,57 @@ void test_matmul_cat_and_indexing() {
                             "matrix times vector");
     }
 
+    // Exercise tiled SGEMM boundaries (non-multiples of 64/16), batch broadcasting,
+    // and transposed RHS against CPU reference.
+    {
+        auto fill_values = [](std::size_t count, float scale, float offset) {
+            std::vector<float> out(count);
+            for (std::size_t i = 0; i < count; ++i)
+                out[i] = std::sin(static_cast<float>(i) * scale + offset);
+            return out;
+        };
+        const std::size_t m = 73, k = 85, n = 67;
+        auto lhs_cpu = Tensor::from_vector(fill_values(m * k, 0.13F, 0.2F), {m, k}, Device::CPU);
+        auto rhs_cpu = Tensor::from_vector(fill_values(k * n, 0.17F, -0.4F), {k, n}, Device::CPU);
+        const auto ref_2d = lhs_cpu.mm(rhs_cpu).to_vector();
+
+        const std::size_t batch = 3;
+        auto lhs_b_cpu =
+            Tensor::from_vector(fill_values(batch * m * k, 0.11F, 0.1F), {batch, m, k}, Device::CPU);
+        auto rhs_b_cpu =
+            Tensor::from_vector(fill_values(batch * k * n, 0.19F, -0.3F), {batch, k, n}, Device::CPU);
+        const auto ref_bmm = lhs_b_cpu.bmm(rhs_b_cpu).to_vector();
+        const auto ref_bcast_l = lhs_b_cpu.matmul(rhs_cpu).to_vector();
+        const auto ref_bcast_r = lhs_cpu.matmul(rhs_b_cpu).to_vector();
+
+        for (const auto device : devices) {
+            if (device == Device::CPU)
+                continue;
+            require_vector_near(lhs_cpu.to(device).mm(rhs_cpu.to(device)).to_vector(), ref_2d,
+                                1e-3F, "tiled 2D mm parity");
+            require_vector_near(lhs_b_cpu.to(device).bmm(rhs_b_cpu.to(device)).to_vector(), ref_bmm,
+                                1e-3F, "tiled batched bmm parity");
+            require_vector_near(lhs_b_cpu.to(device).matmul(rhs_cpu.to(device)).to_vector(),
+                                ref_bcast_l, 1e-3F, "tiled broadcast lhs matmul parity");
+            require_vector_near(lhs_cpu.to(device).matmul(rhs_b_cpu.to(device)).to_vector(),
+                                ref_bcast_r, 1e-3F, "tiled broadcast rhs matmul parity");
+        }
+
+#ifndef PHOTARA_TENSOR_NO_CUDA
+        if (cuda_devices > 0) {
+            auto rhs_t_cpu = rhs_cpu.t().contiguous();
+            auto out_tn = cuda::matmul(lhs_cpu.to(Device::CUDA), rhs_t_cpu.to(Device::CUDA), true, 1);
+            require_vector_near(out_tn.to_vector(), ref_2d, 1e-3F, "CUDA transpose_b=true 2D");
+
+            auto rhs_bt_cpu = rhs_b_cpu.permute({0, 2, 1}).contiguous();
+            auto out_btn =
+                cuda::matmul(lhs_b_cpu.to(Device::CUDA), rhs_bt_cpu.to(Device::CUDA), true, batch);
+            require_vector_near(out_btn.to_vector(), ref_bmm, 1e-3F,
+                                "CUDA transpose_b=true batched");
+        }
+#endif
+    }
+
     auto batch_a = a.reshape({1, 2, 3});
     auto batch_b = b.reshape({1, 3, 2});
     auto batch_product = batch_a.bmm(batch_b);
