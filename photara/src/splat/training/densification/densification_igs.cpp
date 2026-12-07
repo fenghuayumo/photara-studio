@@ -3,6 +3,7 @@
 #include "core/logging.hpp"
 #include "densification_internal.hpp"
 #include "igs_selection_cuda.hpp"
+#include "photara_tensor/cuda/ops.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -128,15 +129,33 @@ bool device_select_nth(
     const std::size_t rank,
     const bool descending,
     float* value) {
-    if (values.device() != photara_tensor::Device::Vulkan || rank == 0)
+    if (rank == 0 || rank > std::numeric_limits<std::uint32_t>::max())
         return false;
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
-    return photara_tensor::vulkan::select_nth_value(
-        values, mask, static_cast<std::uint32_t>(rank), descending, value);
-#else
-    (void)value;
-    return false;
+    if (values.device() == photara_tensor::Device::Vulkan)
+        return photara_tensor::vulkan::select_nth_value(
+            values, mask, static_cast<std::uint32_t>(rank), descending, value);
 #endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (values.device() == photara_tensor::Device::CUDA)
+        return photara_tensor::cuda::select_nth_value(
+            values, mask, static_cast<std::uint32_t>(rank), descending, value);
+#endif
+    return false;
+}
+
+photara_tensor::Tensor compact_rows(const photara_tensor::Tensor& mask, std::size_t count) {
+    using photara_tensor::DataType;
+    using photara_tensor::Device;
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (mask.device() == Device::Vulkan)
+        return photara_tensor::vulkan::nonzero(mask, count, DataType::Int32).squeeze(1);
+#endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (mask.device() == Device::CUDA && mask.numel() <= std::numeric_limits<int>::max())
+        return photara_tensor::cuda::nonzero(mask, count, DataType::Int32).squeeze(1);
+#endif
+    return mask.nonzero().squeeze(1).to(DataType::Int32);
 }
 
 // Upper median of the entries selected by `positive`, computed on the device:
@@ -278,7 +297,7 @@ IgsSelection select_igs_parents(
     if (profile)
         profile->growth_gumbel_ms = clock.split();
     clock.start();
-    result.parents = chosen.nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
+    result.parents = compact_rows(chosen, result.replacement + result.oversized + result.growth);
     if (profile)
         profile->compact_ms = clock.split();
     return result;
@@ -388,16 +407,8 @@ RefinementCounts IgsStrategy::refine(
     // A zero-prune refinement keeps storage order unchanged. When pruning,
     // compact only the row map now; defer model/Adam copies until append.
     photara_tensor::Tensor keep_indices;
-    if (retained != old_count) {
-#ifdef PHOTARA_TENSOR_HAS_VULKAN
-        if (model.means.device() == photara_tensor::Device::Vulkan)
-            keep_indices = photara_tensor::vulkan::nonzero(keep, retained)
-                               .squeeze(1)
-                               .to(photara_tensor::DataType::Int32);
-        else
-#endif
-            keep_indices = keep.nonzero().squeeze(1).to(photara_tensor::DataType::Int32);
-    }
+    if (retained != old_count)
+        keep_indices = compact_rows(keep, retained);
     const std::size_t pruned = old_count - retained;
     const auto retain = [&](const photara_tensor::Tensor& tensor) {
         return keep_indices.is_valid() ? tensor.index_select(0, keep_indices) : tensor;
@@ -443,9 +454,19 @@ RefinementCounts IgsStrategy::refine(
     const auto growth_mask =
         candidate.logical_and(retained_gradient.gt(options.densify_gradient_threshold));
     std::size_t positive_count = 0, growth_candidates = 0, oversized_count = 0;
+    using CountMasks = std::vector<std::size_t>(*)(const std::vector<photara_tensor::Tensor>&);
+    CountMasks count_masks = nullptr;
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
-    if (model.means.device() == photara_tensor::Device::Vulkan) {
-        const auto counts = photara_tensor::vulkan::count_masks(
+    if (model.means.device() == photara_tensor::Device::Vulkan)
+        count_masks = photara_tensor::vulkan::count_masks;
+#endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (model.means.device() == photara_tensor::Device::CUDA &&
+        positive.numel() <= std::numeric_limits<int>::max())
+        count_masks = photara_tensor::cuda::count_masks;
+#endif
+    if (count_masks) {
+        const auto counts = count_masks(
             allow_growth ? std::vector<photara_tensor::Tensor>{positive, growth_mask, oversized}
                          : std::vector<photara_tensor::Tensor>{positive});
         positive_count = counts[0];
@@ -453,9 +474,7 @@ RefinementCounts IgsStrategy::refine(
             growth_candidates = counts[1];
             oversized_count = counts[2];
         }
-    } else
-#endif
-    {
+    } else {
         positive_count = positive.count_nonzero();
         if (allow_growth) {
             growth_candidates = growth_mask.count_nonzero();

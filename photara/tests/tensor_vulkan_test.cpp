@@ -1,4 +1,5 @@
 #include "photara_tensor/tensor.hpp"
+#include "photara_tensor/cuda/ops.hpp"
 #include "photara_tensor/vulkan/backend.hpp"
 #include "photara_tensor/vulkan/ops.hpp"
 
@@ -593,6 +594,66 @@ void check_cuda_cross_stream_fallbacks() {
 }
 #endif
 
+void check_mask_selection(photara_tensor::Device device) {
+    using namespace photara_tensor;
+    auto count_masks = vulkan::count_masks;
+    auto compact = static_cast<Tensor(*)(const Tensor&, std::size_t, DataType)>(vulkan::nonzero);
+    auto select = vulkan::select_nth_value;
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device == Device::CUDA) {
+        count_masks = cuda::count_masks;
+        compact = cuda::nonzero;
+        select = cuda::select_nth_value;
+    }
+#endif
+    constexpr std::size_t n = 131075;
+    std::vector<float> values(n);
+    std::vector<bool> flags(n);
+    std::vector<int> indices;
+    std::vector<float> selected;
+    for (std::size_t i = 0; i < n; ++i) {
+        values[i] = (i % 11 == 0) ? -17.F : float((i * 73) % 387) / 13.F;
+        flags[i] = i % 4 != 2;
+        if (flags[i]) {
+            indices.push_back(static_cast<int>(i));
+            selected.push_back(values[i]);
+        }
+    }
+    const auto input = Tensor::from_vector(values, {n}, device);
+    const auto mask = Tensor::from_vector(flags, {n}, device);
+    const auto off = Tensor::zeros_bool({n}, device);
+    auto filled = input.masked_fill(mask, -99.F).to_vector();
+    for (std::size_t i = 0; i < n; ++i) {
+        require(filled[i] == (flags[i] ? -99.F : values[i]), "out-of-place masked fill result");
+    }
+    require(input.to_vector() == values, "out-of-place masked fill preserves input");
+    require(count_masks({mask, mask.logical_not(), off}) ==
+                std::vector<std::size_t>{selected.size(), n - selected.size(), 0},
+            "batched Boolean mask counts");
+    require(count_masks({off, mask}) == std::vector<std::size_t>{0, selected.size()},
+            "batched counts with two masks");
+    const auto narrow = compact(mask, indices.size(), DataType::Int32);
+    require(narrow.dtype() == DataType::Int32 && narrow.shape() == TensorShape{indices.size(), 1} &&
+                narrow.to_vector_int() == indices,
+            "compact mask directly to ordered Int32 indices");
+    require(compact(off, 0, DataType::Int32).numel() == 0, "empty Int32 mask compaction");
+    for (const bool descending : {false, true}) {
+        std::sort(selected.begin(), selected.end(), [descending](float a, float b) {
+            return descending ? a > b : a < b;
+        });
+        for (const auto rank : {1u, static_cast<unsigned>(selected.size() / 2),
+                                static_cast<unsigned>(selected.size() + 1)}) {
+            float result = 0.F;
+            require(select(input, mask, rank, descending, &result) &&
+                        result == selected[std::min<std::size_t>(rank, selected.size()) - 1],
+                    "exact masked rank with ties and clamping");
+        }
+    }
+    float result = 9.F;
+    require(!select(input, off, 1, false, &result) && result == 9.F, "empty selection leaves result alone");
+    require(select(input, {}, 1, false, &result) && result == -17.F, "unmasked selection");
+}
+
 void test_shared_backend_ops() {
     auto check = [](photara_tensor::Device device) {
         check_cat_index_squeeze(device);
@@ -602,6 +663,7 @@ void test_shared_backend_ops() {
         check_reduce_and_cumsum(device);
         check_mask_factory_and_pool(device);
         check_backend_fallbacks(device);
+        check_mask_selection(device);
     };
     check(photara_tensor::Device::Vulkan);
 #ifndef PHOTARA_TENSOR_NO_CUDA

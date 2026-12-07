@@ -32,9 +32,15 @@ void copy_same_layout(Tensor& dst, const Tensor& src);
 void index_fill(Tensor& dst, const Tensor& indices, float value, int dim);
 Tensor reduce(const Tensor& src, const std::vector<int>& axes, bool keepdim, vulkan::ReduceKind kind);
 std::size_t count_nonzero(const Tensor& src);
+std::vector<std::size_t> count_masks(const std::vector<Tensor>& masks);
 Tensor nonzero(const Tensor& src);
+// known_count must match the number of set entries in a one-dimensional Bool mask.
+Tensor nonzero(const Tensor& src, std::size_t known_count, DataType index_type = DataType::Int64);
 Tensor masked_select(const Tensor& src, const Tensor& mask);
 void masked_fill(Tensor& dst, const Tensor& mask, float value);
+Tensor masked_fill_copy(const Tensor& src, const Tensor& mask, float value);
+bool select_nth_value(
+    const Tensor& values, const Tensor& mask, std::uint32_t rank, bool descending, float* value);
 void index_select_into(const Tensor& src, const Tensor& indices, Tensor& out, int dim, int mode);
 Tensor where(const Tensor& cond, const Tensor& x, const Tensor& y);
 void max_pool2d(

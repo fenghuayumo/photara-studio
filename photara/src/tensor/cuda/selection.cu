@@ -1,12 +1,16 @@
 #include "photara_tensor/selection.hpp"
 #include "photara_tensor/device_scratch.hpp"
+#include "photara_tensor/cuda/ops.hpp"
 #include "photara_tensor/stream.hpp"
 #include "selection.hpp"
+#include <cub/block/block_scan.cuh>
 #include <cub/device/device_reduce.cuh>
 #include <cub/device/device_select.cuh>
 #include <cub/iterator/counting_input_iterator.cuh>
 #include <cub/iterator/transform_input_iterator.cuh>
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <climits>
 #include <limits>
 #include <stdexcept>
@@ -14,6 +18,26 @@ namespace photara::tensor {
 // CUB instantiates its device entry points with these types.
 struct NonzeroByte {
     __device__ __host__ int operator()(uint8_t value) const { return value != 0; }
+};
+
+struct MaskCounts {
+    unsigned first, second, third;
+};
+
+struct CountMaskEntries {
+    const uint8_t* first;
+    const uint8_t* second;
+    const uint8_t* third;
+
+    __device__ __host__ MaskCounts operator()(int i) const {
+        return {first[i] != 0, second && second[i] != 0, third && third[i] != 0};
+    }
+};
+
+struct AddMaskCounts {
+    __device__ __host__ MaskCounts operator()(MaskCounts a, MaskCounts b) const {
+        return {a.first + b.first, a.second + b.second, a.third + b.third};
+    }
 };
 
 using ArgMaxPair = cub::KeyValuePair<int, float>;
@@ -44,6 +68,79 @@ __global__ void choose(
     for (std::size_t i = blockIdx.x * std::size_t(blockDim.x) + threadIdx.x; i < n;
          i += std::size_t(blockDim.x) * gridDim.x)
         output[i] = flags[i] ? yes[i] : no[i];
+}
+
+template<class T>
+__global__ void fill_selected(
+    const T* input, const uint8_t* mask, T* output, T value, std::size_t n) {
+    for (std::size_t i = blockIdx.x * std::size_t(blockDim.x) + threadIdx.x; i < n;
+         i += std::size_t(blockDim.x) * gridDim.x) {
+        output[i] = mask[i] ? value : input[i];
+    }
+}
+
+struct RankState {
+    unsigned key;
+    unsigned rank;
+};
+
+// Resolve eight bits at a time. Keep the prefix and remaining rank on the
+// stream, and read back only the selected key after all four passes.
+__global__ void rank_histogram(
+    const float* values, const uint8_t* mask, std::size_t n, bool descending, unsigned shift,
+    const RankState* state, unsigned* bins) {
+    const unsigned lane = threadIdx.x & 31;
+    __shared__ unsigned local[threads];
+    local[threadIdx.x] = 0;
+    __syncthreads();
+    const unsigned prefix = shift == 24 ? 0 : state->key;
+    for (std::size_t base = blockIdx.x * std::size_t(blockDim.x); base < n;
+         base += std::size_t(blockDim.x) * gridDim.x) {
+        const std::size_t i = base + threadIdx.x;
+        unsigned digit = 0;
+        bool qualifies = i < n && (!mask || mask[i]);
+        if (qualifies) {
+            const unsigned bits = __float_as_uint(values[i]);
+            const unsigned ordered = bits & 0x80000000U ? ~bits : bits | 0x80000000U;
+            const unsigned key = descending ? ~ordered : ordered;
+            qualifies = shift == 24 || (key >> (shift + 8)) == prefix;
+            digit = (key >> shift) & 255U;
+        }
+#if __CUDA_ARCH__ >= 700
+        const unsigned active = __ballot_sync(0xffffffffU, qualifies);
+        if (qualifies) {
+            const unsigned peers = __match_any_sync(active, digit);
+            if (lane == static_cast<unsigned>(__ffs(peers) - 1))
+                atomicAdd(local + digit, static_cast<unsigned>(__popc(peers)));
+        }
+#else
+        if (qualifies)
+            atomicAdd(local + digit, 1U);
+#endif
+    }
+    __syncthreads();
+    const unsigned count = local[threadIdx.x];
+    if (count)
+        atomicAdd(bins + threadIdx.x, count);
+}
+
+__global__ void resolve_rank_digit(const unsigned* bins, RankState* state, unsigned requested) {
+    using Scan = cub::BlockScan<unsigned, threads>;
+    __shared__ Scan::TempStorage scratch;
+    const unsigned digit = threadIdx.x;
+    const unsigned count = bins[digit];
+    unsigned end, total;
+    Scan(scratch).InclusiveSum(count, end, total);
+    const unsigned prefix = requested ? 0 : state->key;
+    const unsigned rank = requested ? min(requested, total) : state->rank;
+    // All lanes read the preceding digit's state before the selected lane writes it.
+    __syncthreads();
+    if (rank == 0) {
+        if (digit == 0)
+            *state = {};
+    } else if (rank > end - count && rank <= end) {
+        *state = {(prefix << 8) | digit, rank - (end - count)};
+    }
 }
 
 template<class Source, class Target>
@@ -175,6 +272,28 @@ void select_values_cuda(
     check(cudaGetLastError());
 }
 
+void masked_fill_cuda(
+    const photara_tensor::Tensor& input, const photara_tensor::Tensor& mask,
+    photara_tensor::Tensor& output, float value) {
+    using photara_tensor::DataType;
+    const auto n = output.numel();
+    if (!n)
+        return;
+    const auto launch = [&]<class T>(T scalar) {
+        fill_selected<<<blocks_for(n), threads, 0, output.stream()>>>(
+            input.ptr<T>(), mask.ptr<uint8_t>(), output.ptr<T>(), scalar, n);
+    };
+    switch (output.dtype()) {
+    case DataType::Bool: launch(uint8_t(value != 0.F)); break;
+    case DataType::UInt8: launch(static_cast<uint8_t>(value)); break;
+    case DataType::Int32: launch(static_cast<int32_t>(value)); break;
+    case DataType::Int64: launch(static_cast<int64_t>(value)); break;
+    case DataType::Float16: launch(photara_tensor::Half(value)); break;
+    case DataType::Float32: launch(value); break;
+    }
+    check(cudaGetLastError());
+}
+
 void convert_indices_cuda(
     const photara_tensor::Tensor& input, photara_tensor::Tensor& output) {
     const auto n = input.numel();
@@ -216,27 +335,40 @@ std::size_t count_mask_cuda(const photara_tensor::Tensor& flags) {
     return read_count(count.get(), stream);
 }
 
-photara_tensor::Tensor compact_mask_cuda(const photara_tensor::Tensor& flags) {
+photara_tensor::Tensor compact_mask_cuda(
+    const photara_tensor::Tensor& flags, std::optional<std::size_t> known_count,
+    photara_tensor::DataType index_type) {
     using photara_tensor::DataType;
     using photara_tensor::Tensor;
     const auto stream = flags.stream();
     StreamScope scope(stream);
     const auto n = static_cast<int>(flags.numel());
-    auto offsets = Tensor::empty({flags.numel(), std::size_t{1}}, flags.device(), DataType::Int64);
-    cub::CountingInputIterator<int64_t> sequence(0);
+    if (n == 0 || known_count == 0)
+        return Tensor::empty({0, 1}, flags.device(), index_type);
+    // CUB can emit up to n entries. Keep that capacity even when the caller
+    // supplies the length, so an incorrect hint cannot cause an out-of-bounds write.
+    auto offsets = Tensor::empty({flags.numel(), std::size_t{1}}, flags.device(), index_type);
     DeviceScratch<int> count(1, stream);
-    const auto select = [&](void* scratch, std::size_t& bytes) {
-        check(cub::DeviceSelect::Flagged(
-            scratch, bytes, sequence, flags.ptr<uint8_t>(), offsets.ptr<int64_t>(),
-            count.get(), n, stream));
+    const auto run = [&]<class Index>() {
+        cub::CountingInputIterator<Index> sequence(0);
+        const auto select = [&](void* scratch, std::size_t& bytes) {
+            check(cub::DeviceSelect::Flagged(
+                scratch, bytes, sequence, flags.ptr<uint8_t>(), offsets.ptr<Index>(),
+                count.get(), n, stream));
+        };
+        std::size_t bytes = 0;
+        select(nullptr, bytes);
+        DeviceScratch<uint8_t> scratch(bytes, stream);
+        select(scratch.get(), bytes);
     };
-    std::size_t bytes = 0;
-    select(nullptr, bytes);
-    DeviceScratch<uint8_t> scratch(bytes, stream);
-    select(scratch.get(), bytes);
-    const auto selected = static_cast<std::size_t>(read_count(count.get(), stream));
+    if (index_type == DataType::Int32)
+        run.template operator()<int32_t>();
+    else
+        run.template operator()<int64_t>();
+    const auto selected = known_count ? *known_count :
+        static_cast<std::size_t>(read_count(count.get(), stream));
     return selected ? offsets.slice(0, std::size_t{0}, selected)
-                    : Tensor::empty({0, 1}, flags.device(), DataType::Int64);
+                    : Tensor::empty({0, 1}, flags.device(), index_type);
 }
 
 void argmax_f32_cuda(
@@ -259,6 +391,85 @@ void argmax_f32_cuda(
     check(cudaGetLastError());
 }
 } // namespace photara::tensor
+
+namespace photara_tensor::cuda {
+using namespace ::photara::tensor;
+
+std::vector<std::size_t> count_masks(const std::vector<Tensor>& masks) {
+    if (masks.empty() || masks.size() > 3)
+        throw std::invalid_argument("CUDA count_masks requires one to three masks");
+    const auto n = masks.front().numel();
+    const auto stream = masks.front().stream();
+    std::array<Tensor, 3> input;
+    std::array<const uint8_t*, 3> flags{};
+    for (std::size_t i = 0; i < masks.size(); ++i) {
+        const auto& mask = masks[i];
+        if (mask.device() != Device::CUDA || mask.dtype() != DataType::Bool || mask.numel() != n ||
+            n > INT_MAX)
+            throw std::invalid_argument("CUDA count_masks requires equally sized Bool masks");
+        if (n) {
+            input[i] = mask.contiguous();
+            wait_for_producer(stream, input[i].stream());
+            flags[i] = input[i].ptr<uint8_t>();
+        }
+    }
+    if (!n)
+        return std::vector<std::size_t>(masks.size(), 0);
+    if (masks.size() == 1)
+        return {count_mask_cuda(input[0])};
+    cub::TransformInputIterator<MaskCounts, CountMaskEntries, cub::CountingInputIterator<int>> entries(
+        cub::CountingInputIterator<int>(0), CountMaskEntries{flags[0], flags[1], flags[2]});
+    DeviceScratch<MaskCounts> result(1, stream);
+    const auto reduce = [&](void* scratch, std::size_t& bytes) {
+        check(cub::DeviceReduce::Reduce(scratch, bytes, entries, result.get(), static_cast<int>(n),
+                                         AddMaskCounts{}, MaskCounts{}, stream));
+    };
+    std::size_t bytes = 0;
+    reduce(nullptr, bytes);
+    DeviceScratch<uint8_t> scratch(bytes, stream);
+    reduce(scratch.get(), bytes);
+    MaskCounts host{};
+    check(cudaMemcpyAsync(&host, result.get(), sizeof(host), cudaMemcpyDeviceToHost, stream));
+    check(cudaStreamSynchronize(stream));
+    const std::array<std::size_t, 3> counts{host.first, host.second, host.third};
+    return {counts.begin(), counts.begin() + masks.size()};
+}
+
+bool select_nth_value(
+    const Tensor& values, const Tensor& mask, std::uint32_t rank, bool descending, float* value) {
+    if (value == nullptr || rank == 0 || values.numel() == 0)
+        return false;
+    if (values.device() != Device::CUDA || values.dtype() != DataType::Float32 ||
+        values.numel() > std::numeric_limits<unsigned>::max() ||
+        (mask.is_valid() && (mask.device() != Device::CUDA || mask.dtype() != DataType::Bool ||
+                              mask.numel() != values.numel())))
+        throw std::invalid_argument("CUDA select requires Float32 values and a matching Bool mask");
+    const auto input = values.contiguous();
+    const auto stream = input.stream();
+    const auto flags = mask.is_valid() ? mask.contiguous() : Tensor{};
+    if (flags.is_valid())
+        wait_for_producer(stream, flags.stream());
+    DeviceScratch<unsigned> bins(threads, stream);
+    DeviceScratch<RankState> state(1, stream);
+    for (unsigned pass = 0; pass < 4; ++pass) {
+        check(cudaMemsetAsync(bins.get(), 0, threads * sizeof(unsigned), stream));
+        rank_histogram<<<std::min(blocks_for(input.numel()), 512U), threads, 0, stream>>>(
+            input.ptr<float>(), flags.is_valid() ? flags.ptr<uint8_t>() : nullptr, input.numel(),
+            descending, 24 - 8 * pass, state.get(), bins.get());
+        resolve_rank_digit<<<1, threads, 0, stream>>>(bins.get(), state.get(), pass == 0 ? rank : 0);
+        check(cudaGetLastError());
+    }
+    RankState host{};
+    check(cudaMemcpyAsync(&host, state.get(), sizeof(host), cudaMemcpyDeviceToHost, stream));
+    check(cudaStreamSynchronize(stream));
+    if (host.rank == 0)
+        return false;
+    const unsigned ordered = descending ? ~host.key : host.key;
+    *value = std::bit_cast<float>(ordered & 0x80000000U ? ordered & 0x7fffffffU : ~ordered);
+    return true;
+}
+
+} // namespace photara_tensor::cuda
 
 #include <thrust/sequence.h>
 #include <thrust/sort.h>

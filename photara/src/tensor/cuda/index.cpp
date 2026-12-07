@@ -7,6 +7,13 @@
 #include <climits>
 
 namespace photara_tensor::cuda {
+namespace {
+bool can_masked_fill_directly(const Tensor& src, const Tensor& mask) {
+    return mask.is_valid() && mask.device() == Device::CUDA && mask.stream() == src.stream() &&
+           is_bool_like(mask.dtype()) && src.shape() == mask.shape() && src.is_contiguous() &&
+           mask.is_contiguous();
+}
+} // namespace
 
 std::size_t count_nonzero(const Tensor& src) {
     if (src.numel() > INT_MAX)
@@ -22,12 +29,41 @@ Tensor nonzero(const Tensor& src) {
     return ::photara::tensor::compact_mask_cuda(flags);
 }
 
+Tensor nonzero(const Tensor& src, std::size_t known_count, DataType index_type) {
+    if (src.device() != Device::CUDA || src.ndim() != 1 || src.dtype() != DataType::Bool ||
+        src.numel() > INT_MAX || known_count > src.numel() ||
+        (index_type != DataType::Int32 && index_type != DataType::Int64))
+        throw std::invalid_argument("CUDA nonzero with a known count requires a one-dimensional Bool mask and integer indices");
+    return ::photara::tensor::compact_mask_cuda(src.contiguous(), known_count, index_type);
+}
+
 Tensor masked_select(const Tensor& src, const Tensor& mask) {
     return src.reshape({-1}).index_select(0, mask.reshape({-1}));
 }
 
 void masked_fill(Tensor& dst, const Tensor& mask, float value) {
+    if (can_masked_fill_directly(dst, mask)) {
+        const auto src = reinterpret_cast<std::uintptr_t>(dst.data_ptr());
+        const auto flags = reinterpret_cast<std::uintptr_t>(mask.data_ptr());
+        const bool overlaps = flags >= src ? flags - src < dst.bytes() : src - flags < mask.bytes();
+        if (!overlaps) {
+            ::photara::tensor::masked_fill_cuda(dst, mask, dst, value);
+            return;
+        }
+    }
     dst.copy_from(Tensor::where(mask, Tensor::full_like(dst, value), dst));
+}
+
+Tensor masked_fill_copy(const Tensor& src, const Tensor& mask, float value) {
+    if (!can_masked_fill_directly(src, mask)) {
+        auto out = src.clone();
+        masked_fill(out, mask, value);
+        return out;
+    }
+    ::photara::tensor::StreamScope scope(src.stream());
+    auto out = Tensor::empty(src.shape(), src.device(), src.dtype());
+    ::photara::tensor::masked_fill_cuda(src, mask, out, value);
+    return out;
 }
 
 void index_select_into(const Tensor& src, const Tensor& indices, Tensor& out, int dim, int mode) {

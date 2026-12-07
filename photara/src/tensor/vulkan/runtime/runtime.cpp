@@ -318,7 +318,7 @@ std::array<ShaderBlob, static_cast<std::size_t>(ShaderId::Count)> shader_blobs()
         {ShaderId::MaskFlags, as_bytes(span{mask_flags_hlsl_spv}), 2, 16},
         {ShaderId::ScanBlock, as_bytes(span{scan_block_hlsl_spv}), 3, 24},
         {ShaderId::ScanAdd, as_bytes(span{scan_add_hlsl_spv}), 2, 16},
-        {ShaderId::Compact, as_bytes(span{compact_hlsl_spv}), 3, 52},
+        {ShaderId::Compact, as_bytes(span{compact_hlsl_spv}), 3, 60},
         {ShaderId::Multinomial, as_bytes(span{multinomial_hlsl_spv}), 3, 32},
         {ShaderId::Reduce, as_bytes(span{reduce_hlsl_spv}), 3, 40},
         {ShaderId::ReduceAllF32, as_bytes(span{reduce_all_f32_hlsl_spv}), 2, 28},

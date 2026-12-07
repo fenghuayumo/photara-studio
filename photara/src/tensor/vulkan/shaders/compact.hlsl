@@ -15,6 +15,8 @@ struct PushConstants
     uint shape5;
     uint shape6;
     uint shape7;
+    uint found;
+    uint narrow;
 };
 
 [[vk::binding(0, 0)]] RWByteAddressBuffer flags;
@@ -48,10 +50,15 @@ void main(uint3 dtid : SV_DispatchThreadID)
     }
 
     const uint slot = scan.Load(pc.scan_offset + index * 4u);
+    if (slot >= pc.found)
+        return;
     const uint ndim = min(max(pc.ndim, 1u), 8u);
     if (ndim == 1)
     {
-        store_i64_from_i32(out_indices, pc.out_offset + slot * 8u, int(index));
+        if (pc.narrow != 0u)
+            out_indices.Store(pc.out_offset + slot * 4u, index);
+        else
+            store_i64_from_i32(out_indices, pc.out_offset + slot * 8u, int(index));
         return;
     }
 

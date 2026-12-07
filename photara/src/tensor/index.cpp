@@ -218,6 +218,14 @@ Tensor& Tensor::masked_fill_(const Tensor& mask, float value) {
     return copy_from(where(mask, full_like(*this, value), *this));
 }
 Tensor Tensor::masked_fill(const Tensor& mask, float value) const {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (device() == Device::Vulkan)
+        return vulkan::masked_fill_copy(*this, mask, value);
+#endif
+#ifndef PHOTARA_TENSOR_NO_CUDA
+    if (device() == Device::CUDA)
+        return cuda::masked_fill_copy(*this, mask, value);
+#endif
     auto out = clone();
     out.masked_fill_(mask, value);
     return out;

@@ -229,13 +229,17 @@ Tensor nonzero(const Tensor& src) {
     return nonzero(src, count_nonzero(src));
 }
 
-Tensor nonzero(const Tensor& src, const std::size_t found) {
+Tensor nonzero(const Tensor& src, const std::size_t found, DataType index_type) {
     Tensor input = prepared(src);
     if (found > input.numel())
         throw std::invalid_argument("Vulkan nonzero count exceeds input size");
+    if (index_type != DataType::Int64 &&
+        (index_type != DataType::Int32 || input.ndim() != 1 ||
+         input.numel() > static_cast<std::size_t>(std::numeric_limits<int32_t>::max())))
+        throw std::invalid_argument("Vulkan Int32 nonzero requires one-dimensional input within Int32 indexing range");
     const std::size_t ndim = std::max<std::size_t>(input.ndim(), 1);
     if (found == 0) {
-        return TensorStorage::empty(TensorShape{std::size_t{0}, ndim}, DataType::Int64);
+        return TensorStorage::empty(TensorShape{std::size_t{0}, ndim}, index_type);
     }
     auto& ctx = Context::get();
     const std::uint32_t count = u32(input.numel());
@@ -251,7 +255,7 @@ Tensor nonzero(const Tensor& src, const std::size_t found) {
     ctx.dispatch(ShaderId::MaskFlags, mask_bindings, &mask, sizeof(mask), groups_for(count));
     exclusive_or_inclusive_scan(*flags, 0, *scan, 0, count, false, true);
 
-    Tensor out = TensorStorage::empty(TensorShape{found, ndim}, DataType::Int64);
+    Tensor out = TensorStorage::empty(TensorShape{found, ndim}, index_type);
     struct CompactPush {
         std::uint32_t count;
         std::uint32_t ndim;
@@ -266,11 +270,15 @@ Tensor nonzero(const Tensor& src, const std::size_t found) {
         std::uint32_t shape5;
         std::uint32_t shape6;
         std::uint32_t shape7;
+        std::uint32_t found;
+        std::uint32_t narrow;
     } compact{};
-    static_assert(sizeof(compact) == 52);
+    static_assert(sizeof(compact) == 60);
     compact.count = count;
     compact.ndim = u32(ndim);
     compact.out_offset = u32(byte_offset(out));
+    compact.found = u32(found);
+    compact.narrow = index_type == DataType::Int32 ? 1U : 0U;
     if (input.ndim() > 0) {
         compact.shape0 = u32(input.size(0));
     }
@@ -339,6 +347,20 @@ void masked_fill(Tensor& dst, const Tensor& mask, float value) {
     Tensor selector = prepared(mask);
     dispatch_elementwise(
         ElementwiseOp::MaskFill, dst.numel(), &dst, &selector, nullptr, dst, value, 0.0F);
+}
+
+Tensor masked_fill_copy(const Tensor& src, const Tensor& mask, float value) {
+    if (!src.is_contiguous() || !mask.is_valid() || mask.device() != Device::Vulkan ||
+        src.shape() != mask.shape()) {
+        auto out = src.clone();
+        masked_fill(out, mask, value);
+        return out;
+    }
+    auto out = TensorStorage::empty(src.shape(), src.dtype());
+    Tensor selector = prepared(mask);
+    dispatch_elementwise(
+        ElementwiseOp::MaskFill, src.numel(), &src, &selector, nullptr, out, value, 0.0F);
+    return out;
 }
 
 Tensor remap_append_rows(

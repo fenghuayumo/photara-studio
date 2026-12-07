@@ -181,6 +181,7 @@ std::size_t count_nonzero(const Tensor& src);
 Tensor nonzero(const Tensor& src);
 Tensor masked_select(const Tensor& src, const Tensor& mask);
 void masked_fill(Tensor& dst, const Tensor& mask, float value);
+Tensor masked_fill_copy(const Tensor& src, const Tensor& mask, float value);
 Tensor where(const Tensor& cond, const Tensor& x, const Tensor& y);
 Tensor elementwise_unary(const Tensor& src, ElementwiseOp op);
 Tensor elementwise_binary(const Tensor& a, const Tensor& b, ElementwiseOp op);
@@ -221,7 +222,7 @@ std::array<float, 6> quantile_bounds(const Tensor& means, float percentile);
 // Up to three equally sized Bool masks; one scalar-vector readback, no scan scratch.
 std::vector<std::size_t> count_masks(const std::vector<Tensor>& masks);
 // Compact using an already known count, avoiding another scalar readback.
-Tensor nonzero(const Tensor& src, std::size_t known_count);
+Tensor nonzero(const Tensor& src, std::size_t known_count, DataType index_type = DataType::Int64);
 // Gather retained rows (invalid indices mean identity) and append values or
 // zero optimizer rows into one final allocation and dispatch.
 Tensor remap_append_rows(
