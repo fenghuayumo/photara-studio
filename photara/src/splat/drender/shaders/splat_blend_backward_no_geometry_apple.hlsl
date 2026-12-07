@@ -1,0 +1,3 @@
+#define SPLAT_RGB_NATIVE_ATOMIC
+#define SPLAT_RGB_SKIP_INACTIVE_PIXELS
+#include "splat_blend_backward_no_geometry_subgroup.hlsl"

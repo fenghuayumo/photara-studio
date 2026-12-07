@@ -109,6 +109,10 @@ if(SPLAT_DRENDER_ENABLE_VULKAN)
         shaders/splat_color_correction.hlsl
         shaders/splat_color_correction_atomic.hlsl
         shaders/splat_preview_pack.hlsl)
+    if(APPLE)
+        list(APPEND SPLAT_DRENDER_VULKAN_SHADERS
+            shaders/splat_blend_backward_no_geometry_apple.hlsl)
+    endif()
 
     include("${PHOTARA_VK_CMAKE_DIR}/PhotaraVkShaders.cmake")
 

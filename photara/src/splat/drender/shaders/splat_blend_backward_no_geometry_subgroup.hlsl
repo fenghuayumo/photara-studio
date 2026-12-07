@@ -122,6 +122,15 @@ void main(uint3 group_id : SV_GroupID, uint group_thread : SV_GroupIndex) {
     const uint pix_min_y = (tile_id / tiles_x) * 16u;
     const uint qbase = tile_bucket * 32u;
 
+#ifdef SPLAT_RGB_SKIP_INACTIVE_PIXELS
+    // The union is a conservative bound for every Gaussian in this bucket.
+    // Horizontally wrapped footprints still use the full tile.
+    const uint min_x = WaveActiveMin(entry_valid ? bounds.x : 0xffffffffu);
+    const uint max_x = WaveActiveMax(bounds.y);
+    const uint min_y = WaveActiveMin(entry_valid ? bounds.z : 0xffffffffu);
+    const uint max_y = WaveActiveMax(bounds.w);
+#endif
+
     float3 acc_color = 0.0f, acc_mean = 0.0f;
     float4 acc_conic = 0.0f;
     float acc_refine = 0.0f;
@@ -147,8 +156,20 @@ void main(uint3 group_id : SV_GroupID, uint group_thread : SV_GroupIndex) {
         // snapshot color, loss alpha) with per-lane arithmetic at load time.
         float4 stage_after0_t = float4(0.0f, 0.0f, 0.0f, 1.0f);
         float4 stage_grad_dfin = 0.0f;
-        if (staged_in_image) {
+        bool load_pixel = staged_in_image;
+#ifdef SPLAT_RGB_SKIP_INACTIVE_PIXELS
+        load_pixel = load_pixel && (wrap_width != 0 ||
+            (staged_px >= min_x && staged_px < max_x &&
+             staged_py >= min_y && staged_py < max_y));
+        if (load_pixel) {
             stage_last = out_u[count + staged_pixel];
+            load_pixel = stage_last > qbase;
+        }
+#endif
+        if (load_pixel) {
+#ifndef SPLAT_RGB_SKIP_INACTIVE_PIXELS
+            stage_last = out_u[count + staged_pixel];
+#endif
             const float4 stage_snap = snap[bucket_idx * 256u + staged_local];
             const float3 stage_final = float3(out_f[4u * pixel_count + staged_pixel],
                                               out_f[5u * pixel_count + staged_pixel],
@@ -162,7 +183,16 @@ void main(uint3 group_id : SV_GroupID, uint group_thread : SV_GroupIndex) {
             stage_grad_dfin = float4(stage_grad, dot(background, stage_grad) - stage_loss_alpha);
         }
 
+#ifdef SPLAT_RGB_SKIP_INACTIVE_PIXELS
+        // Every lane visits the same pixels in the same order. A cleared
+        // bit means no lane would contribute, so the prefix scans can also
+        // be skipped.
+        [loop] for (uint pixels = WaveActiveBallot(load_pixel).x;
+                    pixels != 0u; pixels &= pixels - 1u) {
+            const uint j = firstbitlow(pixels);
+#else
         [loop] for (uint j = 0u; j < 32u; ++j) {
+#endif
             const uint local = base + j;
             const uint px = pix_min_x + (local & 15u);
             const uint py = pix_min_y + (local >> 4u);

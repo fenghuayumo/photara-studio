@@ -29,6 +29,9 @@
 #include "splat_blend_backward_no_geometry.hlsl.embedded.hpp"
 #include "splat_blend_backward_no_geometry_subgroup.hlsl.embedded.hpp"
 #include "splat_blend_backward_no_geometry_atomic.hlsl.embedded.hpp"
+#if defined(__APPLE__)
+#include "splat_blend_backward_no_geometry_apple.hlsl.embedded.hpp"
+#endif
 #include "splat_median_backward.hlsl.embedded.hpp"
 #include "splat_multi_view.hlsl.embedded.hpp"
 #include "splat_clear.hlsl.embedded.hpp"
@@ -244,6 +247,11 @@ std::span<const std::byte> embedded_shader(const std::string& shader_name) {
     if (shader_name == "splat_blend_backward_no_geometry_atomic.hlsl.spv") {
         return std::as_bytes(std::span{splat_blend_backward_no_geometry_atomic_hlsl_spv});
     }
+#if defined(__APPLE__)
+    if (shader_name == "splat_blend_backward_no_geometry_apple.hlsl.spv") {
+        return std::as_bytes(std::span{splat_blend_backward_no_geometry_apple_hlsl_spv});
+    }
+#endif
     if (shader_name == "splat_median_backward.hlsl.spv") {
         return std::as_bytes(std::span{splat_median_backward_hlsl_spv});
     }

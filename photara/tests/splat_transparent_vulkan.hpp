@@ -114,6 +114,46 @@ void test_vulkan_transparent_loss() {
 #endif
 }
 
+void test_vulkan_rgb_backward_off_diagonal_bounds() {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    using namespace photara::splat;
+    using photara_tensor::Tensor;
+    constexpr auto device = photara_tensor::Device::Vulkan;
+    constexpr std::uint32_t width = 53, height = 37;
+    constexpr std::size_t pixel = 9 * width + 42;
+    Camera camera;
+    camera.width = width;
+    camera.height = height;
+    camera.fx = camera.fy = 40.F;
+    camera.cx = 42.F;
+    camera.cy = 9.F;
+    camera.world_to_camera = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    GaussianModel model;
+    model.means = Tensor::from_vector(std::vector<float>{0.F, 0.F, 2.F}, {1, 3}, device);
+    model.log_scales = Tensor::full({1, 3}, std::log(.05F), device);
+    model.quaternions = Tensor::from_vector(std::vector<float>{1.F, 0.F, 0.F, 0.F}, {1, 4}, device);
+    model.sh = Tensor::zeros({1, 1, 3}, device);
+    model.opacity_logits = Tensor::zeros({1, 1}, device);
+    RasterizeOptions options;
+    options.require_depth = false;
+    Rasterizer rasterizer;
+    const auto frame = rasterizer.forward(model, camera, options);
+    std::vector<float> upstream(3 * width * height, 0.F);
+    upstream[pixel] = 1.F;
+    const auto gradient = rasterizer.backward(model, frame,
+        Tensor::from_vector(upstream, {3, height, width}, device), {}, {}, {});
+    const auto red = [&](float opacity_logit) {
+        model.opacity_logits = Tensor::full({1, 1}, opacity_logit, device);
+        return rasterizer.forward(model, camera, options).color.to_vector()[pixel];
+    };
+    constexpr float step = .002F;
+    const float numerical = (red(step) - red(-step)) / (2.F * step);
+    const float analytic = gradient.opacity_logits.to_vector()[0];
+    require(numerical > .05F && std::abs(analytic - numerical) < .002F,
+        "Vulkan RGB backward dropped a contribution from an off-diagonal footprint");
+#endif
+}
+
 void test_vulkan_transparent_trainer() {
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     using namespace photara::splat;

@@ -223,8 +223,15 @@ class SplatRasterizer::Impl {
             sample_depth_backward_atomic_ = context.create_pipeline(
                 "splat_sample_depth_backward_atomic.hlsl.spv", 10, sizeof(Push));
             if (subgroup_blend_supported_) {
+#if defined(__APPLE__)
+                const char* rgb_shader = apple_blend_supported_
+                    ? "splat_blend_backward_no_geometry_apple.hlsl.spv"
+                    : "splat_blend_backward_no_geometry_atomic.hlsl.spv";
+#else
+                const char* rgb_shader = "splat_blend_backward_no_geometry_atomic.hlsl.spv";
+#endif
                 blend_backward_no_geometry_atomic_ = context.create_pipeline(
-                    "splat_blend_backward_no_geometry_atomic.hlsl.spv", 12, sizeof(Push), blend_required_subgroup_size_);
+                    rgb_shader, 12, sizeof(Push), blend_required_subgroup_size_);
                 blend_backward_geometry_atomic_ = context.create_pipeline(
                     "splat_blend_backward_geometry_atomic.hlsl.spv", 12, sizeof(Push), blend_required_subgroup_size_);
             }
@@ -2838,6 +2845,10 @@ class SplatRasterizer::Impl {
     void query_subgroup_properties() {
         VkPhysicalDeviceSubgroupProperties subgroup{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+#if defined(__APPLE__)
+        VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+        subgroup.pNext = &driver;
+#endif
         VkPhysicalDeviceProperties2 properties{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
                                                &subgroup};
         vkGetPhysicalDeviceProperties2(context_.physical_device, &properties);
@@ -2857,6 +2868,11 @@ class SplatRasterizer::Impl {
             !environment_flag("SPLAT_DRENDER_DISABLE_SUBGROUP_SIZE_CONTROL") ? 32u : 0u;
         subgroup_blend_supported_ = subgroup_backward_supported_ && subgroup_shuffle_supported_ &&
             (subgroup_size_ == 32u || blend_required_subgroup_size_ == 32u);
+#if defined(__APPLE__)
+        apple_blend_supported_ = driver.driverID == VK_DRIVER_ID_MOLTENVK &&
+            properties.properties.vendorID == 0x106b &&
+            (subgroup.supportedOperations & VK_SUBGROUP_FEATURE_BALLOT_BIT) != 0;
+#endif
     }
 
     void write_loss_timestamp(const std::uint32_t index) {
@@ -3654,6 +3670,9 @@ class SplatRasterizer::Impl {
     bool subgroup_vote_supported_{};
     bool subgroup_backward_supported_{};
     bool subgroup_blend_supported_{};
+#if defined(__APPLE__)
+    bool apple_blend_supported_{};
+#endif
     std::uint32_t blend_required_subgroup_size_{};
     bool subgroup_shuffle_supported_{};
     std::uint32_t subgroup_size_{};
