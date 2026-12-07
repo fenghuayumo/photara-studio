@@ -1004,27 +1004,50 @@ class SplatRasterizer::Impl {
             }
         }
 
-        const std::uint32_t bucket_limit =
+        std::uint32_t bucket_limit =
             instances == 0
                 ? 0u
                 : static_cast<std::uint32_t>(
                       (static_cast<std::uint64_t>(instances) + 31ull * tiles) / 32ull + 1ull);
+        constexpr std::uint64_t snapshot_bucket_bytes = 256ull * 4 * sizeof(float);
+        const bool compact_snapshots = settings.pixel_snapshots && !reuse_projection && !gut &&
+                                       !settings.need_depth &&
+                                       bucket_limit * snapshot_bucket_bytes >
+                                           settings.snapshot_compaction_threshold;
         Buffer* bucket_offsets = &dummy_;
         if (settings.pixel_snapshots) {
             // Backward snapshots index their variable number of per-tile
-            // buckets through this inclusive prefix. Generate and scan it on
-            // the GPU so a training forward does not synchronize with the CPU.
+            // buckets through this inclusive prefix. Small workspaces keep the
+            // asynchronously generated tile-range bound.
             bucket_offsets = &grow(bucket_offsets_,
                                    static_cast<std::uint64_t>(tiles + scan_scratch_uints(tiles)) *
                                        sizeof(std::uint32_t));
             if (!reuse_projection) {
-                Push bucket_push =
+                const Push bucket_push =
                     emit_constants(tiles, 5, grid_x, grid_y, wrap_width, count, gauss_slots);
                 dispatch(
                     emit_,
                     {&dummy_, &dummy_, &tile_ranges, &dummy_, bucket_offsets, &dummy_, &dummy_},
                     bucket_push, div_up(tiles, 256));
                 inclusive_scan(*bucket_offsets, 0, 0, tiles, tiles);
+                if (compact_snapshots) {
+                    // The prefix already counts every bucket in this frame's
+                    // sorted ranges. Read its total once, including any
+                    // buckets past the per-pixel early-termination points.
+                    Buffer& total = grow(snapshot_bucket_total_, sizeof(std::uint32_t),
+                                         BufferMemory::host_visible);
+                    const Push read_total =
+                        emit_constants(1, 6, grid_x, grid_y, wrap_width, tiles, gauss_slots);
+                    dispatch(emit_,
+                             {&dummy_, bucket_offsets, &dummy_, &dummy_, &total, &dummy_, &dummy_},
+                             read_total, 1);
+                    flush_batch();
+                    std::uint32_t exact_buckets = 0;
+                    total.download(&exact_buckets, sizeof(exact_buckets));
+                    require(exact_buckets <= bucket_limit,
+                            "Vulkan tile bucket count exceeds the instance-capacity bound");
+                    bucket_limit = exact_buckets;
+                }
             }
         }
         write_forward_timestamp(4, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
@@ -1054,8 +1077,8 @@ class SplatRasterizer::Impl {
             // the buffer is hundreds of megabytes of pure overhead).
             Buffer& snap =
                 settings.pixel_snapshots
-                    ? grow(snap_, static_cast<std::uint64_t>(snap_buckets) * 256ull *
-                                      (settings.need_depth ? 2ull : 1ull) * sizeof(float) * 4)
+                    ? grow(snap_, snap_buckets * snapshot_bucket_bytes *
+                                      (settings.need_depth ? 2ull : 1ull))
                     : dummy_;
             if (!pack_rgba) {
                 const std::size_t clear_uints =
@@ -1181,7 +1204,7 @@ class SplatRasterizer::Impl {
         last_grid_x_ = grid_x;
         last_tiles_ = tiles;
         last_pixels_ = pixels;
-        last_bucket_limit_ = snap_buckets;
+        last_bucket_limit_ = compact_snapshots ? bucket_limit : snap_buckets;
         last_instances_ = instances;
         last_mode_ = camera.mode;
         last_wrap_width_ = wrap_width;
@@ -3700,6 +3723,7 @@ class SplatRasterizer::Impl {
     Buffer compact_;
     Buffer tile_ranges_;
     Buffer bucket_offsets_;
+    Buffer snapshot_bucket_total_;
     Buffer out_f_;
     Buffer out_u_;
     Buffer snap_;

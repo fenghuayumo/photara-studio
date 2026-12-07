@@ -34,6 +34,11 @@ void main(uint3 dispatch_id : SV_DispatchThreadID) {
         values[index] = (end - begin + 31u) >> 5;
         return;
     }
+    if (mode == 6) {
+        // Copy the last prefix word into a mapped control buffer.
+        values[0] = gauss_u[gaussian_count - 1u];
+        return;
+    }
 
     // Compact the two scan totals into one host-visible control buffer. The
     // CPU needs both before sizing the instance sort, and reading them

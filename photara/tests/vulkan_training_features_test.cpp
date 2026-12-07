@@ -69,6 +69,64 @@ GaussianModel model(unsigned n) {
     return m;
 }
 
+void compact_rgb_snapshots_test() {
+    constexpr std::size_t count = 192;
+    auto m = model(count);
+    std::vector<float> means(count * 3);
+    for (std::size_t i = 0; i < count; ++i) {
+        means[3 * i] = .035F * static_cast<float>(i % 5);
+        means[3 * i + 2] = 1.5F + .005F * static_cast<float>(i);
+    }
+    m.means = Tensor::from_vector(means, {count, std::size_t{3}}, gpu);
+    m.log_scales = Tensor::full({count, 3}, -1.5F, gpu);
+    m.opacity_logits = Tensor::full({count, 1}, -1.F, gpu);
+    auto c = camera();
+    c.width = 35;
+    c.height = 27;
+    const auto grad_color = Tensor::full({3, c.height, c.width}, .031F, gpu);
+    const auto grad_alpha = Tensor::full({c.height, c.width}, -.019F, gpu);
+    RasterizeOptions options;
+    options.require_depth = false;
+    options.compact_pixel_snapshots = false;
+    Rasterizer reference_rasterizer;
+    (void)reference_rasterizer.forward(m, c, options);
+    c.cx += .5F;
+    const auto reference = reference_rasterizer.forward(m, c, options);
+    const auto reference_grad =
+        reference_rasterizer.backward(m, reference, grad_color, grad_alpha, {}, {});
+
+    options.compact_pixel_snapshots = true;
+    options.snapshot_compaction_threshold = 0;
+    Rasterizer compact_rasterizer;
+    auto first_camera = c;
+    first_camera.cx -= .5F;
+    (void)compact_rasterizer.forward(m, first_camera, options);
+    const auto compact = compact_rasterizer.forward(m, c, options);
+    const auto compact_grad = compact_rasterizer.backward(m, compact, grad_color, grad_alpha, {}, {});
+    require(compact.rendered_instances > 32 &&
+                compact.rendered_instances == reference.rendered_instances,
+            "Snapshot compaction changed the tile draw list");
+    require(compact.color.to_vector() == reference.color.to_vector() &&
+                compact.alpha.to_vector() == reference.alpha.to_vector() &&
+                compact.visibility.to_vector() == reference.visibility.to_vector() &&
+                compact.radii.to_vector_int() == reference.radii.to_vector_int(),
+            "Snapshot compaction changed RGB, alpha, visibility, or radii");
+    const auto check_gradient = [](const Tensor& actual, const Tensor& expected) {
+        const auto a = actual.to_vector();
+        const auto b = expected.to_vector();
+        require(a.size() == b.size(), "Snapshot compaction changed a gradient shape");
+        for (std::size_t i = 0; i < a.size(); ++i)
+            require(std::abs(a[i] - b[i]) <= 2e-5F * (1.F + std::abs(b[i])),
+                    "Snapshot compaction changed a backward gradient");
+    };
+    check_gradient(compact_grad.means, reference_grad.means);
+    check_gradient(compact_grad.sh, reference_grad.sh);
+    check_gradient(compact_grad.log_scales, reference_grad.log_scales);
+    check_gradient(compact_grad.quaternions, reference_grad.quaternions);
+    check_gradient(compact_grad.opacity_logits, reference_grad.opacity_logits);
+    check_gradient(compact_grad.refine_weight, reference_grad.refine_weight);
+}
+
 void zero_depth_query_gradient_test() {
     using photara_tensor::TensorShape;
     auto m = model(1);
@@ -416,6 +474,7 @@ int main() {
     std::thread worker([&] {
         try {
             masked_depth_query_test();
+            compact_rgb_snapshots_test();
             zero_depth_query_gradient_test();
             points_test();
             noise_test();

@@ -103,6 +103,9 @@ struct SplatSettings {
     // 3DGUT training supports appearance objectives (RGB and alpha).
     // Geometry attachments are available for inference only.
     SplatPrimitive primitive = SplatPrimitive::gaussian_3dgs;
+    // RGB 3DGS sizes large snapshot buffers from actual tile ranges.
+    // VK_WHOLE_SIZE keeps the conservative instance-capacity bound.
+    VkDeviceSize snapshot_compaction_threshold = 512ULL * 1024 * 1024;
 };
 
 // Channel-major images: color and normal are [3, H, W], alpha and median depth are [H, W].
