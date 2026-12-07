@@ -926,12 +926,15 @@ GaussianModel Trainer::train_impl(
                 throw std::invalid_argument("Splat subject-only training requires a matching mask "
                                             "file or source alpha channel for every selected view");
     }
-    std::mt19937 random(options_.seed);
+    // Refinement draws a variable number of samples as the model grows.
+    // Keep those draws independent of the camera order for a given seed.
+    std::mt19937 camera_random(options_.seed);
+    std::mt19937 training_random(options_.seed);
     // Densification samples replacement and growth parents on the device, so
     // the device generator has to follow the training seed as well.
     photara_tensor::Tensor::manual_seed(options_.seed);
     std::vector<std::size_t> shuffled_views = view_indices;
-    std::shuffle(shuffled_views.begin(), shuffled_views.end(), random);
+    std::shuffle(shuffled_views.begin(), shuffled_views.end(), camera_random);
     std::size_t shuffled_view_cursor = 0;
     view_cache.set_epoch_plan(&shuffled_views, shuffled_view_cursor);
     const std::size_t initial_prefetch_end =
@@ -1371,7 +1374,7 @@ GaussianModel Trainer::train_impl(
             // every training view is prepared once before any is revisited.
             // Continuing a partial old-scale epoch can leave its earlier views
             // cold until late in the next shuffled epoch (nearly two passes).
-            std::shuffle(shuffled_views.begin(), shuffled_views.end(), random);
+            std::shuffle(shuffled_views.begin(), shuffled_views.end(), camera_random);
             shuffled_view_cursor = 0;
             focus_view_masks.clear();
             focus_mask_cache_bytes = 0;
@@ -1403,7 +1406,7 @@ GaussianModel Trainer::train_impl(
             (iteration == first_training_iteration || iteration == options_.iterations ||
              (options_.log_interval != 0 && iteration % options_.log_interval == 0));
         if (shuffled_view_cursor == shuffled_views.size()) {
-            std::shuffle(shuffled_views.begin(), shuffled_views.end(), random);
+            std::shuffle(shuffled_views.begin(), shuffled_views.end(), camera_random);
             shuffled_view_cursor = 0;
         }
         // Publish the order before any cache mutation: eviction keeps the views
@@ -1457,7 +1460,7 @@ GaussianModel Trainer::train_impl(
             std::uniform_real_distribution<float> background_noise(
                 -options_.background_noise_strength, options_.background_noise_strength);
             for (float& channel : raster_options.background)
-                channel = std::clamp(background_noise(random), 0.F, 1.F);
+                channel = std::clamp(background_noise(training_random), 0.F, 1.F);
         }
         configure_rasterization(raster_options, options_);
         raster_options.scale_modifier = options_.scale_modifier;
@@ -1491,7 +1494,7 @@ GaussianModel Trainer::train_impl(
         if (multi_view_eligible) {
             const auto& candidates = multi_view_neighbours[view_index];
             std::uniform_int_distribution<std::size_t> select_neighbour(0, candidates.size() - 1);
-            multi_view_neighbour_index = candidates[select_neighbour(random)];
+            multi_view_neighbour_index = candidates[select_neighbour(training_random)];
         }
         // One flag drives the render channels and the matching loss-gradient
         // tensors: when it is false the depth/normal images, their gradients
@@ -2066,7 +2069,7 @@ GaussianModel Trainer::train_impl(
             latest_refinement = refine::refine_gaussians(
                 model, densification_stats, iteration,
                 adc_plus ? refinement_geometry.maximum_extent : scene_extent,
-                adc_plus ? refinement_geometry.center : scene_center, options_, random,
+                adc_plus ? refinement_geometry.center : scene_center, options_, training_random,
                 adam_states);
             refinement_happened = refine::is_refinement_iteration(iteration, options_);
             if (refinement_happened && focus_bounds.valid) {
