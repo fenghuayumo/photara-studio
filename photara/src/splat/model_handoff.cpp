@@ -62,12 +62,7 @@ ModelHandoff::ModelHandoff(const GaussianModel& model, const std::filesystem::pa
     const auto bytes = kHeader + count *
                                      (11U + bases * 3U + (normals ? 4U : 0U) + (filter ? 1U : 0U)) *
                                      sizeof(float);
-    const auto token = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-#ifdef _WIN32
-    impl_->name = "Local\\Photara.model." + std::to_string(GetCurrentProcessId()) + "." + token;
-#else
-    impl_->name = "/photara_model_" + std::to_string(getpid()) + "_" + token;
-#endif
+    impl_->name = io::detail::handoff_mapping_name("model");
     impl_->ready = ready;
     impl_->mapping.open(impl_->name, bytes, true);
     auto* cursor = static_cast<std::uint8_t*>(impl_->mapping.data);

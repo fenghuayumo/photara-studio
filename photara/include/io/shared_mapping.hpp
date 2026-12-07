@@ -1,5 +1,9 @@
 #pragma once
 
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <filesystem>
 #include <cmath>
@@ -8,6 +12,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 
 #ifdef _WIN32
@@ -18,11 +23,33 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#if !defined(__APPLE__)
 #include <sys/statvfs.h>
+#endif
 #include <unistd.h>
 #endif
 
 namespace photara::io::detail {
+
+inline std::string handoff_mapping_name(const char* kind) {
+#if defined(__APPLE__)
+    // Darwin limits POSIX shared-memory names to 31 bytes.
+    static std::atomic<std::uint64_t> next_token{static_cast<std::uint64_t>(
+        std::chrono::steady_clock::now().time_since_epoch().count())};
+    const auto token = next_token.fetch_add(1, std::memory_order_relaxed);
+    char name[31];
+    std::snprintf(name, sizeof(name), "/p%.4s%08x%016llx", kind,
+        static_cast<unsigned>(getpid()), static_cast<unsigned long long>(token));
+    return name;
+#else
+    const auto token = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+#ifdef _WIN32
+    return std::string("Local\\Photara.") + kind + "." + std::to_string(GetCurrentProcessId()) + "." + token;
+#else
+    return std::string("/photara_") + kind + "_" + std::to_string(getpid()) + "_" + token;
+#endif
+#endif
+}
 
 inline std::filesystem::path ack_path(std::filesystem::path path) {
     path += ".ack";
@@ -63,15 +90,19 @@ struct Mapping {
         data = MapViewOfFile(handle, create ? FILE_MAP_WRITE : FILE_MAP_READ, 0, 0, bytes);
 #else
         handle = shm_open(name.c_str(), create ? O_CREAT | O_EXCL | O_RDWR : O_RDONLY, 0600);
-        if (handle < 0) throw std::runtime_error("Cannot open handoff shared memory");
+        if (handle < 0)
+            throw std::system_error(errno, std::generic_category(), "Cannot open handoff shared memory");
         if (create) {
             owned_name = name;
+#if !defined(__APPLE__)
             struct statvfs available{};
             if (fstatvfs(handle, &available) != 0 ||
                 bytes > static_cast<std::uint64_t>(available.f_bavail) * available.f_frsize)
                 throw std::runtime_error("Insufficient shared-memory capacity for payload");
+#endif
+            // Darwin's POSIX shared-memory descriptors do not support fstatvfs.
             if (ftruncate(handle, static_cast<off_t>(bytes)) != 0)
-                throw std::runtime_error("Cannot size handoff shared memory");
+                throw std::system_error(errno, std::generic_category(), "Cannot size handoff shared memory");
         } else {
             struct stat info{};
             if (fstat(handle, &info) != 0 || info.st_size < 0 ||

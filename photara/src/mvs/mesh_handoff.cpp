@@ -39,12 +39,7 @@ MeshHandoff::MeshHandoff(const Mesh& mesh, const std::filesystem::path& ready)
     const std::uint32_t flags = (!mesh.normals.empty() ? 1U : 0U) | (!mesh.colors.empty() ? 2U : 0U);
     const std::size_t bytes = kHeader + vertices * (12ULL + ((flags & 1U) ? 12ULL : 0ULL) +
         ((flags & 2U) ? 12ULL : 0ULL)) + faces * 12ULL;
-    const auto token = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-#ifdef _WIN32
-    impl_->name = "Local\\Photara.mesh." + std::to_string(GetCurrentProcessId()) + "." + token;
-#else
-    impl_->name = "/photara_mesh_" + std::to_string(getpid()) + "_" + token;
-#endif
+    impl_->name = io::detail::handoff_mapping_name("mesh");
     impl_->ready = ready;
     impl_->mapping.open(impl_->name, bytes, true);
     auto* cursor = static_cast<std::uint8_t*>(impl_->mapping.data);

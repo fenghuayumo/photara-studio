@@ -1012,16 +1012,10 @@ bool save_project_to_path(App& app, const std::filesystem::path& path) {
                     photara::splat::encode_gaussians(load_export_model(app, photara_tensor::Device::CPU)));
             } else archive.erase_chunk(photara::project::ChunkType::gaussians);
         } else if (!splat.empty()) {
-            try {
-                const photara::splat::GaussianModel model =
-                    gaussian_models_managed(app)
-                        ? load_export_model(app, photara_tensor::Device::CUDA)
-                        : photara::splat::load_gaussians(splat);
-                archive.set_chunk(
-                    photara::project::ChunkType::gaussians,
-                    photara::splat::encode_gaussians(model));
-            } catch (...) {
-            }
+            const auto model = photara::splat::load_gaussians(splat, photara_tensor::Device::CPU);
+            archive.set_chunk(
+                photara::project::ChunkType::gaussians,
+                photara::splat::encode_gaussians(model));
         }
         std::vector<std::vector<std::uint8_t>> sources;
         if (!save_progress_model && gaussian_models_managed(app)) {
@@ -3257,6 +3251,8 @@ void apply_opened_project(App& app) {
 
         refresh_artifacts(app);
         mark_project_saved(app);
+        if (archive.has(photara::project::ChunkType::gaussians))
+            app.view_mode = VisualizationMode::splat;
         if (app.training_checkpoint_info) {
             const auto& bounds = app.training_checkpoint_info->focus_bounds;
             if (bounds.valid && bounds.axes.isApprox(photara::mvs::Mat3f::Identity(), 1e-6F)) {

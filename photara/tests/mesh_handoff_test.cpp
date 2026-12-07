@@ -126,11 +126,7 @@ int main(int argc, char** argv) {
             if (variant == 5) { const std::uint32_t v = 99; std::memcpy(bytes.data(), &v, 4); }
             if (variant == 6) bytes.push_back(0);
             photara::io::detail::Mapping mapping;
-#ifdef _WIN32
-            const auto name = "Local\\Photara.mesh.test." + std::to_string(GetCurrentProcessId());
-#else
-            const auto name = "/photara_mesh_test_" + std::to_string(getpid());
-#endif
+            const auto name = photara::io::detail::handoff_mapping_name("test");
             mapping.open(name, bytes.size(), true);
             std::memcpy(mapping.data, bytes.data(), bytes.size());
             photara::io::detail::publish_text(malformed,
