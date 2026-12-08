@@ -39,6 +39,12 @@ UninstallDisplayIcon={app}\photara_studio.exe
 
 [Files]
 Source: "{#MySourceDir}\*"; DestDir: "{app}"; Excludes: "*.bin,*.bin.*,*.ggml,*.ggml.*,*.gguf,*.gguf.*,*.safetensors,*.safetensors.*,*.onnx,*.onnx.*,*.pt,*.pt.*,*.pth,*.pth.*,*.ckpt,*.ckpt.*,*.tflite,*.tflite.*,*.agreement,*.agreement.*,*.verified,*.verified.*,*license-accepted*,*licence-accepted*,pytorch_model*.bin,*.bin.*,grounding-dino-vocab.txt,Models\*,models\*,model-agreements\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef MyIncludeAgentControl
+Source: "{#MySourceDir}\skills\photara-studio\*"; DestDir: "{code:CodexSkillDir}\photara-studio"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\photara-ctl.exe"; ValueType: string; ValueData: "{app}\photara-ctl.exe"; Flags: uninsdeletevalue uninsdeletekeyifempty
+#endif
 
 [Icons]
 Name: "{autoprograms}\Photara Studio"; Filename: "{app}\photara_studio.exe"; WorkingDir: "{app}"
@@ -49,3 +55,14 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 
 [Run]
 Filename: "{app}\photara_studio.exe"; Description: "Launch Photara Studio"; Flags: nowait postinstall skipifsilent
+
+#ifdef MyIncludeAgentControl
+[Code]
+function CodexSkillDir(Param: String): String;
+begin
+  if IsAdminInstallMode then
+    Result := ExpandConstant('{commonappdata}\OpenAI\Codex\skills')
+  else
+    Result := ExpandConstant('{%USERPROFILE}\.agents\skills');
+end;
+#endif

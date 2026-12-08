@@ -9,11 +9,15 @@ Use `photara-ctl` with `--json` for every command so both successes and errors r
 
 ## Locate `photara-ctl`
 
-- Installed package (Windows): `<install-dir>/photara-ctl.exe` (next to `photara_studio.exe`)
+- Installed package (Windows): `<install-dir>/photara-ctl.exe` (next to `photara_studio.exe`). To find the path registered by Setup, read the default value under `HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\photara-ctl.exe`, then check the same key under `HKLM:` if needed.
+- Installed package (Linux): `<install-dir>/photara-ctl` (next to `photara_studio`, usually under `/opt/photara-studio` for the `.deb`)
+- Installed package (macOS): `/Applications/Photara Studio.app/Contents/MacOS/photara-ctl` (adjust the app path if it was moved)
 - Source build (Windows): `build/photara/Release/photara-ctl.exe`
 - Source build (Linux/macOS): `build/photara/photara-ctl`
 
-When `photara-ctl` sits next to `photara_studio`, `photara-ctl launch` locates Studio automatically. Otherwise pass `--studio <path>` or set `PHOTARA_STUDIO`.
+Use the quoted absolute path to the installed command when it is outside `PATH`. If the skill is linked into an agent's skill directory, follow the link to the package. From the bundled `photara-studio` skill directory, the command is at `../../photara-ctl.exe` on Windows, `../../photara-ctl` on Linux, and `../../../MacOS/photara-ctl` on macOS.
+
+The packaged `photara-ctl launch` locates its companion Studio automatically. To select a different installation, pass `--studio <path>` or set `PHOTARA_STUDIO`.
 
 ## Discover Capabilities Offline
 

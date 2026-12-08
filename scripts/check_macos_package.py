@@ -22,9 +22,13 @@ subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=T
 with tempfile.TemporaryDirectory(prefix='photara-relocation-') as tmp:
     moved = Path(tmp) / 'Moved Studio.app'
     subprocess.run(['ditto', str(app), str(moved)], check=True)
+    skill = moved / 'Contents/Resources/skills/photara-studio/SKILL.md'
+    if not skill.is_file():
+        raise RuntimeError(f'Missing bundled agent skill: {skill}')
     env = {'HOME': os.environ['HOME'], 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin',
            'DYLD_PRINT_LIBRARIES': '1'}
     for binary, args in [('photara', ['--help']), ('ffmpeg', ['-version']),
+                         ('photara-ctl', ['--json', 'describe']),
                          ('PhotaraLauncher', ['--project-transition-smoke'])]:
         result = subprocess.run([str(moved / 'Contents/MacOS' / binary), *args],
                                 env=env, cwd=tmp, capture_output=True, text=True, timeout=90)

@@ -270,8 +270,13 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $runtime 'photara_studio.exe') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $runtime 'photara.exe') -Destination $stage
 $agentControl = Join-Path $runtime 'photara-ctl.exe'
-if (Test-Path -LiteralPath $agentControl -PathType Leaf) {
+$includeAgentControl = Test-Path -LiteralPath $agentControl -PathType Leaf
+if ($includeAgentControl) {
     Copy-Item -LiteralPath $agentControl -Destination $stage
+    $skills = Join-Path $stage 'skills'
+    New-Item -ItemType Directory -Path $skills | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot '.agents\skills\photara-studio') `
+        -Destination $skills -Recurse
 }
 
 $dumpbin = Find-Dumpbin
@@ -284,7 +289,7 @@ if ($dumpbin) {
     $dependencyBinaries = @(
         (Join-Path $runtime 'photara_studio.exe'),
         (Join-Path $runtime 'photara.exe'))
-    if (Test-Path -LiteralPath $agentControl -PathType Leaf) {
+    if ($includeAgentControl) {
         $dependencyBinaries += $agentControl
     }
     $dllCount = Copy-RuntimeDependencies $dumpbin $stage $searchDirs $dependencyBinaries
@@ -334,6 +339,16 @@ themselves. Application licence acceptance does not accept model terms.
 
 See LICENSE, NOTICE, and THIRD_PARTY_NOTICES.md for distribution terms.
 "@
+if ($includeAgentControl) {
+    $readme += @'
+
+
+For agent control, point your agent to skills\photara-studio\SKILL.md in this
+directory. The companion command is photara-ctl.exe in the same directory as
+photara_studio.exe. Run the Setup installer to make the skill available
+automatically in Codex.
+'@
+}
 # WriteAllText keeps the file UTF-8 without BOM on both Windows PowerShell 5.1
 # and PowerShell 7+.
 [System.IO.File]::WriteAllText(
@@ -356,11 +371,14 @@ if (-not $NoInstaller) {
     $installerOutput = Join-Path $output 'installers'
     New-Item -ItemType Directory -Path $installerOutput -Force | Out-Null
     $iss = Join-Path $repositoryRoot 'installer\PhotaraStudio.iss'
-    & $iscc "/DMyAppVersion=$Version" `
-        "/DMySourceDir=$stage" `
-        "/DMyOutputDir=$installerOutput" `
-        "/DMySetupIconFile=$(Join-Path $repositoryRoot 'apps\icons\icon.ico')" `
-        $iss
+    $installerArgs = @(
+        "/DMyAppVersion=$Version"
+        "/DMySourceDir=$stage"
+        "/DMyOutputDir=$installerOutput"
+        "/DMySetupIconFile=$(Join-Path $repositoryRoot 'apps\icons\icon.ico')"
+    )
+    if ($includeAgentControl) { $installerArgs += '/DMyIncludeAgentControl=1' }
+    & $iscc @installerArgs $iss
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
     Write-Host "Installer: $(Join-Path $installerOutput "Photara-Studio-$Version-win64-setup.exe")"
 }

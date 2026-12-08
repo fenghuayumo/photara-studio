@@ -23,9 +23,10 @@ cmake -S . -B "$build_dir" -G Ninja "${extra_args[@]}" \
   -DPHOTARA_HNSWLIB_INCLUDE="$PHOTARA_HNSWLIB_INCLUDE" \
   -DPHOTARA_ENABLE_CUDA=OFF -DPHOTARA_ENABLE_SPLAT=ON \
   -DPHOTARA_ENABLE_VULKAN_COMPUTE=ON -DPHOTARA_BUILD_STUDIO=ON \
+  -DPHOTARA_ENABLE_AGENT_CONTROL=ON \
   -DPHOTARA_ENABLE_TEXTURE=OFF -DPHOTARA_ENABLE_USDC=OFF \
   -DPHOTARA_INFERENCE_VULKAN=OFF -DBUILD_TESTING=OFF
-cmake --build "$build_dir" --target photara_studio --parallel 8
+cmake --build "$build_dir" --target photara_studio photara_ctl --parallel 8
 python3 - "$VULKAN_SDK" "$build_dir" <<'PY'
 import pathlib, plistlib, shutil, subprocess, sys, tempfile
 base = pathlib.Path(sys.argv[2])

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bundle an existing macOS arm64 Release build and produce a relocatable DMG."""
+"""Bundle a macOS arm64 Release build and produce a DMG and an installer."""
 import argparse
 import hashlib
 import json
@@ -9,6 +9,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
@@ -118,8 +119,10 @@ def collect(source, destination, executable=False):
     return destination
 
 for name, source in [('PhotaraStudio', build / 'photara/photara_studio'),
-                     ('photara', build / 'photara/photara'), ('ffmpeg', a.ffmpeg)]:
+                     ('photara', build / 'photara/photara'),
+                     ('photara-ctl', build / 'photara/photara-ctl'), ('ffmpeg', a.ffmpeg)]:
     collect(source, binaries / name, True)
+shutil.copytree(ROOT / '.agents/skills/photara-studio', resources / 'skills/photara-studio')
 collect(sdk / 'lib/libMoltenVK.dylib', frameworks / 'libMoltenVK.dylib')
 icd = resources / 'vulkan/icd.d'
 icd.mkdir(parents=True, exist_ok=True)
@@ -193,6 +196,8 @@ readme = f'''Photara Studio {version} — macOS arm64
 
 Requires {'Apple M2 or later' if a.cpu_target == 'apple-m2' else 'Apple Silicon'} and macOS {minimum} or later.
 Drag Photara Studio.app to Applications, then open it.
+To make the Studio skill available automatically in Codex, use the separate
+Photara Studio .pkg installer from the same release.
 This build is ad-hoc signed and is not notarized by Apple. If macOS blocks
 opening it, review the source of your download, then use System Settings >
 Privacy & Security > Open Anyway to allow this specific application.
@@ -201,6 +206,10 @@ Vulkan loader, MoltenVK, FFmpeg and dynamic library dependencies are bundled.
 Optional AI model weights are downloaded separately by features that need them.
 Texture baking and USDC export are disabled in this build.
 Licenses and dependency notices are inside the app under Contents/Resources.
+
+For agent control, point your agent to Contents/Resources/skills/photara-studio/SKILL.md
+inside the app. The companion command is Contents/MacOS/photara-ctl.
+
 Project source: https://github.com/fenghuayumo/photara-studio
 '''
 (stage / 'README.txt').write_text(readme)
@@ -211,3 +220,28 @@ run('hdiutil', 'create', '-ov', '-format', 'UDZO', '-volname', 'Photara Studio',
 run('hdiutil', 'verify', dmg)
 (output / (dmg.name + '.sha256')).write_text(hashlib.sha256(dmg.read_bytes()).hexdigest() + '  ' + dmg.name + '\n')
 print(f'Created {dmg} ({dmg.stat().st_size / 1024**2:.1f} MiB); macOS >= {minimum}')
+
+# Finder copies only the app from the DMG. The installer owns the entry in
+# Codex's system skill directory and keeps the bundle at the link's target.
+pkg = output / f'Photara-Studio-{version}-macOS-arm64.pkg'
+with tempfile.TemporaryDirectory(prefix='photara-installer-') as temp:
+    work = Path(temp)
+    payload = work / 'payload'
+    app_path = Path('Applications') / app.name
+    (payload / app_path.parent).mkdir(parents=True)
+    run('ditto', app, payload / app_path)
+    codex_skills = payload / 'private/etc/codex/skills'
+    codex_skills.mkdir(parents=True)
+    (codex_skills / 'photara-studio').symlink_to(
+        Path('/') / app_path / 'Contents/Resources/skills/photara-studio')
+    components = work / 'components.plist'
+    components.write_bytes(plistlib.dumps([{
+        'RootRelativeBundlePath': str(app_path),
+        'BundleIsRelocatable': False,
+        'BundleOverwriteAction': 'upgrade',
+    }]))
+    run('pkgbuild', '--root', payload, '--component-plist', components,
+        '--identifier', 'org.photara.studio.installer', '--version', version,
+        '--install-location', '/', pkg)
+(output / (pkg.name + '.sha256')).write_text(hashlib.sha256(pkg.read_bytes()).hexdigest() + '  ' + pkg.name + '\n')
+print(f'Created {pkg} ({pkg.stat().st_size / 1024**2:.1f} MiB)')

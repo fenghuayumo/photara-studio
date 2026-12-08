@@ -219,11 +219,17 @@ both a portable ZIP and an Inno Setup installer. See
 [`docs/PACKAGING_WINDOWS.md`](PACKAGING_WINDOWS.md) for prerequisites and
 the release command.
 
-### macOS arm64 DMG
+### macOS arm64 packages
 
 #### Install the macOS release
 
-The DMG requires a Mac with an **Apple M2 or newer chip** and **macOS 27.0 or later**.
+The packages require a Mac with an **Apple M2 or newer chip** and **macOS 27.0 or later**.
+
+For automatic discovery of the Studio skill in Codex, download and open the
+`macOS-arm64.pkg` installer from the
+[latest GitHub Release](https://github.com/fenghuayumo/photara-studio/releases/latest).
+It installs the app in `/Applications` and registers `$photara-studio` in the
+machine-wide Codex skills directory. Use the DMG for drag-and-drop installation.
 
 1. Download the `macOS-arm64.dmg` asset from the
    [latest GitHub Release](https://github.com/fenghuayumo/photara-studio/releases/latest).
@@ -236,7 +242,7 @@ the download came from the project's GitHub Release. Then open **System Settings
 Privacy & Security**, click **Open Anyway** for Photara Studio, and confirm.
 See [Apple's Gatekeeper instructions](https://support.apple.com/102445).
 
-#### Build the DMG
+#### Build the macOS packages
 
 Follow the [macOS Vulkan Release](#macos-vulkan-release) steps first. On the
 packaging machine, use Python 3.9+ and an arm64 FFmpeg executable. Keep
@@ -255,7 +261,8 @@ If you built with `PHOTARA_BUILD_DIR`, pass `--build-dir "$PHOTARA_BUILD_DIR"`
 to the packager.
 
 Outputs are in `build/release/`: `Photara-Studio-<version>-macOS-arm64.dmg`,
-its SHA-256 checksum, and a dependency manifest. To verify the image and open it:
+`Photara-Studio-<version>-macOS-arm64.pkg`, their SHA-256 checksums, and a
+dependency manifest. To verify the image and open it:
 
 ```sh
 version=$(cat VERSION)

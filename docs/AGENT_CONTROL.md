@@ -97,7 +97,30 @@ Callers should use the actual `capabilities` and `actions` to choose the next st
 
 ### 1.4 Input, Training, Inspection and Export
 
-For shell-based coding agents (**Codex**, **dsh**, **Claude Code**, or scripts), use `photara-ctl --json launch` to start Studio detached (without holding stdout/stderr pipes open), inject allowed output roots, wait until `/v1/health` is ready, and return the instance PID. A ready-to-use agent skill is also provided at [.agents/skills/photara-studio/SKILL.md](../.agents/skills/photara-studio/SKILL.md).
+For shell-based coding agents (**Codex**, **dsh**, **Claude Code**, or scripts), use `photara-ctl --json launch` to start Studio detached (without holding stdout/stderr pipes open), inject allowed output roots, wait until `/v1/health` is ready, and return the instance PID.
+
+### Use the skill from an installed package
+
+Studio packages built with agent control include `photara-ctl` and a skill that
+an agent can read directly. Paths are relative to the install directory or app bundle.
+
+| Package | Skill | Companion command |
+| --- | --- | --- |
+| Windows installer or ZIP | `skills/photara-studio/SKILL.md` | `photara-ctl.exe` |
+| Linux `.deb` or tarball | `skills/photara-studio/SKILL.md` | `photara-ctl` |
+| macOS `.app` | `Contents/Resources/skills/photara-studio/SKILL.md` | `Contents/MacOS/photara-ctl` |
+
+The Windows Setup installer, Linux `.deb`, and macOS `.pkg` register
+`$photara-studio` for Codex automatically. Start a new Codex session after
+installation. A Windows installation for the current user uses that user's skill
+directory. A Windows installation for all users and the Linux and macOS
+installers use the machine-wide skill directory.
+
+With a portable ZIP, tarball, or the drag-and-drop macOS DMG, give your agent
+the full path to the bundled `SKILL.md`.
+
+When working in a source checkout, Codex can also discover the
+[repository copy](../.agents/skills/photara-studio/SKILL.md).
 
 ```powershell
 $ctl = (Resolve-Path './build/photara/Release/photara-ctl.exe').Path

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Packages the Release build into a portable Linux directory and tarball.
 # Runtime libraries are collected automatically by walking the dynamic
-# dependency table (ldd) of photara_studio / photara, mirroring
+# dependency tables of the bundled executables, mirroring
 # package_windows.ps1. Libraries provided by the C library, the GPU driver,
 # or the CUDA driver are never bundled; README.txt documents the end-user
 # requirements instead.
@@ -192,6 +192,11 @@ mkdir -p "$stage/lib"
 echo "Staging binaries into $stage"
 cp "$runtime_dir/photara_studio" "$stage"
 if (( include_cli )); then cp "$runtime_dir/photara" "$stage"; fi
+if [[ -x "$runtime_dir/photara-ctl" ]]; then
+    cp "$runtime_dir/photara-ctl" "$stage"
+    mkdir -p "$stage/skills"
+    cp -R "$repository_root/.agents/skills/photara-studio" "$stage/skills/"
+fi
 if [[ -f "$runtime_dir/icon.png" ]]; then cp "$runtime_dir/icon.png" "$stage"; fi
 
 # Search path for ldd: the CMake output directory plus the CUDA runtime
@@ -204,6 +209,7 @@ echo "CUDA runtime directories: ${cuda_dirs[*]:-none}"
 
 roots=("$runtime_dir/photara_studio")
 (( include_cli )) && roots+=("$runtime_dir/photara")
+[[ ! -x "$stage/photara-ctl" ]] || roots+=("$runtime_dir/photara-ctl")
 if ! collect_dependencies "${roots[@]}"; then
     echo "ldd reported dependencies that are neither bundled nor system libraries." >&2
     exit 1
@@ -238,6 +244,7 @@ fi
 # relocation of the extracted directory.
 patchelf --set-rpath '$ORIGIN/lib' "$stage/photara_studio"
 if (( include_cli )); then patchelf --set-rpath '$ORIGIN/lib' "$stage/photara"; fi
+if [[ -x "$stage/photara-ctl" ]]; then patchelf --set-rpath '$ORIGIN/lib' "$stage/photara-ctl"; fi
 # Static ffmpeg builds have no DT_NEEDED entries and no .dynamic section;
 # only dynamic binaries need a rewritten runpath.
 if file "$stage/ffmpeg" | grep -q "dynamically linked"; then
@@ -291,6 +298,16 @@ themselves. Application licence acceptance does not accept model terms.
 See LICENSE, NOTICE, and THIRD_PARTY_NOTICES.md for distribution terms.
 EOF
 
+if [[ -x "$stage/photara-ctl" ]]; then
+    cat >> "$stage/README.txt" <<'EOF'
+
+For agent control, point your agent to skills/photara-studio/SKILL.md in this
+directory. The companion command is photara-ctl in the same directory as
+photara_studio. Install the .deb to make the skill available automatically
+in Codex.
+EOF
+fi
+
 bash "$script_dir/assert_no_bundled_models.sh" "$stage"
 
 package="$output_root/Photara-Studio-$version-linux64.tar.gz"
@@ -301,7 +318,7 @@ echo "Portable package: $package"
 
 # Build the .deb installer from the portable directory, mirroring the Inno
 # Setup step in package_windows.ps1. Everything installs under
-# /opt/photara-studio with desktop-entry and CLI symlinks.
+# /opt/photara-studio with desktop, CLI and Codex skill entries.
 if (( build_deb )); then
     if ! command -v dpkg-deb >/dev/null 2>&1; then
         echo "dpkg-deb was not found; skipping the .deb package (use a Debian-based build host or --no-deb)." >&2
@@ -318,6 +335,11 @@ if (( build_deb )); then
         ln -s /opt/photara-studio/photara_studio.sh "$deb_root/usr/bin/photara-studio"
         if (( include_cli )); then
             ln -s /opt/photara-studio/photara "$deb_root/usr/bin/photara"
+        fi
+        if [[ -x "$install_dir/photara-ctl" ]]; then
+            ln -s /opt/photara-studio/photara-ctl "$deb_root/usr/bin/photara-ctl"
+            mkdir -p "$deb_root/etc/codex/skills"
+            ln -s /opt/photara-studio/skills/photara-studio "$deb_root/etc/codex/skills/photara-studio"
         fi
         cp "$repository_root/apps/icons/icon.png" \
             "$deb_root/usr/share/icons/hicolor/256x256/apps/photara-studio.png"

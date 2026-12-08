@@ -341,11 +341,15 @@ std::filesystem::path resolve_studio_executable(const std::string& explicit_path
         if (std::filesystem::is_regular_file(candidate, error))
             return std::filesystem::weakly_canonical(candidate, error);
     }
-    const auto self = current_executable_path();
+    const auto self = std::filesystem::canonical(current_executable_path(), error);
     if (!self.empty()) {
 #if defined(_WIN32)
         const std::filesystem::path sibling = self.parent_path() / "photara_studio.exe";
 #else
+#if defined(__APPLE__)
+        const auto launcher = self.parent_path() / "PhotaraLauncher";
+        if (std::filesystem::is_regular_file(launcher, error)) return launcher;
+#endif
         const std::filesystem::path sibling = self.parent_path() / "photara_studio";
 #endif
         if (std::filesystem::is_regular_file(sibling, error))
