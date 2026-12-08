@@ -144,6 +144,34 @@ class CliContracts(unittest.TestCase):
         self.assertEqual(request['method'], 'studio.params.patch')
         self.assertEqual(request['if_revision'], 7)
 
+    def test_invalid_global_integer_options_fail_fast(self):
+        for bad_args in (
+            ['--json', '--if-revision', 'abc', 'params', 'set', 'iterations=10'],
+            ['--json', '--if-revision', '-1', 'params', 'set', 'iterations=10'],
+            ['--json', '--pid', '0', 'doctor'],
+            ['--json', '--pid', 'notanumber', 'doctor'],
+        ):
+            with self.subTest(args=bad_args):
+                proc = subprocess.run(
+                    [CLI, *bad_args],
+                    capture_output=True, text=True, encoding='utf-8', timeout=10)
+                self.assertEqual(proc.returncode, 4)
+                body = json.loads(proc.stdout)
+                self.assertFalse(body['ok'])
+                self.assertEqual(body['error']['code'], 'INVALID_REQUEST')
+
+    def test_quoted_string_values_preserve_string_type(self):
+        code, _ = self.run_cli(
+            ['params', 'set', 'sam_text="true"', 'sam_negative_text="123"', 'strategy=igs'],
+            lambda _: {'ok': True, 'changed': ['sam_text', 'sam_negative_text', 'strategy']})
+        self.assertEqual(code, 0)
+        patch_obj = self.server.requests[-1]['params']['patch']
+        self.assertEqual(patch_obj['sam_text'], 'true')
+        self.assertIsInstance(patch_obj['sam_text'], str)
+        self.assertEqual(patch_obj['sam_negative_text'], '123')
+        self.assertIsInstance(patch_obj['sam_negative_text'], str)
+        self.assertEqual(patch_obj['strategy'], 'igs')
+
     def test_describe_offline(self):
         process = subprocess.run(
             [CLI, '--json', 'describe'],

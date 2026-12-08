@@ -218,15 +218,15 @@ The MCP bridge uses Python 3.10+ and the official MCP SDK `mcp>=1.28,<2`. It inv
 See [tools/photara_mcp/README.md](../tools/photara_mcp/README.md) for setup and startup.
 Set `PHOTARA_CTL` to the CLI executable and `PHOTARA_STUDIO_PID` to pin the instance. Stdio is reserved for MCP messages.
 
-Available tools cover state, parameter updates, job start/control/wait, capture, quality checks, editing, export,
-and `studio_recipe_start` / `studio_recipe_advance`. MCP tools expose a subset of the native CLI commands and options.
+Available tools cover instance lifecycle (`studio_instances`, `studio_launch`, `studio_quit`), state/schema/logs/quality inspection, project open/set-source/set-dataset/save, parameter and view patches, job start/control/wait, capture, editing, model/mesh export, and recipe lifecycle (`studio_recipe_start`, `studio_recipe_advance`, `studio_recipe_status`, `studio_recipe_cancel`). Write tools accept optional `request_id` (preserved in error details for idempotent retries) and `if_revision`.
 
 The current recipe flow is:
 
-1. `start(iterations)` checks busy state and active recipes, updates the iteration count, records the session and project, and returns a `run_id`.
-2. The client repeatedly calls `advance(run_id)` to start or observe align, then start or observe train.
-3. A change to the session or project snapshot marks the recipe as failed.
-4. After both stages succeed, quality checks run. All checks passing produces `succeeded`; missing or failing metrics produce `needs_review`.
+1. `start(iterations, skip_align_if_ready=True, include_dense=False, include_texture=False)` checks busy state and active recipes, updates the iteration count, records `session_id` and stable project input identity (`path`, `images`, `dataset`, ignoring volatile flags like `dirty`), and returns a `run_id`. External datasets and scenes with existing alignment automatically skip `align`.
+2. The client repeatedly calls `advance(run_id)` to start or observe each stage (`align` → `train` → optional `dense` → optional `texture`).
+3. A change to the session or stable project input identity marks the recipe as failed.
+4. After all stages succeed, quality checks run. All checks passing produces `succeeded`; missing or failing metrics produce `needs_review`.
+5. Finished runs are evicted automatically beyond the 128-entry history limit; setting `PHOTARA_MCP_RECIPE_STATE` persists recipe plans across bridge restarts.
 
 Default native quality thresholds are registered-image ratio ≥ 0.8, mean reprojection error ≤ 2 px and training loss ≤ 0.1.
 RPC parameters `min_registered_ratio`, `max_mean_reprojection` and `max_training_loss` override these thresholds.
@@ -244,26 +244,22 @@ These limitations are established from the current source; they are not a record
 | Limited dry-run coverage | Action availability does not guarantee that files, GPU, dependencies and resources will satisfy actual startup requirements |
 | Capture depends on an existing preview | No independent offscreen-rendering guarantee; capture is unavailable without preview pixels |
 | Asynchronous export op_id | Background `splat_export` now emits `export.started`/`export.finished` events and supports CLI `--wait`, though it does not yet allocate a unified job `op_id` |
-| Limited recipe input branches | The fixed align → train sequence does not skip align for external datasets or existing alignment, and has no mesh/texture/export stages |
-| No recipe persistence or automatic advancement | Up to 128 plans are retained without eviction; clients must keep calling advance; bridge restart loses plans while started Studio jobs require separate tracking |
-| Full project snapshot comparison in recipes | Equality checks include the entire project object, including dirty state; normal state changes may prematurely fail a plan |
-| Limited MCP write recovery | Each mutation call generates a new request ID, with no tool parameter for retrying a failed call using its original ID |
 | Limited quality metrics | Training metrics may be unknown after reopening a project; no perceptual quality score, unified resource preflight or automatic recovery strategy |
 
 ## 3. Follow-up Work
 
 These items remain open, ordered by gaps in the current workflow.
 
-- [ ] Fix recipe input identification: compare stable project/input identities so dirty-state changes do not interrupt execution.
-- [ ] Add recipe branches for external datasets and existing alignment, with regression coverage.
-- [ ] Preserve request ID, client and session in MCP error results, and provide a recovery path for the same write request.
-- [ ] Unify overwrite policies and completion reporting across save, capture, model export and mesh export; provide explicit tracking for asynchronous exports.
-- [ ] Define expired/gapped event cursor behavior and support full state resynchronization.
-- [ ] Add coordination between writers, conditional writes, permission tiers and persistent command auditing.
+- [x] Fix recipe input identification: compare stable project/input identities so dirty-state changes do not interrupt execution.
+- [x] Add recipe branches for external datasets and existing alignment, with regression coverage.
+- [x] Preserve request ID, client and session in MCP error results, and provide a recovery path for the same write request.
+- [x] Unify overwrite policies and completion reporting across save, capture, model export and mesh export; provide explicit tracking for asynchronous exports.
+- [x] Define expired/gapped event cursor behavior and support full state resynchronization.
+- [ ] Add multi-writer leases and observe/edit/execute permission tiers (conditional writes `if_revision` and opt-in JSONL command auditing are implemented).
 - [ ] Extend resource/dependency preflight to distinguish action availability from actual execution readiness.
-- [ ] Complete recipe lifecycle support: cancellation, history eviction, persistence and reassociation after bridge restart.
+- [x] Complete recipe lifecycle support: cancellation, history eviction, persistence and reassociation after bridge restart.
 - [ ] Extend quality metrics and mesh/texture/export workflows while preserving review requirements for unknown metrics.
-- [ ] Add integration coverage for slow connections, instance contention, restart/reconnection, capture availability and asynchronous exports.
+- [ ] Add integration coverage for instance contention, restart/reconnection, capture availability and asynchronous exports (slow-connection concurrency is covered in `agent_control_smoke.py`).
 
 ## 4. Verification
 

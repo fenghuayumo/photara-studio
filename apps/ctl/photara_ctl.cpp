@@ -70,6 +70,7 @@ struct Options {
     std::string request_id;
     long long pid{};
     std::optional<std::uint64_t> if_revision;
+    std::string parse_error;
     std::vector<std::string> args;
 };
 
@@ -250,6 +251,13 @@ json parse_value(const std::string& text) {
             return std::stoll(text);
         } catch (...) {
             return std::stod(text);
+        }
+    }
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+        try {
+            const json parsed = json::parse(text);
+            if (parsed.is_string()) return parsed;
+        } catch (...) {
         }
     }
     if (!text.empty() && text.front() == '[') {
@@ -844,15 +852,34 @@ Options parse_options(const int argc, char** argv) {
         } else if (argument == "--request-id") {
             options.request_id = next();
         } else if (argument == "--pid") {
+            const std::string raw = next();
             try {
-                options.pid = std::stoll(next());
-                pid_set = true;
+                std::size_t used = 0;
+                const long long parsed = std::stoll(raw, &used);
+                if (raw.empty() || used != raw.size() || parsed <= 0)
+                    options.parse_error = "--pid must be a positive integer";
+                else {
+                    options.pid = parsed;
+                    pid_set = true;
+                }
             } catch (...) {
+                options.parse_error = "--pid must be a positive integer";
             }
         } else if (argument == "--if-revision") {
-            try {
-                options.if_revision = std::stoull(next());
-            } catch (...) {
+            const std::string raw = next();
+            if (raw.empty() || raw.front() == '-') {
+                options.parse_error = "--if-revision must be a non-negative integer";
+            } else {
+                try {
+                    std::size_t used = 0;
+                    const std::uint64_t parsed = std::stoull(raw, &used);
+                    if (used != raw.size())
+                        options.parse_error = "--if-revision must be a non-negative integer";
+                    else
+                        options.if_revision = parsed;
+                } catch (...) {
+                    options.parse_error = "--if-revision must be a non-negative integer";
+                }
             }
         } else {
             options.args.push_back(argument);
@@ -1386,6 +1413,9 @@ int main(const int argc, char** argv) {
     }
 #endif
     const Options options = parse_options(argc, argv);
+    if (!options.parse_error.empty()) {
+        return emit_error(options, "INVALID_REQUEST", options.parse_error, k_exit_usage);
+    }
     if (options.args.empty() || options.args[0] == "help" ||
         options.args[0] == "--help" || options.args[0] == "-h") {
         if (options.args.empty() && options.json_output) {

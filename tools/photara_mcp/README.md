@@ -1,49 +1,73 @@
-# Photara MCP bridge
+# Photara MCP Bridge
+
+Stdio MCP server exposing Photara Studio's native control plane to MCP-compatible coding agents (**Codex CLI**, **Claude Code**, **Antigravity**, etc.).
 
 Requires Python 3.10+ and the native `photara-ctl` built with Studio.
 The bridge pins the official MCP SDK v1 compatibility line (`mcp>=1.28,<2`).
-Business operations use the native CLI and the existing Studio control API.
+All business operations execute through `photara-ctl` and Studio's loopback control API.
+
+## Setup
 
 ```powershell
 python -m venv .venv
 .venv/Scripts/python -m pip install -r tools/photara_mcp/requirements.txt
-$env:PHOTARA_CTL = 'D:/path/to/photara-ctl.exe'
-$env:PHOTARA_STUDIO_PID = '12345'
-.venv/Scripts/python tools/photara_mcp/server.py
 ```
 
-Start Studio with `--enable-agent-control`. Set `PHOTARA_STUDIO_PID` to pin
-the intended instance. Configure an MCP host to launch the Python executable
-with the absolute server.py path as its argument and these environment values.
-The stdio stream is reserved for MCP protocol messages.
+Optional environment variables:
 
-Tools cover state, parameters, task start/control/wait, capture, edit,
-model/mesh export, quality metrics and a reconstruction recipe.
-`studio_recipe_start` prepares a plan for the currently selected input;
-call `studio_recipe_advance` repeatedly until its status is terminal.
-Each advance starts or observes at most one stage. Plans run align then train,
-and end with quality checks. Missing metrics produce `needs_review`.
-The bridge keeps plans in memory; restarting it loses recipe tracking,
-while a Studio job already started continues running. Use its `op_id` to inspect it.
-Do not launch another recipe or change the project during an active plan.
+- `PHOTARA_CTL`: path to `photara-ctl` (auto-discovered from `build/photara/Release/photara-ctl(.exe)` or `PATH` if omitted)
+- `PHOTARA_STUDIO_PID`: pin an already-running Studio PID (or call `studio_launch` to launch/reuse and auto-pin)
+- `PHOTARA_MCP_RECIPE_STATE`: optional JSON file path to persist reconstruction recipe runs across bridge restarts
 
-Quality thresholds currently default to registration ratio >= 0.8,
-mean reprojection <= 2 pixels and training loss <= 0.1. These are diagnostic
-defaults, not universal quality guarantees. Native `studio.inspect.quality`
-accepts explicit thresholds. Measurements come from the loaded scene and latest
-training monitor, so exported/reopened projects can have unknown training metrics.
+## Register with Codex CLI
 
-CLI equivalents:
-
-```text
-photara-ctl edit select_all
-photara-ctl edit delete_selected
-photara-ctl edit undo
-photara-ctl edit redo
-photara-ctl export mesh --out D:/project/mesh.glb --format glb --include-texture
-photara-ctl quality
+```powershell
+codex mcp add photara `
+  --env PHOTARA_CTL=D:/ProgramCode/C++/photara-studio/build/photara/Release/photara-ctl.exe `
+  -- D:/ProgramCode/C++/photara-studio/.venv/Scripts/python.exe `
+     D:/ProgramCode/C++/photara-studio/tools/photara_mcp/server.py
 ```
 
-Editing requires a fully loaded splat viewport. Selection and deletion share
-the UI undo stack. Mesh export supports PLY/OBJ geometry and GLB with optional
-texture. Textured OBJ sidecar export remains a UI operation.
+## Generic MCP Client Configuration (JSON)
+
+```json
+{
+  "mcpServers": {
+    "photara": {
+      "command": "D:/ProgramCode/C++/photara-studio/.venv/Scripts/python.exe",
+      "args": ["D:/ProgramCode/C++/photara-studio/tools/photara_mcp/server.py"],
+      "env": {
+        "PHOTARA_CTL": "D:/ProgramCode/C++/photara-studio/build/photara/Release/photara-ctl.exe"
+      }
+    }
+  }
+}
+```
+
+Stdio is reserved exclusively for MCP protocol messages.
+
+## Available Tools
+
+| Category | Tools |
+|---|---|
+| Instance lifecycle | `studio_instances`, `studio_launch`, `studio_quit` |
+| Inspection | `studio_get_state`, `studio_get_schema`, `studio_get_logs`, `studio_quality` |
+| Project & inputs | `studio_project_open`, `studio_project_set_source`, `studio_project_set_dataset`, `studio_project_save` |
+| Parameters & view | `studio_patch_params`, `studio_set_view`, `studio_capture` |
+| Jobs & editing | `studio_start_job`, `studio_wait`, `studio_control_job`, `studio_edit`, `studio_export` |
+| Recipes | `studio_recipe_start`, `studio_recipe_advance`, `studio_recipe_status`, `studio_recipe_cancel` |
+
+Mutation tools accept optional `request_id` (for idempotent retries after a timeout — errors preserve `request_id` in `error.details`) and `if_revision` (for optimistic concurrency control).
+
+## Recipes
+
+- `studio_recipe_start` prepares a deterministic plan for the currently attached input. External datasets and scenes with existing sparse alignment automatically skip `align` when `skip_align_if_ready=True`, and optional `include_dense` / `include_texture` stages can be enabled.
+- Call `studio_recipe_advance(run_id)` repeatedly until status is `succeeded`, `needs_review`, `failed`, or `cancelled`.
+- Recipes track stable input identity (`path`, `images`, `dataset`), so normal dirty-state changes during alignment/training do not interrupt execution.
+- Use `studio_recipe_status` to inspect runs and `studio_recipe_cancel` to stop an active plan.
+
+## Verification
+
+```powershell
+python -m unittest discover -s tools/photara_mcp -p 'test_*.py' -v
+```
