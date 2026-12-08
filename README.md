@@ -11,7 +11,8 @@ Windows, Linux, and Apple Silicon Macs, it turns photographs or video into Gauss
 and textured assets through **Photara Studio** or the `photara` CLI.
 
 <p align="center">
-  <a href="https://fenghuayumo.github.io/photara-webgs/">Online 3DGS viewer</a>
+  <a href="https://github.com/fenghuayumo/photara-studio/releases/latest">Download the latest release</a>
+  · <a href="https://fenghuayumo.github.io/photara-webgs/">Online 3DGS viewer</a>
   · <a href="https://github.com/fenghuayumo/photara-studio/issues">Report an issue</a>
 </p>
 
@@ -23,8 +24,7 @@ and textured assets through **Photara Studio** or the `photara` CLI.
 
 - **CUDA and Vulkan training** — choose a GPU backend for 3D Gaussian Splatting;
   train and preview scenes in Photara Studio.
-- **Windows, Linux, and macOS** — use the desktop editor or command-line pipeline;
-  the macOS build uses Vulkan and requires macOS 27.0+ and Apple M2 or later.
+- **Windows, Linux, and macOS** — use the desktop editor or command-line pipeline.
 - **Designed for fast training** — GPU-accelerated rasterization and optimized
   training pipelines reduce work per iteration. Performance depends on hardware,
   scene, and settings.
@@ -43,10 +43,16 @@ features and backend-specific limitations.
 
 ## Get started
 
+The **macOS arm64 DMG** requires an **Apple M2 or newer chip** and **macOS 27.0
+or later**. The app is ad-hoc signed and has no Apple notarization. If Gatekeeper
+blocks the first launch, confirm you downloaded it from the project's GitHub
+Release and use **System Settings → Privacy & Security → Open Anyway**. See the
+[macOS installation guide](docs/BUILD_AND_USAGE.md#install-the-macos-release).
+
 [Build Photara from source](docs/BUILD_AND_USAGE.md#build). Source builds require
 CMake 3.28+, a C++20 compiler, and the dependencies listed in the
-[build guide](docs/BUILD_AND_USAGE.md#requirements). CUDA and Vulkan are needed
-for Studio and GPU features.
+[build guide](docs/BUILD_AND_USAGE.md#requirements). Studio requires Vulkan.
+The CUDA backend also requires the CUDA Toolkit.
 
 For a Windows CUDA build with vcpkg:
 

@@ -221,6 +221,23 @@ the release command.
 
 ### macOS arm64 DMG
 
+#### Install the macOS release
+
+The DMG requires a Mac with an **Apple M2 or newer chip** and **macOS 27.0 or later**.
+
+1. Download the `macOS-arm64.dmg` asset from the
+   [latest GitHub Release](https://github.com/fenghuayumo/photara-studio/releases/latest).
+2. Open the DMG and drag **Photara Studio.app** onto the **Applications** shortcut.
+3. Open **Photara Studio** from **Applications**.
+
+The app is ad-hoc signed and has no Apple notarization. If Gatekeeper blocks
+the first launch because Apple cannot verify the app or its developer, confirm
+the download came from the project's GitHub Release. Then open **System Settings →
+Privacy & Security**, click **Open Anyway** for Photara Studio, and confirm.
+See [Apple's Gatekeeper instructions](https://support.apple.com/102445).
+
+#### Build the DMG
+
 Follow the [macOS Vulkan Release](#macos-vulkan-release) steps first. On the
 packaging machine, use Python 3.9+ and an arm64 FFmpeg executable. Keep
 `VULKAN_SDK` set to the SDK used for the build. If FFmpeg or the build tools
@@ -246,8 +263,7 @@ version=$(cat VERSION)
   open "build/release/Photara-Studio-${version}-macOS-arm64.dmg"
 ```
 
-Drag **Photara Studio.app** onto the **Applications** shortcut, then open
-Studio from **Applications**. The packager recursively copies all
+The packager recursively copies all
 non-system Mach-O dependencies, bundles MoltenVK and its driver manifest, rewrites
 library references to bundle-relative paths, collects dependency license files,
 and validates the final ad-hoc signature. Its native launcher selects the bundled
@@ -263,9 +279,7 @@ Building for earlier macOS releases requires rebuilding the main application
 and all dependencies for that deployment target, then testing on that release;
 changing only the plist or Mach-O version declaration is insufficient.
 
-This package does not require an Apple developer account and is not notarized.
-Users may need to allow the downloaded app under System Settings → Privacy &
-Security → Open Anyway. Validate releases on a clean target Mac before publishing.
+Validate releases on a clean target Mac before publishing.
 
 ## Studio usage
 
