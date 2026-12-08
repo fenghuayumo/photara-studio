@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg"></a>
+  <a href="https://github.com/fenghuayumo/photara-studio/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/fenghuayumo/photara-studio"></a>
   <img alt="Platform: Windows, Linux, macOS (Apple Silicon)" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS%20%28Apple%20Silicon%29-informational">
 </p>
 
