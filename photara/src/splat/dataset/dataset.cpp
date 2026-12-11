@@ -93,7 +93,8 @@ void generate_camera_frustum_points(
 }
 
 void finalize_initial_cloud(DatasetLoadResult& result, const DatasetLoadRequest& request) {
-    if (!request.initial_point_cloud.empty() || !result.initial_point_cloud.empty()) {
+    if (!request.initial_point_cloud.empty() ||
+        (!result.initial_point_cloud.empty() && result.scene.dense_cloud.points.empty())) {
         if (!request.initial_point_cloud.empty())
             result.initial_point_cloud = request.initial_point_cloud;
         result.scene.dense_cloud = mvs::load_dense_ply(result.initial_point_cloud);

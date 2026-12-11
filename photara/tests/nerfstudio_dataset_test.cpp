@@ -17,7 +17,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     const auto root = std::filesystem::temp_directory_path() / "photara_nerfstudio_test";
-    std::filesystem::create_directories(root / "images");
+    check(std::filesystem::create_directory(root), "Nerfstudio test directory already exists");
+    std::filesystem::create_directory(root / "images");
     io::save_rgb_png(io::RgbImage{8,6,std::vector<std::uint8_t>(8*6*3,127)},root/"images/a.png");
     auto write = [&](const std::string& text) { std::ofstream(root/"transforms.json") << text; };
     const std::string pose = R"("transform_matrix":[[1,0,0,1],[0,1,0,2],[0,0,1,3],[0,0,0,1]])";
@@ -41,6 +42,42 @@ int main(int argc, char** argv) {
     write(R"({"fl_x":12,"w":16,"h":12,"frames":[{"file_path":"images/a.png",)" + pose + "}]}");
     loaded = splat::load_splat_dataset(request);
     check(loaded.scene.views[0].fx==6,"resized image focal");
+
+    const auto write_cloud = [&](const char* filename, int x) {
+        std::ofstream(root / filename) << "ply\nformat ascii 1.0\nelement vertex 1\n"
+            "property double x\nproperty double y\nproperty double z\n"
+            "property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n"
+            << x << " 2 3 255 0 0\n";
+    };
+    write_cloud("sparse_pc.ply", 1);
+    loaded = splat::load_splat_dataset(request);
+    check(loaded.initial_point_cloud == root / "sparse_pc.ply" &&
+          !loaded.initial_points_dense && !loaded.generated_initial_points &&
+          loaded.scene.dense_cloud.points.size() == 1 &&
+          loaded.scene.dense_cloud.points[0].position.x() == 1 &&
+          loaded.scene.dense_cloud.points[0].color.x() == 1,
+          "unlisted sibling point cloud initializes training");
+
+    write_cloud("metadata.ply", 4);
+    write(R"({"fl_x":12,"ply_file_path":"metadata.ply","frames":[{"file_path":"images/a.png",)" +
+          pose + "}]}");
+    request.source = root;
+    loaded = splat::load_splat_dataset(request);
+    check(loaded.initial_point_cloud == root / "metadata.ply" &&
+          loaded.initial_points_dense &&
+          loaded.scene.dense_cloud.points[0].position.x() == 4,
+          "metadata point cloud precedes unlisted sibling");
+
+    write_cloud("override.ply", 7);
+    request.initial_point_cloud = root / "override.ply";
+    loaded = splat::load_splat_dataset(request);
+    check(loaded.initial_point_cloud == request.initial_point_cloud &&
+          loaded.initial_points_dense &&
+          loaded.scene.dense_cloud.points[0].position.x() == 7,
+          "request point cloud precedes metadata");
+    request.initial_point_cloud.clear();
+    request.source = root / "transforms.json";
+
     write(R"({"camera_model":"OPENCV_FISHEYE","frames":[{"file_path":"images/a.png",)" + pose + "}]}");
     bool rejected=false;
     try { (void)splat::load_splat_dataset(request); } catch(const std::exception&) { rejected=true; }

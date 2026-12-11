@@ -1,5 +1,6 @@
 #include "dataset_internal.hpp"
 #include "io/image.hpp"
+#include "mvs/export.hpp"
 #include <nlohmann/json.hpp>
 #include <Eigen/Geometry>
 #include <cmath>
@@ -125,10 +126,19 @@ class NerfstudioReader final : public DatasetReader {
             view.pose.C = pose.topRightCorner<3, 1>();
             result.scene.views.push_back(std::move(view));
         }
-        if (request.initial_point_cloud.empty() && root.contains("ply_file_path")) {
-            result.initial_point_cloud = resolve_image(
-                std::filesystem::u8path(root.at("ply_file_path").get<std::string>()), request,
-                path.parent_path());
+        if (request.initial_point_cloud.empty()) {
+            if (root.contains("ply_file_path")) {
+                result.initial_point_cloud = resolve_image(
+                    std::filesystem::u8path(root.at("ply_file_path").get<std::string>()), request,
+                    path.parent_path());
+            } else {
+                const auto sibling_cloud = path.parent_path() / "sparse_pc.ply";
+                if (std::filesystem::is_regular_file(sibling_cloud)) {
+                    // Seed the sparse training path so densification can refine these points.
+                    result.scene.dense_cloud = mvs::load_dense_ply(sibling_cloud);
+                    result.initial_point_cloud = sibling_cloud;
+                }
+            }
         }
         return result;
     }
