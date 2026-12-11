@@ -30,7 +30,7 @@ This lists the Python-exposed subset of C++ members. C++ may expose additional f
 | `TrainingBackend` | `splat::TrainingBackend` | `CUDA` → `cuda`; `VULKAN` → `vulkan` |
 | `Device` | `photara_tensor::Device` | `CPU` → `CPU`; `CUDA` → `CUDA`; `VULKAN` → `Vulkan` |
 | `RenderMethod` | `splat::RenderMethod` | `GAUSSIAN_3DGS` → `gaussian_3dgs`; `GAUSSIAN_3DGUT` → `gaussian_3dgut` |
-| `DensificationStrategy` | `splat::DensificationStrategy` | `ADC_PLUS` → `adc_plus`; `ADC_IGS` → `adc_igs`; `DENSE_ADAPTIVE` → `dense_adaptive`; `EMC` → `emc` |
+| `DensificationStrategy` | `splat::DensificationStrategy` | `ADC_PLUS` → `adc_plus`; `DENSIFY_PHOTARA` → `densify_photara`; `DENSE_ADAPTIVE` → `dense_adaptive`; `EMC` → `emc`; `ADC_IGS` → `densify_photara` |
 | `PositioningBackend` | `sfm::PositioningBackend` | `AUTOMATIC` → `automatic`; `CPU` → `cpu`; `CUDA` → `cuda`; `VULKAN` → `vulkan` |
 | `BundleBackend` | `sfm::BundleBackendPreference` | `AUTOMATIC` → `automatic`; `CPU` → `cpu`; `CUDA` → `cuda`; `VULKAN` → `vulkan` |
 | `BundleBackendUsed` | `sfm::BundleBackend` | `CPU` → `cpu`; `CUDA` → `cuda`; `VULKAN` → `vulkan` |
@@ -636,10 +636,10 @@ C++: `splat::RasterizationPolicy`. Construct with `photara.RasterizationPolicy()
 
 | Python field | Access | C++ type | Initializer | Description / declaration |
 |---|---|---|---|---|
-| `alpha_clip` | read/write | `float` | `{0.99F}` |  [source](../../photara/include/splat/options.hpp#L32) |
-| `near_plane` | read/write | `float` | `{0.2F}` |  [source](../../photara/include/splat/options.hpp#L33) |
-| `pixel_center_offset` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L34) |
-| `compensate_2d` | read/write | `bool` | `{true}` |  [source](../../photara/include/splat/options.hpp#L35) |
+| `alpha_clip` | read/write | `float` | `{0.99F}` |  [source](../../photara/include/splat/options.hpp#L33) |
+| `near_plane` | read/write | `float` | `{0.2F}` |  [source](../../photara/include/splat/options.hpp#L34) |
+| `pixel_center_offset` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L35) |
+| `compensate_2d` | read/write | `bool` | `{true}` |  [source](../../photara/include/splat/options.hpp#L36) |
 
 ## GaussianTransform
 
@@ -696,194 +696,194 @@ C++: `splat::TrainingOptions`. Construct with `photara.TrainingOptions()`.
 
 | Python field | Access | C++ type | Initializer | Description / declaration |
 |---|---|---|---|---|
-| `checkpoint_path` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L89) |
-| `checkpoint_control_file` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L90) |
-| `resume_checkpoint` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L91) |
-| `checkpoint_interval_seconds` | read/write | `unsigned` | `{0}` |  [source](../../photara/include/splat/options.hpp#L92) |
-| `checkpoint_interval_iterations` | read/write | `unsigned` | `{0}` | Optional iteration cadence, primarily useful for reproducible tests. [source](../../photara/include/splat/options.hpp#L94) |
-| `render_method` | read/write | `RenderMethod` | `{RenderMethod::gaussian_3dgs}` |  [source](../../photara/include/splat/options.hpp#L98) |
-| `rasterization` | read/write | `RasterizationPolicy` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L100) |
-| `popspa_sparsify_every` | read/write | `unsigned` | `{50}` |  [source](../../photara/include/splat/options.hpp#L111) |
-| `popspa_penalty` | read/write | `float` | `{0.0005F}` |  [source](../../photara/include/splat/options.hpp#L112) |
-| `popspa_reference_weight` | read/write | `float` | `{0.F}` | Canonical input-render preservation during post-training fitting. [source](../../photara/include/splat/options.hpp#L120) |
-| `speedy_pruning` | read/write | `bool` | `{false}` | Speedy-Splat sensitivity pruning (CUDA/Vulkan), opt-in in every mode. start=0 selects two soft and two hard events scaled to the growth/tail phases. A nonzero start selects the explicit periodic CLI schedule. Zero score_views evaluates every training camera, never held-out views. [source](../../photara/include/splat/options.hpp#L130) |
-| `speedy_start` | read/write | `unsigned` | `{0}` |  [source](../../photara/include/splat/options.hpp#L131) |
-| `speedy_every` | read/write | `unsigned` | `{3'000}` |  [source](../../photara/include/splat/options.hpp#L132) |
-| `speedy_stop` | read/write | `unsigned` | `{30'000}` |  [source](../../photara/include/splat/options.hpp#L133) |
-| `speedy_score_views` | read/write | `unsigned` | `{0}` |  [source](../../photara/include/splat/options.hpp#L134) |
-| `speedy_soft_ratio` | read/write | `float` | `{0.3F}` | ADC-IGS quality/speed preset; paper ratios 0.8/0.3 remain explicit options. [source](../../photara/include/splat/options.hpp#L136) |
-| `speedy_hard_ratio` | read/write | `float` | `{0.2F}` |  [source](../../photara/include/splat/options.hpp#L137) |
-| `live_subject_bounds_file` | read/write | `std::filesystem::path` | `default initialization` | Studio updates this SubjectBounds file while object-mode training runs. An empty path keeps the scene's initial bounds fixed. [source](../../photara/include/splat/options.hpp#L478) |
-| `backend` | read/write | `TrainingBackend` | `{TrainingBackend::cuda}` | The orchestration, schedules and optimizer policy are shared. This selects the device for training tensors and backend GPU primitives. [source](../../photara/include/splat/options.hpp#L97) |
-| `iterations` | read/write | `unsigned` | `{30'000}` |  [source](../../photara/include/splat/options.hpp#L101) |
-| `sh_degree` | read/write | `unsigned` | `{3}` |  [source](../../photara/include/splat/options.hpp#L102) |
-| `sh_degree_interval` | read/write | `unsigned` | `{1'000}` |  [source](../../photara/include/splat/options.hpp#L103) |
-| `seed` | read/write | `unsigned` | `{42}` |  [source](../../photara/include/splat/options.hpp#L104) |
-| `log_interval` | read/write | `unsigned` | `{100}` | Console training stats every N steps. Zero logs only the first and last. [source](../../photara/include/splat/options.hpp#L139) |
-| `profile_cuda` | read/write | `bool` | `{false}` | Optional windowed CUDA-event timings for the GGGS training loop. Disabled by default so production training does not create or record profiling events. The interval is capped by the trainer to avoid an accidentally unbounded CUDA event pool. [source](../../photara/include/splat/options.hpp#L144) |
-| `cuda_profile_interval` | read/write | `unsigned` | `{100}` |  [source](../../photara/include/splat/options.hpp#L145) |
-| `input_is_dense` | read/write | `bool` | `{true}` | Sparse COLMAP initialization enables dynamic Gaussian management. Dense MVS initialization only enables it for the explicit dense_adaptive mode. [source](../../photara/include/splat/options.hpp#L148) |
-| `enable_densification` | read/write | `bool` | `{true}` |  [source](../../photara/include/splat/options.hpp#L149) |
-| `densification_strategy` | read/write | `DensificationStrategy` | `{DensificationStrategy::adc_igs}` |  [source](../../photara/include/splat/options.hpp#L150) |
-| `densification_cap` | read/write | `std::size_t` | `{3'000'000}` | Growth ceiling while densify is enabled. Initialization uses the full source cloud unless initial_point_budget asks for a subset. [source](../../photara/include/splat/options.hpp#L153) |
-| `refine_start_iter` | read/write | `unsigned` | `{0}` | 0 selects the strategy preset [source](../../photara/include/splat/options.hpp#L159) |
-| `refine_stop_iter` | read/write | `unsigned` | `{0}` | 0 selects the strategy preset [source](../../photara/include/splat/options.hpp#L160) |
-| `grow_stop_iter` | read/write | `unsigned` | `{0}` | Iteration after which densification stops adding parents and only prunes, replaces recovered slots, splits oversized splats and decays. 0 selects the Brush proportion (half of `iterations`, resolved by apply_strategy_defaults); an explicit value always wins. [source](../../photara/include/splat/options.hpp#L167) |
-| `refine_every` | read/write | `unsigned` | `{0}` | 0 selects the strategy preset [source](../../photara/include/splat/options.hpp#L168) |
-| `opacity_reset_every` | read/write | `unsigned` | `{3'000}` |  [source](../../photara/include/splat/options.hpp#L169) |
-| `densify_gradient_threshold` | read/write | `float` | `{0.0025F}` | Shared split/growth controls. Strategies may differ in how they build the candidate set, but should not expose duplicate threshold knobs. [source](../../photara/include/splat/options.hpp#L172) |
-| `densify_select_fraction` | read/write | `float` | `{0.25F}` |  [source](../../photara/include/splat/options.hpp#L173) |
-| `densify_screen_threshold` | read/write | `float` | `{0.25F}` | Broad semi-transparent splats that own the rendered median depth wrap meshes in a floater shell. Start size repair past a quarter frame. [source](../../photara/include/splat/options.hpp#L176) |
-| `prune_opacity` | read/write | `float` | `{1.F / 255.F}` |  [source](../../photara/include/splat/options.hpp#L213) |
-| `opacity_decay` | read/write | `float` | `{0.004F}` |  [source](../../photara/include/splat/options.hpp#L214) |
-| `scale_decay` | read/write | `float` | `{0.F}` | Optional per-refine scale shrink, tapered by remaining training progress. Disabled by default: the 2026-09-18 six-seed paired A/B found no detectable quality effect on either ADC strategy (artifacts/scale_decay_ab_20260918), and Brush does not decay scales. [source](../../photara/include/splat/options.hpp#L219) |
-| `background_noise_strength` | read/write | `float` | `{0.F}` | Uniform noise around a black background, clamped to [0,1]. Dense MVS input trains with a fixed background; both ADC strategies run with Brush's 0.1 through the reconstruction CLI. [source](../../photara/include/splat/options.hpp#L224) |
-| `initialize_scale_from_knn` | read/write | `bool` | `{false}` | Initialize isotropic scales from the RMS distance to the three nearest neighbours in the selected input cloud. [source](../../photara/include/splat/options.hpp#L229) |
-| `means_lr` | read/write | `float` | `{1.6e-4F}` |  [source](../../photara/include/splat/options.hpp#L237) |
-| `scales_lr` | read/write | `float` | `{5e-3F}` |  [source](../../photara/include/splat/options.hpp#L238) |
-| `opacities_lr` | read/write | `float` | `{5e-2F}` |  [source](../../photara/include/splat/options.hpp#L239) |
-| `quaternions_lr` | read/write | `float` | `{1e-3F}` |  [source](../../photara/include/splat/options.hpp#L240) |
-| `sh0_lr` | read/write | `float` | `{2.5e-3F}` |  [source](../../photara/include/splat/options.hpp#L241) |
-| `sh_rest_lr` | read/write | `float` | `{1.25e-4F}` |  [source](../../photara/include/splat/options.hpp#L242) |
-| `photometric_weight` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L254) |
-| `ssim_weight` | read/write | `float` | `{0.2F}` |  [source](../../photara/include/splat/options.hpp#L255) |
-| `use_bilateral_grid` | read/write | `bool` | `{false}` | Training-time colour correction for auto-exposure / auto-white-balance drift in video captures. Both transforms are applied to the rendered image the photometric loss sees; evaluation, preview and exported models keep canonical appearance. [source](../../photara/include/splat/options.hpp#L260) |
-| `bilateral_grid_width` | read/write | `unsigned` | `{16}` |  [source](../../photara/include/splat/options.hpp#L267) |
-| `bilateral_grid_height` | read/write | `unsigned` | `{16}` |  [source](../../photara/include/splat/options.hpp#L268) |
-| `bilateral_grid_luma` | read/write | `unsigned` | `{8}` |  [source](../../photara/include/splat/options.hpp#L269) |
-| `bilateral_grid_lr` | read/write | `float` | `{2e-4F}` | The grid is a low-resolution LUT with Adam; a large rate diverges and produces non-finite renders, so the default is deliberately gentle. [source](../../photara/include/splat/options.hpp#L272) |
-| `bilateral_grid_tv_weight` | read/write | `float` | `{10.F}` |  [source](../../photara/include/splat/options.hpp#L273) |
-| `use_ppisp` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L282) |
-| `ppisp_type` | read/write | `PpispParamType` | `{PpispParamType::no_crf_no_vig}` |  [source](../../photara/include/splat/options.hpp#L283) |
-| `ppisp_lr` | read/write | `float` | `{2e-3F}` |  [source](../../photara/include/splat/options.hpp#L284) |
-| `ppisp_clamp_output` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L299) |
-| `ppisp_reg_exposure_mean` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L293) |
-| `ppisp_reg_color_mean` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L294) |
-| `ppisp_before_bilagrid` | read/write | `bool` | `{true}` | When both PPISP and the bilateral grid are enabled, PPISP runs first (exposure and white balance, then the spatially varying affine). [source](../../photara/include/splat/options.hpp#L302) |
-| `use_depth_normal_loss` | read/write | `bool` | `{false}` | GGGS meshing loss from the Python reference: cosine consistency between the rasterized Gaussian normal and the normal differentiated from the rendered median-depth map. [source](../../photara/include/splat/options.hpp#L313) |
-| `depth_normal_weight` | read/write | `float` | `{0.05F}` |  [source](../../photara/include/splat/options.hpp#L314) |
-| `depth_normal_from_iter` | read/write | `unsigned` | `{7'000}` | Shared start iteration for DN, AI depth/normal priors and multi-view losses. [source](../../photara/include/splat/options.hpp#L316) |
-| `multi_view_geo_weight` | read/write | `float` | `{0.F}` | GGGS multi-view PatchMatch supervision. Geometry uses a differentiable depth round trip through a nearby camera; NCC uses the reference plane-induced homography and the original image pair. [source](../../photara/include/splat/options.hpp#L333) |
-| `multi_view_ncc_weight` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L334) |
-| `multi_view_num` | read/write | `unsigned` | `{8}` |  [source](../../photara/include/splat/options.hpp#L341) |
-| `multi_view_tail_interval` | read/write | `unsigned` | `{1}` | Subsample the expensive multi-view objective after ADC growth stops. Active-step weights are multiplied by this interval so the stochastic objective remains unchanged in expectation. [source](../../photara/include/splat/options.hpp#L345) |
-| `multi_view_adaptive_frequency` | read/write | `bool` | `{false}` | Optional quality-first replacement for the fixed grow-stop gate. The trainer observes topology churn, depth round-trip consistency, and the opacity/scale distribution at refinement boundaries. It only raises the interval after several stable windows and immediately restores every-step supervision when any metric drifts. [source](../../photara/include/splat/options.hpp#L351) |
-| `multi_view_adaptive_max_interval` | read/write | `unsigned` | `{2}` |  [source](../../photara/include/splat/options.hpp#L352) |
-| `multi_view_adaptive_stable_refinements` | read/write | `unsigned` | `{5}` |  [source](../../photara/include/splat/options.hpp#L353) |
-| `multi_view_adaptive_count_threshold` | read/write | `float` | `{0.005F}` |  [source](../../photara/include/splat/options.hpp#L354) |
-| `multi_view_adaptive_churn_threshold` | read/write | `float` | `{0.01F}` |  [source](../../photara/include/splat/options.hpp#L355) |
-| `multi_view_adaptive_depth_threshold` | read/write | `float` | `{0.02F}` |  [source](../../photara/include/splat/options.hpp#L356) |
-| `multi_view_adaptive_min_depth_consistency` | read/write | `float` | `{0.5F}` |  [source](../../photara/include/splat/options.hpp#L357) |
-| `multi_view_adaptive_distribution_threshold` | read/write | `float` | `{0.025F}` |  [source](../../photara/include/splat/options.hpp#L358) |
-| `multi_view_pixel_noise_threshold` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L362) |
-| `use_mask` | read/write | `bool` | `{false}` | Mask training. `masked` treats zero-mask pixels as missing observations: RGB/geometry are supervised only where the mask is valid and alpha is not constrained. `transparent` treats the mask as the desired output alpha and adds full-image BCE(predicted alpha, mask). [source](../../photara/include/splat/options.hpp#L371) |
-| `alpha_mode` | read/write | `AlphaMode` | `{AlphaMode::masked}` |  [source](../../photara/include/splat/options.hpp#L372) |
-| `match_alpha_weight` | read/write | `float` | `{0.25F}` |  [source](../../photara/include/splat/options.hpp#L373) |
-| `mask_dir` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L374) |
-| `minimum_scale_fraction` | read/write | `float` | `{1e-4F}` |  [source](../../photara/include/splat/options.hpp#L375) |
-| `maximum_scale_fraction` | read/write | `float` | `{0.002F}` |  [source](../../photara/include/splat/options.hpp#L376) |
-| `constrain_scale_range` | read/write | `bool` | `{true}` |  [source](../../photara/include/splat/options.hpp#L377) |
-| `use_source_resolution` | read/write | `bool` | `{false}` | Train against source-resolution undistorted images rather than the MVS working resolution. [source](../../photara/include/splat/options.hpp#L386) |
-| `undistort_to_pinhole` | read/write | `bool` | `{false}` | When true, resample OpenCV fisheye views onto a pinhole working camera. Native fisheye/equirectangular rasterization is used otherwise. Equirect cannot be undistorted and always trains natively. [source](../../photara/include/splat/options.hpp#L393) |
-| `max_image_dimension` | read/write | `unsigned` | `{1'920}` | brush-style dataset controls. Images are resized so their largest dimension does not exceed this value (0 keeps the source resolution), and packed training views are retained in bounded host/device LRUs. Only current reference/neighbour views are expanded to float on CUDA. [source](../../photara/include/splat/options.hpp#L398) |
-| `progressive_resolution` | read/write | `bool` | `{false}` | Coarse-to-fine image schedule. The active linear resolution starts at 1/4, doubles every 3k iterations, and caps at max_image_dimension. Advancing a level clears the previous decoded RGB/mask cache. Library callers opt in explicitly; the reconstruction CLI enables this by default while unit-test configurations remain fixed-size. [source](../../photara/include/splat/options.hpp#L404) |
-| `progressive_resolution_interval` | read/write | `unsigned` | `{3'000}` |  [source](../../photara/include/splat/options.hpp#L405) |
-| `progressive_initial_scale` | read/write | `float` | `{0.25F}` |  [source](../../photara/include/splat/options.hpp#L406) |
-| `training_view_cache_bytes` | read/write | `std::size_t` | `{std::size_t{6} * 1024 * 1024 * 1024}` | Large datasets share this budget between decoded lookahead and lossless compressed supervision, avoiding repeated image decode/undistortion. [source](../../photara/include/splat/options.hpp#L409) |
-| `training_prefetch_views` | read/write | `std::size_t` | `{4}` | Decode and pack upcoming shuffled views on background threads while the GPU processes the current iteration, so a host cache miss does not stall the step on image I/O. Host-side only: all device calls stay on the training thread. Zero disables prefetching. The value is the minimum lookahead; with training_prefetch_adaptive the loader grows it to cover one measured host decode plus one iteration of slack. [source](../../photara/include/splat/options.hpp#L446) |
-| `training_prefetch_adaptive` | read/write | `bool` | `{true}` | Size the prefetch lookahead from the measured host-load and iteration times instead of using training_prefetch_views as a fixed count. Large datasets decode for far longer than one iteration, so a fixed count of four views leaves most of the decode exposed on the critical path. Bounded to 32 views and to 512MB of in-flight packed views. [source](../../photara/include/splat/options.hpp#L452) |
-| `training_device_cache_max_bytes` | read/write | `std::size_t` | `{0}` | Ceiling the adaptive budget may grow to, using the observed device-cache hit rate as feedback and the idle VRAM as a guard. Zero keeps the budget at training_device_cache_bytes: measured on the alameda and iPhone sets, a larger packed-image cache only pays while the uploads are exposed on the critical path, and at 2MP/1M Gaussians they are already hidden behind compute, so the VRAM is better left to the training state. [source](../../photara/include/splat/options.hpp#L426) |
-| `training_async_upload` | read/write | `bool` | `{true}` | Upload decoded views without blocking the training thread. CUDA uses a non-blocking copy stream; Vulkan immediately submits packed-image copies through a mapped staging ring before recording the device unpack. Both backends pre-upload upcoming decoded views within the packed-cache budget. Allocation and enqueue remain on the training thread. Each in-flight transfer owns its staging storage until its completion fence fires. On CUDA the copy engine only writes loader-owned device staging; the packed view is hopped into the cache entry on the compute stream, because pool memory must not be touched by a transfer from another stream (the pool hands blocks between streams and threads without any ordering). Measured -3% iteration time on the alameda and iPhone sets with the integrity check and ten repeat runs clean. [source](../../photara/include/splat/options.hpp#L439) |
-| `evaluation_split_every` | read/write | `unsigned` | `{0}` | Hold out every Nth source view from optimization (0 trains on all). The caller may render these views through the evaluation callback. Zero trains every view; the reconstruction CLI keeps that default and only holds out views when the user asks for a stride. Held-out metrics need an explicit --splat-eval-split-every N. [source](../../photara/include/splat/options.hpp#L458) |
-| `use_normal_field` | read/write | `bool` | `{false}` | GaussianWrapping normal field. Four features per Gaussian encode normalize(xyz) * tanh(w), and are aligned to normals differentiated from the rendered median-depth map. [source](../../photara/include/splat/options.hpp#L320) |
-| `normal_field_weight` | read/write | `float` | `{0.05F}` |  [source](../../photara/include/splat/options.hpp#L321) |
-| `normal_field_depth_ratio` | read/write | `float` | `{0.6F}` |  [source](../../photara/include/splat/options.hpp#L322) |
-| `normal_field_from_iter` | read/write | `unsigned` | `{20'001}` |  [source](../../photara/include/splat/options.hpp#L323) |
-| `normal_features_lr` | read/write | `float` | `{0.025F}` |  [source](../../photara/include/splat/options.hpp#L324) |
-| `initial_point_budget` | read/write | `std::size_t` | `{0}` | Upper bound on the Gaussians built from the input point cloud. Sparse SfM clouds regularly outnumber the growth ceiling, and an initialization already sitting on it leaves IGS no room to refine anything: every later step just swaps rows. 0 keeps every input point. [source](../../photara/include/splat/options.hpp#L158) |
-| `refine_stop_num_iter` | read/write | `unsigned` | `{2'500}` | IGS stop is max(refine_stop_iter, iterations - refine_stop_num_iter). [source](../../photara/include/splat/options.hpp#L162) |
-| `densify_score_power` | read/write | `float` | `{0.4F}` | Per-view exponent after image-to-splat reduction, before window averaging. EMC is the only strategy that scores by image error. [source](../../photara/include/splat/options.hpp#L179) |
-| `densify_loss_map_power` | read/write | `float` | `{4.F}` | Per-pixel error-map exponent before raster scatter ( default 4). [source](../../photara/include/splat/options.hpp#L181) |
-| `densify_growth_factor` | read/write | `float` | `{0.F}` | Extra Gaussians per refine as a multiplier of the live count. Values <= 1 fall back to densify_select_fraction of above-threshold rows. [source](../../photara/include/splat/options.hpp#L184) |
-| `popspa` | read/write | `bool` | `{false}` | Optional post-reconstruction POPSpa compaction (two pruning stages and optimize-sparsify + fine-tuning). Ratios refer to the input trained model. [source](../../photara/include/splat/options.hpp#L107) |
-| `popspa_keep_ratio` | read/write | `float` | `{0.2F}` |  [source](../../photara/include/splat/options.hpp#L108) |
-| `popspa_refine_iterations` | read/write | `unsigned` | `{5'000}` |  [source](../../photara/include/splat/options.hpp#L109) |
-| `popspa_finetune_iterations` | read/write | `unsigned` | `{5'000}` |  [source](../../photara/include/splat/options.hpp#L110) |
-| `sog_xt_finetune_iterations` | read/write | `unsigned` | `{4'000}` | Separate codec-in-the-loop adaptation, never enabled by plain export. [source](../../photara/include/splat/options.hpp#L122) |
-| `sog_xt_batch_size` | read/write | `unsigned` | `{8}` |  [source](../../photara/include/splat/options.hpp#L123) |
-| `sog_xt_reference_weight` | read/write | `float` | `{2.F}` |  [source](../../photara/include/splat/options.hpp#L124) |
-| `sog_xt_learning_rate_scale` | read/write | `float` | `{0.02F}` |  [source](../../photara/include/splat/options.hpp#L125) |
-| `popspa_prune_cycles` | read/write | `unsigned` | `{4}` | Re-score after each partial removal; one cycle selects a single batch. [source](../../photara/include/splat/options.hpp#L114) |
-| `popspa_geometry_lr_scale` | read/write | `float` | `{1.F}` | Limit covariance drift while redistributing a finished reconstruction. [source](../../photara/include/splat/options.hpp#L116) |
-| `popspa_finetune_lr_scale` | read/write | `float` | `{0.2F}` | Final appearance/shape Adam rates relative to optimize-sparsify rates. [source](../../photara/include/splat/options.hpp#L118) |
-| `shape_erank_reg` | read/write | `float` | `{0.F}` | Per-splat shape regularizers, added to scale/quaternion gradients. [source](../../photara/include/splat/options.hpp#L186) |
-| `shape_axis_ratio_reg` | read/write | `float` | `{0.F}` | Soft penalty only above the axis-ratio threshold; zero weight disables it. [source](../../photara/include/splat/options.hpp#L188) |
-| `shape_max_axis_ratio` | read/write | `float` | `{100.F}` |  [source](../../photara/include/splat/options.hpp#L189) |
-| `shape_erank_s3_reg` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L190) |
-| `shape_quat_norm_reg` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L191) |
-| `oversize_screen_limit` | read/write | `float` | `{0.F}` | Strategy-neutral on-screen size control: every step spends a share of one scale learning-rate step per octave over the limit, and each refinement hard-clips the remainder (bounded by the hardness factor). [source](../../photara/include/splat/options.hpp#L196) |
-| `oversize_penalty` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L197) |
-| `oversize_clip_hardness` | read/write | `float` | `{1.5F}` |  [source](../../photara/include/splat/options.hpp#L198) |
-| `densify_oversize_split_fraction` | read/write | `float` | `{0.F}` | Share of the growth budget spent on oversized (screen-cap) parents. 0 keeps the default "split every oversized row that fits" path. [source](../../photara/include/splat/options.hpp#L201) |
-| `densify_oversize_score_blend` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L202) |
-| `densify_clip_screen_size` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L203) |
-| `densify_screen_clip_hardness` | read/write | `float` | `{1.5F}` |  [source](../../photara/include/splat/options.hpp#L204) |
-| `densify_revised_noise` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L205) |
-| `densify_relocate` | read/write | `bool` | `{false}` | Sample replacement parents by densify score rather than opacity. [source](../../photara/include/splat/options.hpp#L207) |
-| `densify_keep_parent_adam` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L208) |
-| `dense_recycle_fraction` | read/write | `float` | `{0.01F}` | Dense MVS points already cover the surface. Recycle only a small part of the budget per refinement and grow more conservatively than sparse ADC. [source](../../photara/include/splat/options.hpp#L211) |
-| `dense_growth_fraction` | read/write | `float` | `{0.005F}` |  [source](../../photara/include/splat/options.hpp#L212) |
-| `mean_noise_weight` | read/write | `float` | `{50.F}` |  [source](../../photara/include/splat/options.hpp#L220) |
-| `initial_opacity` | read/write | `float` | `{0.1F}` |  [source](../../photara/include/splat/options.hpp#L225) |
-| `initial_scale` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L226) |
-| `dense_structure_freeze_iter` | read/write | `unsigned` | `{1'000}` | Freeze dense MVS structure after its warm-up and keep optimizing the progressively enabled SH bands. dense_adaptive may still recycle/split rows after this point, without applying further structure Adam steps. 0 disables the freeze [source](../../photara/include/splat/options.hpp#L233) |
-| `structure_freeze_iter` | read/write | `unsigned` | `{0}` | Optional all-input diagnostic: stop means/scale/quaternion/opacity Adam after this iteration while continuing SH optimization. 0 disables the freeze [source](../../photara/include/splat/options.hpp#L236) |
-| `sh_regularization_weight` | read/write | `float` | `{0.001F}` | Mean-square prior on non-DC SH coefficients; zero disables. [source](../../photara/include/splat/options.hpp#L244) |
-| `opacity_regularization_weight` | read/write | `float` | `{0.F}` | Optional per-Gaussian priors; independent of colour correction. [source](../../photara/include/splat/options.hpp#L246) |
-| `scale_regularization_weight` | read/write | `float` | `{0.F}` | Mean actual scale exp(log_scale), with remaining-progress^0.4 decay. [source](../../photara/include/splat/options.hpp#L248) |
-| `beta1` | read/write | `float` | `{0.9F}` |  [source](../../photara/include/splat/options.hpp#L249) |
-| `beta2` | read/write | `float` | `{0.999F}` |  [source](../../photara/include/splat/options.hpp#L250) |
-| `adam_epsilon` | read/write | `float` | `{1e-15F}` | The raster gradients are averaged over every image pixel; a value as large as 1e-8 would suppress useful geometry updates. [source](../../photara/include/splat/options.hpp#L253) |
-| `bilateral_grid_shared` | read/write | `bool` | `{true}` | One grid shared by every view (the default) or one grid per view. A per-view grid has more free parameters than the view has pixels and absorbs that frame's appearance, which costs held-out quality even with the mean projection below; the shared form can only learn variation that is consistent across views (lens shading, vignetting, sensor response). [source](../../photara/include/splat/options.hpp#L266) |
-| `bilateral_grid_deviation_limit` | read/write | `float` | `{0.5F}` | Maximum distance of any grid coefficient from its identity value. Zero disables the bound (not recommended). [source](../../photara/include/splat/options.hpp#L276) |
-| `bilateral_grid_identity_projection` | read/write | `bool` | `{true}` | Keep every view's grid mean on the identity affine after each update. The matrix stays in the option struct (rather than being unconditional) so the projection can be ablated; disabling it is not recommended, since an unconstrained mean absorbs the global colour mapping. [source](../../photara/include/splat/options.hpp#L281) |
-| `ppisp_identity_projection` | read/write | `bool` | `{true}` | PPISP is a training-only transform. Without an exact identity gauge, the per-view table can absorb the scene's canonical colour while the exported Gaussians become progressively darker. Projection removes the shared component after every step; the bounds keep sparsely visited views from developing implausible exposure / white-balance corrections. [source](../../photara/include/splat/options.hpp#L290) |
-| `ppisp_exposure_limit` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L291) |
-| `ppisp_color_limit` | read/write | `float` | `{2.F}` |  [source](../../photara/include/splat/options.hpp#L292) |
-| `ppisp_reg_vig_center` | read/write | `float` | `{0.02F}` |  [source](../../photara/include/splat/options.hpp#L295) |
-| `ppisp_reg_vig_non_pos` | read/write | `float` | `{0.01F}` |  [source](../../photara/include/splat/options.hpp#L296) |
-| `ppisp_reg_vig_channel_var` | read/write | `float` | `{0.1F}` |  [source](../../photara/include/splat/options.hpp#L297) |
-| `ppisp_reg_crf_channel_var` | read/write | `float` | `{0.1F}` |  [source](../../photara/include/splat/options.hpp#L298) |
-| `depth_weight` | read/write | `float` | `{0.05F}` |  [source](../../photara/include/splat/options.hpp#L303) |
-| `normal_weight` | read/write | `float` | `{0.01F}` |  [source](../../photara/include/splat/options.hpp#L304) |
-| `filter_3d_update_interval` | read/write | `unsigned` | `{100}` | Depth-normal geometry training implicitly enables the reference GGGS/Mip-Splatting low-pass filter refresh interval. The auto mode leaves appearance-only 3DGS scale/opacity untouched and enables stable sub-pixel coverage for pinhole geometric supervision. [source](../../photara/include/splat/options.hpp#L329) |
-| `multi_view_depth_bracket` | read/write | `float` | `{0.F}` | Multi-view point-query median-depth seed window. > 0 overrides it, 0 derives it from the scene extent, < 0 keeps the wide +/-200 window. [source](../../photara/include/splat/options.hpp#L337) |
-| `multi_view_depth_tolerance` | read/write | `float` | `{0.F}` | Refinement stops early only for an explicit positive tolerance. The default (<= 0) uses all eight refinements to preserve median gradients. [source](../../photara/include/splat/options.hpp#L340) |
-| `multi_view_max_angle` | read/write | `float` | `{30.F}` |  [source](../../photara/include/splat/options.hpp#L359) |
-| `multi_view_min_distance` | read/write | `float` | `{0.01F}` |  [source](../../photara/include/splat/options.hpp#L360) |
-| `multi_view_max_distance` | read/write | `float` | `{1.5F}` |  [source](../../photara/include/splat/options.hpp#L361) |
-| `multi_view_robust_ncc` | read/write | `bool` | `{true}` |  [source](../../photara/include/splat/options.hpp#L363) |
-| `multi_view_ncc_lambda_reference` | read/write | `float` | `{0.45F}` |  [source](../../photara/include/splat/options.hpp#L364) |
-| `multi_view_ncc_sharpness` | read/write | `float` | `{12.F}` |  [source](../../photara/include/splat/options.hpp#L365) |
-| `multi_view_ncc_min_weight` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L366) |
-| `geometry_epsilon` | read/write | `float` | `{1e-3F}` |  [source](../../photara/include/splat/options.hpp#L378) |
-| `filter_mode` | read/write | `SplatFilterMode` | `{SplatFilterMode::classic}` |  [source](../../photara/include/splat/options.hpp#L99) |
-| `scale_modifier` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L379) |
-| `use_mvs_depth` | read/write | `bool` | `{false}` | Photometric training baseline. Geometry supervision is opt-in and can be added after fixed-model L1+SSIM convergence is verified. [source](../../photara/include/splat/options.hpp#L382) |
-| `lambda_d` | read/write | `float` | `{0.F}` | Independent AI priors, already aligned to scene units and training cameras. Zero disables loading/rendering for that prior. Does not enable DN/meshing. [source](../../photara/include/splat/options.hpp#L307) |
-| `lambda_n` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L308) |
-| `prior_directory` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L309) |
-| `use_mvs_normals` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L383) |
-| `ignore_undistortion_border` | read/write | `bool` | `{false}` | In unmasked images, undistortion outside the source is missing data, not black/transparent geometry. Ignore those rays in RGB supervision. [source](../../photara/include/splat/options.hpp#L389) |
-| `adaptive_training_cache` | read/write | `bool` | `{true}` | Expand the host budget when possible. The device budget is a hard upper bound even in adaptive mode. Zero disables the host-side decoded-image cache only; bounded device prefetch remains available independently. [source](../../photara/include/splat/options.hpp#L414) |
-| `training_device_cache_bytes` | read/write | `std::size_t` | `{std::size_t{512} * 1024 * 1024}` | Packed RGBA8 plus optional depth/normal cache on CUDA or Vulkan. Zero disables device caching and device-upload lookahead. In adaptive mode this is the floor of the budget. Fixed mode retains the earlier free-VRAM/8 guard and never exceeds the configured value. [source](../../photara/include/splat/options.hpp#L419) |
-| `evaluation_iterations` | read/write | `std::vector<unsigned>` | `default initialization` | Iterations at which the caller may render fixed-view comparison snapshots. [source](../../photara/include/splat/options.hpp#L460) |
-| `preview_interval` | read/write | `unsigned` | `{0}` |  [source](../../photara/include/splat/options.hpp#L461) |
-| `preview_view_index` | read/write | `unsigned` | `{0}` | Live preview camera. 0 is the first captured frame. An optional sidecar file lets the editor change this while training without restarting. [source](../../photara/include/splat/options.hpp#L464) |
-| `preview_view_file` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L465) |
-| `preview_camera_file` | read/write | `std::filesystem::path` | `default initialization` | Optional orbit-camera sidecar written by the editor (W2C + intrinsics). When present and readable it overrides preview_view_index. [source](../../photara/include/splat/options.hpp#L468) |
-| `preview_vis_file` | read/write | `std::filesystem::path` | `default initialization` | Editor visualization mode sidecar: splat / points / rings. [source](../../photara/include/splat/options.hpp#L470) |
-| `preview_ack_file` | read/write | `std::filesystem::path` | `default initialization` | Optional editor acknowledgement sidecar: the number of preview frames it has finished copying out of the shared image. While it is readable the trainer drops a preview instead of waiting for the editor, so a busy editor can never stall the optimizer. [source](../../photara/include/splat/options.hpp#L475) |
+| `checkpoint_path` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L91) |
+| `checkpoint_control_file` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L92) |
+| `resume_checkpoint` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L93) |
+| `checkpoint_interval_seconds` | read/write | `unsigned` | `{0}` |  [source](../../photara/include/splat/options.hpp#L94) |
+| `checkpoint_interval_iterations` | read/write | `unsigned` | `{0}` | Optional iteration cadence, primarily useful for reproducible tests. [source](../../photara/include/splat/options.hpp#L96) |
+| `render_method` | read/write | `RenderMethod` | `{RenderMethod::gaussian_3dgs}` |  [source](../../photara/include/splat/options.hpp#L104) |
+| `rasterization` | read/write | `RasterizationPolicy` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L106) |
+| `popspa_sparsify_every` | read/write | `unsigned` | `{50}` |  [source](../../photara/include/splat/options.hpp#L117) |
+| `popspa_penalty` | read/write | `float` | `{0.0005F}` |  [source](../../photara/include/splat/options.hpp#L118) |
+| `popspa_reference_weight` | read/write | `float` | `{0.F}` | Canonical input-render preservation during post-training fitting. [source](../../photara/include/splat/options.hpp#L126) |
+| `speedy_pruning` | read/write | `bool` | `{false}` | Speedy-Splat sensitivity pruning (CUDA/Vulkan), opt-in in every mode. start=0 selects two soft and two hard events scaled to the growth/tail phases. A nonzero start selects the explicit periodic CLI schedule. Zero score_views evaluates every training camera, never held-out views. [source](../../photara/include/splat/options.hpp#L136) |
+| `speedy_start` | read/write | `unsigned` | `{0}` |  [source](../../photara/include/splat/options.hpp#L137) |
+| `speedy_every` | read/write | `unsigned` | `{3'000}` |  [source](../../photara/include/splat/options.hpp#L138) |
+| `speedy_stop` | read/write | `unsigned` | `{30'000}` |  [source](../../photara/include/splat/options.hpp#L139) |
+| `speedy_score_views` | read/write | `unsigned` | `{0}` |  [source](../../photara/include/splat/options.hpp#L140) |
+| `speedy_soft_ratio` | read/write | `float` | `{0.3F}` | ADC-IGS quality/speed preset; paper ratios 0.8/0.3 remain explicit options. [source](../../photara/include/splat/options.hpp#L142) |
+| `speedy_hard_ratio` | read/write | `float` | `{0.2F}` |  [source](../../photara/include/splat/options.hpp#L143) |
+| `live_subject_bounds_file` | read/write | `std::filesystem::path` | `default initialization` | Studio updates this SubjectBounds file while object-mode training runs. An empty path keeps the scene's initial bounds fixed. [source](../../photara/include/splat/options.hpp#L488) |
+| `backend` | read/write | `TrainingBackend` | `{TrainingBackend::vulkan}` |  [source](../../photara/include/splat/options.hpp#L100) |
+| `iterations` | read/write | `unsigned` | `{30'000}` |  [source](../../photara/include/splat/options.hpp#L107) |
+| `sh_degree` | read/write | `unsigned` | `{3}` |  [source](../../photara/include/splat/options.hpp#L108) |
+| `sh_degree_interval` | read/write | `unsigned` | `{1'000}` |  [source](../../photara/include/splat/options.hpp#L109) |
+| `seed` | read/write | `unsigned` | `{42}` |  [source](../../photara/include/splat/options.hpp#L110) |
+| `log_interval` | read/write | `unsigned` | `{100}` | Console training stats every N steps. Zero logs only the first and last. [source](../../photara/include/splat/options.hpp#L145) |
+| `profile_cuda` | read/write | `bool` | `{false}` | Optional windowed CUDA-event timings for the GGGS training loop. Disabled by default so production training does not create or record profiling events. The interval is capped by the trainer to avoid an accidentally unbounded CUDA event pool. [source](../../photara/include/splat/options.hpp#L150) |
+| `cuda_profile_interval` | read/write | `unsigned` | `{100}` |  [source](../../photara/include/splat/options.hpp#L151) |
+| `input_is_dense` | read/write | `bool` | `{true}` | Sparse COLMAP initialization enables dynamic Gaussian management. Dense MVS initialization only enables it for the explicit dense_adaptive mode. [source](../../photara/include/splat/options.hpp#L154) |
+| `enable_densification` | read/write | `bool` | `{true}` |  [source](../../photara/include/splat/options.hpp#L155) |
+| `densification_strategy` | read/write | `DensificationStrategy` | `{DensificationStrategy::densify_photara}` |  [source](../../photara/include/splat/options.hpp#L156) |
+| `densification_cap` | read/write | `std::size_t` | `{3'000'000}` | Growth ceiling while densify is enabled. Initialization uses the full source cloud unless initial_point_budget asks for a subset. [source](../../photara/include/splat/options.hpp#L159) |
+| `refine_start_iter` | read/write | `unsigned` | `{0}` | 0 selects the strategy preset [source](../../photara/include/splat/options.hpp#L165) |
+| `refine_stop_iter` | read/write | `unsigned` | `{0}` | 0 selects the strategy preset [source](../../photara/include/splat/options.hpp#L166) |
+| `grow_stop_iter` | read/write | `unsigned` | `{0}` | Iteration after which densification stops adding parents and only prunes, replaces recovered slots, splits oversized splats and decays. 0 selects the Brush proportion (half of `iterations`, resolved by apply_strategy_defaults); an explicit value always wins. [source](../../photara/include/splat/options.hpp#L173) |
+| `refine_every` | read/write | `unsigned` | `{0}` | 0 selects the strategy preset [source](../../photara/include/splat/options.hpp#L174) |
+| `opacity_reset_every` | read/write | `unsigned` | `{3'000}` |  [source](../../photara/include/splat/options.hpp#L175) |
+| `densify_gradient_threshold` | read/write | `float` | `{0.0025F}` | Shared split/growth controls. Strategies may differ in how they build the candidate set, but should not expose duplicate threshold knobs. [source](../../photara/include/splat/options.hpp#L178) |
+| `densify_select_fraction` | read/write | `float` | `{0.25F}` |  [source](../../photara/include/splat/options.hpp#L179) |
+| `densify_screen_threshold` | read/write | `float` | `{0.25F}` | Broad semi-transparent splats that own the rendered median depth wrap meshes in a floater shell. Start size repair past a quarter frame. [source](../../photara/include/splat/options.hpp#L182) |
+| `prune_opacity` | read/write | `float` | `{1.F / 255.F}` |  [source](../../photara/include/splat/options.hpp#L219) |
+| `opacity_decay` | read/write | `float` | `{0.004F}` |  [source](../../photara/include/splat/options.hpp#L220) |
+| `scale_decay` | read/write | `float` | `{0.F}` | Optional per-refine scale shrink, tapered by remaining training progress. Disabled by default: the 2026-09-18 six-seed paired A/B found no detectable quality effect on either ADC strategy (artifacts/scale_decay_ab_20260918), and Brush does not decay scales. [source](../../photara/include/splat/options.hpp#L225) |
+| `background_noise_strength` | read/write | `float` | `{0.F}` | Uniform noise around a black background, clamped to [0,1]. Dense MVS input trains with a fixed background; both ADC strategies run with Brush's 0.1 through the reconstruction CLI. [source](../../photara/include/splat/options.hpp#L230) |
+| `initialize_scale_from_knn` | read/write | `bool` | `{false}` | Initialize isotropic scales from the RMS distance to the three nearest neighbours in the selected input cloud. [source](../../photara/include/splat/options.hpp#L235) |
+| `means_lr` | read/write | `float` | `{1.6e-4F}` |  [source](../../photara/include/splat/options.hpp#L243) |
+| `scales_lr` | read/write | `float` | `{5e-3F}` |  [source](../../photara/include/splat/options.hpp#L244) |
+| `opacities_lr` | read/write | `float` | `{5e-2F}` |  [source](../../photara/include/splat/options.hpp#L245) |
+| `quaternions_lr` | read/write | `float` | `{1e-3F}` |  [source](../../photara/include/splat/options.hpp#L246) |
+| `sh0_lr` | read/write | `float` | `{2.5e-3F}` |  [source](../../photara/include/splat/options.hpp#L247) |
+| `sh_rest_lr` | read/write | `float` | `{1.25e-4F}` |  [source](../../photara/include/splat/options.hpp#L248) |
+| `photometric_weight` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L260) |
+| `ssim_weight` | read/write | `float` | `{0.2F}` |  [source](../../photara/include/splat/options.hpp#L261) |
+| `use_bilateral_grid` | read/write | `bool` | `{false}` | Training-time colour correction for auto-exposure / auto-white-balance drift in video captures. Both transforms are applied to the rendered image the photometric loss sees; evaluation, preview and exported models keep canonical appearance. [source](../../photara/include/splat/options.hpp#L266) |
+| `bilateral_grid_width` | read/write | `unsigned` | `{16}` |  [source](../../photara/include/splat/options.hpp#L273) |
+| `bilateral_grid_height` | read/write | `unsigned` | `{16}` |  [source](../../photara/include/splat/options.hpp#L274) |
+| `bilateral_grid_luma` | read/write | `unsigned` | `{8}` |  [source](../../photara/include/splat/options.hpp#L275) |
+| `bilateral_grid_lr` | read/write | `float` | `{2e-4F}` | The grid is a low-resolution LUT with Adam; a large rate diverges and produces non-finite renders, so the default is deliberately gentle. [source](../../photara/include/splat/options.hpp#L278) |
+| `bilateral_grid_tv_weight` | read/write | `float` | `{10.F}` |  [source](../../photara/include/splat/options.hpp#L279) |
+| `use_ppisp` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L288) |
+| `ppisp_type` | read/write | `PpispParamType` | `{PpispParamType::no_crf_no_vig}` |  [source](../../photara/include/splat/options.hpp#L289) |
+| `ppisp_lr` | read/write | `float` | `{2e-3F}` |  [source](../../photara/include/splat/options.hpp#L290) |
+| `ppisp_clamp_output` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L305) |
+| `ppisp_reg_exposure_mean` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L299) |
+| `ppisp_reg_color_mean` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L300) |
+| `ppisp_before_bilagrid` | read/write | `bool` | `{true}` | When both PPISP and the bilateral grid are enabled, PPISP runs first (exposure and white balance, then the spatially varying affine). [source](../../photara/include/splat/options.hpp#L308) |
+| `use_depth_normal_loss` | read/write | `bool` | `{false}` | GGGS meshing loss from the Python reference: cosine consistency between the rasterized Gaussian normal and the normal differentiated from the rendered median-depth map. [source](../../photara/include/splat/options.hpp#L319) |
+| `depth_normal_weight` | read/write | `float` | `{0.05F}` |  [source](../../photara/include/splat/options.hpp#L320) |
+| `depth_normal_from_iter` | read/write | `unsigned` | `{7'000}` | Shared start iteration for DN, AI depth/normal priors and multi-view losses. [source](../../photara/include/splat/options.hpp#L322) |
+| `multi_view_geo_weight` | read/write | `float` | `{0.F}` | GGGS multi-view PatchMatch supervision. Geometry uses a differentiable depth round trip through a nearby camera; NCC uses the reference plane-induced homography and the original image pair. [source](../../photara/include/splat/options.hpp#L339) |
+| `multi_view_ncc_weight` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L340) |
+| `multi_view_num` | read/write | `unsigned` | `{8}` |  [source](../../photara/include/splat/options.hpp#L347) |
+| `multi_view_tail_interval` | read/write | `unsigned` | `{1}` | Subsample the expensive multi-view objective after ADC growth stops. Active-step weights are multiplied by this interval so the stochastic objective remains unchanged in expectation. [source](../../photara/include/splat/options.hpp#L351) |
+| `multi_view_adaptive_frequency` | read/write | `bool` | `{false}` | Optional quality-first replacement for the fixed grow-stop gate. The trainer observes topology churn, depth round-trip consistency, and the opacity/scale distribution at refinement boundaries. It only raises the interval after several stable windows and immediately restores every-step supervision when any metric drifts. [source](../../photara/include/splat/options.hpp#L357) |
+| `multi_view_adaptive_max_interval` | read/write | `unsigned` | `{2}` |  [source](../../photara/include/splat/options.hpp#L358) |
+| `multi_view_adaptive_stable_refinements` | read/write | `unsigned` | `{5}` |  [source](../../photara/include/splat/options.hpp#L359) |
+| `multi_view_adaptive_count_threshold` | read/write | `float` | `{0.005F}` |  [source](../../photara/include/splat/options.hpp#L360) |
+| `multi_view_adaptive_churn_threshold` | read/write | `float` | `{0.01F}` |  [source](../../photara/include/splat/options.hpp#L361) |
+| `multi_view_adaptive_depth_threshold` | read/write | `float` | `{0.02F}` |  [source](../../photara/include/splat/options.hpp#L362) |
+| `multi_view_adaptive_min_depth_consistency` | read/write | `float` | `{0.5F}` |  [source](../../photara/include/splat/options.hpp#L363) |
+| `multi_view_adaptive_distribution_threshold` | read/write | `float` | `{0.025F}` |  [source](../../photara/include/splat/options.hpp#L364) |
+| `multi_view_pixel_noise_threshold` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L368) |
+| `use_mask` | read/write | `bool` | `{false}` | Mask training. `masked` treats zero-mask pixels as missing observations: RGB/geometry are supervised only where the mask is valid and alpha is not constrained. `transparent` treats the mask as the desired output alpha and adds full-image BCE(predicted alpha, mask). [source](../../photara/include/splat/options.hpp#L377) |
+| `alpha_mode` | read/write | `AlphaMode` | `{AlphaMode::masked}` |  [source](../../photara/include/splat/options.hpp#L378) |
+| `match_alpha_weight` | read/write | `float` | `{0.25F}` |  [source](../../photara/include/splat/options.hpp#L379) |
+| `mask_dir` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L380) |
+| `minimum_scale_fraction` | read/write | `float` | `{1e-4F}` |  [source](../../photara/include/splat/options.hpp#L381) |
+| `maximum_scale_fraction` | read/write | `float` | `{0.002F}` |  [source](../../photara/include/splat/options.hpp#L382) |
+| `constrain_scale_range` | read/write | `bool` | `{true}` |  [source](../../photara/include/splat/options.hpp#L383) |
+| `use_source_resolution` | read/write | `bool` | `{false}` | Train against source-resolution undistorted images rather than the MVS working resolution. [source](../../photara/include/splat/options.hpp#L392) |
+| `undistort_to_pinhole` | read/write | `bool` | `{false}` | When true, resample OpenCV fisheye views onto a pinhole working camera. Native fisheye/equirectangular rasterization is used otherwise. Equirect cannot be undistorted and always trains natively. [source](../../photara/include/splat/options.hpp#L399) |
+| `max_image_dimension` | read/write | `unsigned` | `{1'920}` | brush-style dataset controls. Images are resized so their largest dimension does not exceed this value (0 keeps the source resolution), and packed training views are retained in bounded host/device LRUs. Only current reference/neighbour views are expanded to float on CUDA. [source](../../photara/include/splat/options.hpp#L404) |
+| `progressive_resolution` | read/write | `bool` | `{false}` | Coarse-to-fine image schedule. The active linear resolution starts at 1/4, doubles every 3k iterations, and caps at max_image_dimension. Advancing a level clears the previous decoded RGB/mask cache. Library callers opt in explicitly; the reconstruction CLI enables this by default while unit-test configurations remain fixed-size. [source](../../photara/include/splat/options.hpp#L410) |
+| `progressive_resolution_interval` | read/write | `unsigned` | `{3'000}` |  [source](../../photara/include/splat/options.hpp#L411) |
+| `progressive_initial_scale` | read/write | `float` | `{0.25F}` |  [source](../../photara/include/splat/options.hpp#L412) |
+| `training_view_cache_bytes` | read/write | `std::size_t` | `{std::size_t{6} * 1024 * 1024 * 1024}` | Large datasets share this budget between decoded lookahead and lossless compressed supervision, avoiding repeated image decode/undistortion. [source](../../photara/include/splat/options.hpp#L415) |
+| `training_prefetch_views` | read/write | `std::size_t` | `{4}` | Decode and pack upcoming shuffled views on background threads while the GPU processes the current iteration, so a host cache miss does not stall the step on image I/O. Host-side only: all device calls stay on the training thread. Zero disables prefetching. The value is the minimum lookahead; with training_prefetch_adaptive the loader grows it to cover one measured host decode plus one iteration of slack. [source](../../photara/include/splat/options.hpp#L452) |
+| `training_prefetch_adaptive` | read/write | `bool` | `{true}` | Size the prefetch lookahead from the measured host-load and iteration times instead of using training_prefetch_views as a fixed count. Large datasets decode for far longer than one iteration, so a fixed count of four views leaves most of the decode exposed on the critical path. Bounded to 32 views and to 512MB of in-flight packed views. [source](../../photara/include/splat/options.hpp#L458) |
+| `training_device_cache_max_bytes` | read/write | `std::size_t` | `{0}` | Ceiling the adaptive budget may grow to, using the observed device-cache hit rate as feedback and the idle VRAM as a guard. Zero keeps the budget at training_device_cache_bytes: measured on the alameda and iPhone sets, a larger packed-image cache only pays while the uploads are exposed on the critical path, and at 2MP/1M Gaussians they are already hidden behind compute, so the VRAM is better left to the training state. [source](../../photara/include/splat/options.hpp#L432) |
+| `training_async_upload` | read/write | `bool` | `{true}` | Upload decoded views without blocking the training thread. CUDA uses a non-blocking copy stream; Vulkan immediately submits packed-image copies through a mapped staging ring before recording the device unpack. Both backends pre-upload upcoming decoded views within the packed-cache budget. Allocation and enqueue remain on the training thread. Each in-flight transfer owns its staging storage until its completion fence fires. On CUDA the copy engine only writes loader-owned device staging; the packed view is hopped into the cache entry on the compute stream, because pool memory must not be touched by a transfer from another stream (the pool hands blocks between streams and threads without any ordering). Measured -3% iteration time on the alameda and iPhone sets with the integrity check and ten repeat runs clean. [source](../../photara/include/splat/options.hpp#L445) |
+| `evaluation_split_every` | read/write | `unsigned` | `{0}` | Hold out every Nth source view from optimization (0 trains on all). The caller may render these views through the evaluation callback. Zero trains every view; the reconstruction CLI keeps that default and only holds out views when the user asks for a stride. Held-out metrics need an explicit --splat-eval-split-every N. [source](../../photara/include/splat/options.hpp#L464) |
+| `use_normal_field` | read/write | `bool` | `{false}` | GaussianWrapping normal field. Four features per Gaussian encode normalize(xyz) * tanh(w), and are aligned to normals differentiated from the rendered median-depth map. [source](../../photara/include/splat/options.hpp#L326) |
+| `normal_field_weight` | read/write | `float` | `{0.05F}` |  [source](../../photara/include/splat/options.hpp#L327) |
+| `normal_field_depth_ratio` | read/write | `float` | `{0.6F}` |  [source](../../photara/include/splat/options.hpp#L328) |
+| `normal_field_from_iter` | read/write | `unsigned` | `{20'001}` |  [source](../../photara/include/splat/options.hpp#L329) |
+| `normal_features_lr` | read/write | `float` | `{0.025F}` |  [source](../../photara/include/splat/options.hpp#L330) |
+| `initial_point_budget` | read/write | `std::size_t` | `{0}` | Upper bound on the Gaussians built from the input point cloud. Sparse SfM clouds regularly outnumber the growth ceiling, and an initialization already sitting on it leaves IGS no room to refine anything: every later step just swaps rows. 0 keeps every input point. [source](../../photara/include/splat/options.hpp#L164) |
+| `refine_stop_num_iter` | read/write | `unsigned` | `{2'500}` | IGS stop is max(refine_stop_iter, iterations - refine_stop_num_iter). [source](../../photara/include/splat/options.hpp#L168) |
+| `densify_score_power` | read/write | `float` | `{0.4F}` | Per-view exponent after image-to-splat reduction, before window averaging. EMC is the only strategy that scores by image error. [source](../../photara/include/splat/options.hpp#L185) |
+| `densify_loss_map_power` | read/write | `float` | `{4.F}` | Per-pixel error-map exponent before raster scatter ( default 4). [source](../../photara/include/splat/options.hpp#L187) |
+| `densify_growth_factor` | read/write | `float` | `{0.F}` | Extra Gaussians per refine as a multiplier of the live count. Values <= 1 fall back to densify_select_fraction of above-threshold rows. [source](../../photara/include/splat/options.hpp#L190) |
+| `popspa` | read/write | `bool` | `{false}` | Optional post-reconstruction POPSpa compaction (two pruning stages and optimize-sparsify + fine-tuning). Ratios refer to the input trained model. [source](../../photara/include/splat/options.hpp#L113) |
+| `popspa_keep_ratio` | read/write | `float` | `{0.2F}` |  [source](../../photara/include/splat/options.hpp#L114) |
+| `popspa_refine_iterations` | read/write | `unsigned` | `{5'000}` |  [source](../../photara/include/splat/options.hpp#L115) |
+| `popspa_finetune_iterations` | read/write | `unsigned` | `{5'000}` |  [source](../../photara/include/splat/options.hpp#L116) |
+| `sog_xt_finetune_iterations` | read/write | `unsigned` | `{4'000}` | Separate codec-in-the-loop adaptation, never enabled by plain export. [source](../../photara/include/splat/options.hpp#L128) |
+| `sog_xt_batch_size` | read/write | `unsigned` | `{8}` |  [source](../../photara/include/splat/options.hpp#L129) |
+| `sog_xt_reference_weight` | read/write | `float` | `{2.F}` |  [source](../../photara/include/splat/options.hpp#L130) |
+| `sog_xt_learning_rate_scale` | read/write | `float` | `{0.02F}` |  [source](../../photara/include/splat/options.hpp#L131) |
+| `popspa_prune_cycles` | read/write | `unsigned` | `{4}` | Re-score after each partial removal; one cycle selects a single batch. [source](../../photara/include/splat/options.hpp#L120) |
+| `popspa_geometry_lr_scale` | read/write | `float` | `{1.F}` | Limit covariance drift while redistributing a finished reconstruction. [source](../../photara/include/splat/options.hpp#L122) |
+| `popspa_finetune_lr_scale` | read/write | `float` | `{0.2F}` | Final appearance/shape Adam rates relative to optimize-sparsify rates. [source](../../photara/include/splat/options.hpp#L124) |
+| `shape_erank_reg` | read/write | `float` | `{0.F}` | Per-splat shape regularizers, added to scale/quaternion gradients. [source](../../photara/include/splat/options.hpp#L192) |
+| `shape_axis_ratio_reg` | read/write | `float` | `{0.F}` | Soft penalty only above the axis-ratio threshold; zero weight disables it. [source](../../photara/include/splat/options.hpp#L194) |
+| `shape_max_axis_ratio` | read/write | `float` | `{100.F}` |  [source](../../photara/include/splat/options.hpp#L195) |
+| `shape_erank_s3_reg` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L196) |
+| `shape_quat_norm_reg` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L197) |
+| `oversize_screen_limit` | read/write | `float` | `{0.F}` | Strategy-neutral on-screen size control: every step spends a share of one scale learning-rate step per octave over the limit, and each refinement hard-clips the remainder (bounded by the hardness factor). [source](../../photara/include/splat/options.hpp#L202) |
+| `oversize_penalty` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L203) |
+| `oversize_clip_hardness` | read/write | `float` | `{1.5F}` |  [source](../../photara/include/splat/options.hpp#L204) |
+| `densify_oversize_split_fraction` | read/write | `float` | `{0.F}` | Share of the growth budget spent on oversized (screen-cap) parents. 0 keeps the default "split every oversized row that fits" path. [source](../../photara/include/splat/options.hpp#L207) |
+| `densify_oversize_score_blend` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L208) |
+| `densify_clip_screen_size` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L209) |
+| `densify_screen_clip_hardness` | read/write | `float` | `{1.5F}` |  [source](../../photara/include/splat/options.hpp#L210) |
+| `densify_revised_noise` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L211) |
+| `densify_relocate` | read/write | `bool` | `{false}` | Sample replacement parents by densify score rather than opacity. [source](../../photara/include/splat/options.hpp#L213) |
+| `densify_keep_parent_adam` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L214) |
+| `dense_recycle_fraction` | read/write | `float` | `{0.01F}` | Dense MVS points already cover the surface. Recycle only a small part of the budget per refinement and grow more conservatively than sparse ADC. [source](../../photara/include/splat/options.hpp#L217) |
+| `dense_growth_fraction` | read/write | `float` | `{0.005F}` |  [source](../../photara/include/splat/options.hpp#L218) |
+| `mean_noise_weight` | read/write | `float` | `{50.F}` |  [source](../../photara/include/splat/options.hpp#L226) |
+| `initial_opacity` | read/write | `float` | `{0.1F}` |  [source](../../photara/include/splat/options.hpp#L231) |
+| `initial_scale` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L232) |
+| `dense_structure_freeze_iter` | read/write | `unsigned` | `{1'000}` | Freeze dense MVS structure after its warm-up and keep optimizing the progressively enabled SH bands. dense_adaptive may still recycle/split rows after this point, without applying further structure Adam steps. 0 disables the freeze [source](../../photara/include/splat/options.hpp#L239) |
+| `structure_freeze_iter` | read/write | `unsigned` | `{0}` | Optional all-input diagnostic: stop means/scale/quaternion/opacity Adam after this iteration while continuing SH optimization. 0 disables the freeze [source](../../photara/include/splat/options.hpp#L242) |
+| `sh_regularization_weight` | read/write | `float` | `{0.001F}` | Mean-square prior on non-DC SH coefficients; zero disables. [source](../../photara/include/splat/options.hpp#L250) |
+| `opacity_regularization_weight` | read/write | `float` | `{0.F}` | Optional per-Gaussian priors; independent of colour correction. [source](../../photara/include/splat/options.hpp#L252) |
+| `scale_regularization_weight` | read/write | `float` | `{0.F}` | Mean actual scale exp(log_scale), with remaining-progress^0.4 decay. [source](../../photara/include/splat/options.hpp#L254) |
+| `beta1` | read/write | `float` | `{0.9F}` |  [source](../../photara/include/splat/options.hpp#L255) |
+| `beta2` | read/write | `float` | `{0.999F}` |  [source](../../photara/include/splat/options.hpp#L256) |
+| `adam_epsilon` | read/write | `float` | `{1e-15F}` | The raster gradients are averaged over every image pixel; a value as large as 1e-8 would suppress useful geometry updates. [source](../../photara/include/splat/options.hpp#L259) |
+| `bilateral_grid_shared` | read/write | `bool` | `{true}` | One grid shared by every view (the default) or one grid per view. A per-view grid has more free parameters than the view has pixels and absorbs that frame's appearance, which costs held-out quality even with the mean projection below; the shared form can only learn variation that is consistent across views (lens shading, vignetting, sensor response). [source](../../photara/include/splat/options.hpp#L272) |
+| `bilateral_grid_deviation_limit` | read/write | `float` | `{0.5F}` | Maximum distance of any grid coefficient from its identity value. Zero disables the bound (not recommended). [source](../../photara/include/splat/options.hpp#L282) |
+| `bilateral_grid_identity_projection` | read/write | `bool` | `{true}` | Keep every view's grid mean on the identity affine after each update. The matrix stays in the option struct (rather than being unconditional) so the projection can be ablated; disabling it is not recommended, since an unconstrained mean absorbs the global colour mapping. [source](../../photara/include/splat/options.hpp#L287) |
+| `ppisp_identity_projection` | read/write | `bool` | `{true}` | PPISP is a training-only transform. Without an exact identity gauge, the per-view table can absorb the scene's canonical colour while the exported Gaussians become progressively darker. Projection removes the shared component after every step; the bounds keep sparsely visited views from developing implausible exposure / white-balance corrections. [source](../../photara/include/splat/options.hpp#L296) |
+| `ppisp_exposure_limit` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L297) |
+| `ppisp_color_limit` | read/write | `float` | `{2.F}` |  [source](../../photara/include/splat/options.hpp#L298) |
+| `ppisp_reg_vig_center` | read/write | `float` | `{0.02F}` |  [source](../../photara/include/splat/options.hpp#L301) |
+| `ppisp_reg_vig_non_pos` | read/write | `float` | `{0.01F}` |  [source](../../photara/include/splat/options.hpp#L302) |
+| `ppisp_reg_vig_channel_var` | read/write | `float` | `{0.1F}` |  [source](../../photara/include/splat/options.hpp#L303) |
+| `ppisp_reg_crf_channel_var` | read/write | `float` | `{0.1F}` |  [source](../../photara/include/splat/options.hpp#L304) |
+| `depth_weight` | read/write | `float` | `{0.05F}` |  [source](../../photara/include/splat/options.hpp#L309) |
+| `normal_weight` | read/write | `float` | `{0.01F}` |  [source](../../photara/include/splat/options.hpp#L310) |
+| `filter_3d_update_interval` | read/write | `unsigned` | `{100}` | Depth-normal geometry training implicitly enables the reference GGGS/Mip-Splatting low-pass filter refresh interval. The auto mode leaves appearance-only 3DGS scale/opacity untouched and enables stable sub-pixel coverage for pinhole geometric supervision. [source](../../photara/include/splat/options.hpp#L335) |
+| `multi_view_depth_bracket` | read/write | `float` | `{0.F}` | Multi-view point-query median-depth seed window. > 0 overrides it, 0 derives it from the scene extent, < 0 keeps the wide +/-200 window. [source](../../photara/include/splat/options.hpp#L343) |
+| `multi_view_depth_tolerance` | read/write | `float` | `{0.F}` | Refinement stops early only for an explicit positive tolerance. The default (<= 0) uses all eight refinements to preserve median gradients. [source](../../photara/include/splat/options.hpp#L346) |
+| `multi_view_max_angle` | read/write | `float` | `{30.F}` |  [source](../../photara/include/splat/options.hpp#L365) |
+| `multi_view_min_distance` | read/write | `float` | `{0.01F}` |  [source](../../photara/include/splat/options.hpp#L366) |
+| `multi_view_max_distance` | read/write | `float` | `{1.5F}` |  [source](../../photara/include/splat/options.hpp#L367) |
+| `multi_view_robust_ncc` | read/write | `bool` | `{true}` |  [source](../../photara/include/splat/options.hpp#L369) |
+| `multi_view_ncc_lambda_reference` | read/write | `float` | `{0.45F}` |  [source](../../photara/include/splat/options.hpp#L370) |
+| `multi_view_ncc_sharpness` | read/write | `float` | `{12.F}` |  [source](../../photara/include/splat/options.hpp#L371) |
+| `multi_view_ncc_min_weight` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L372) |
+| `geometry_epsilon` | read/write | `float` | `{1e-3F}` |  [source](../../photara/include/splat/options.hpp#L384) |
+| `filter_mode` | read/write | `SplatFilterMode` | `{SplatFilterMode::classic}` |  [source](../../photara/include/splat/options.hpp#L105) |
+| `scale_modifier` | read/write | `float` | `{1.F}` |  [source](../../photara/include/splat/options.hpp#L385) |
+| `use_mvs_depth` | read/write | `bool` | `{false}` | Photometric training baseline. Geometry supervision is opt-in and can be added after fixed-model L1+SSIM convergence is verified. [source](../../photara/include/splat/options.hpp#L388) |
+| `lambda_d` | read/write | `float` | `{0.F}` | Independent AI priors, already aligned to scene units and training cameras. Zero disables loading/rendering for that prior. Does not enable DN/meshing. [source](../../photara/include/splat/options.hpp#L313) |
+| `lambda_n` | read/write | `float` | `{0.F}` |  [source](../../photara/include/splat/options.hpp#L314) |
+| `prior_directory` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L315) |
+| `use_mvs_normals` | read/write | `bool` | `{false}` |  [source](../../photara/include/splat/options.hpp#L389) |
+| `ignore_undistortion_border` | read/write | `bool` | `{false}` | In unmasked images, undistortion outside the source is missing data, not black/transparent geometry. Ignore those rays in RGB supervision. [source](../../photara/include/splat/options.hpp#L395) |
+| `adaptive_training_cache` | read/write | `bool` | `{true}` | Expand the host budget when possible. The device budget is a hard upper bound even in adaptive mode. Zero disables the host-side decoded-image cache only; bounded device prefetch remains available independently. [source](../../photara/include/splat/options.hpp#L420) |
+| `training_device_cache_bytes` | read/write | `std::size_t` | `{std::size_t{512} * 1024 * 1024}` | Packed RGBA8 plus optional depth/normal cache on CUDA or Vulkan. Zero disables device caching and device-upload lookahead. In adaptive mode this is the floor of the budget. Fixed mode retains the earlier free-VRAM/8 guard and never exceeds the configured value. [source](../../photara/include/splat/options.hpp#L425) |
+| `evaluation_iterations` | read/write | `std::vector<unsigned>` | `default initialization` | Iterations at which the caller may render fixed-view comparison snapshots. [source](../../photara/include/splat/options.hpp#L466) |
+| `preview_interval` | read/write | `unsigned` | `{0}` |  [source](../../photara/include/splat/options.hpp#L467) |
+| `preview_view_index` | read/write | `unsigned` | `{0}` | Live preview camera. 0 is the first captured frame. An optional sidecar file lets the editor change this while training without restarting. [source](../../photara/include/splat/options.hpp#L474) |
+| `preview_view_file` | read/write | `std::filesystem::path` | `default initialization` |  [source](../../photara/include/splat/options.hpp#L475) |
+| `preview_camera_file` | read/write | `std::filesystem::path` | `default initialization` | Optional orbit-camera sidecar written by the editor (W2C + intrinsics). When present and readable it overrides preview_view_index. [source](../../photara/include/splat/options.hpp#L478) |
+| `preview_vis_file` | read/write | `std::filesystem::path` | `default initialization` | Editor visualization mode sidecar: splat / points / rings. [source](../../photara/include/splat/options.hpp#L480) |
+| `preview_ack_file` | read/write | `std::filesystem::path` | `default initialization` | Optional editor acknowledgement sidecar: the number of preview frames it has finished copying out of the shared image. While it is readable the trainer drops a preview instead of waiting for the editor, so a busy editor can never stall the optimizer. [source](../../photara/include/splat/options.hpp#L485) |
 
 Methods: `apply_strategy_defaults()`. See [Python API](python.md) for signatures and behavior.
 

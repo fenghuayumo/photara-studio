@@ -106,7 +106,7 @@ SceneGeometry splat_scene_geometry_device(const photara_tensor::Tensor& means, c
 }
 
 StrategySchedule strategy_schedule(const TrainingOptions& options) {
-    const bool igs = options.densification_strategy == DensificationStrategy::adc_igs;
+    const bool igs = options.densification_strategy == DensificationStrategy::densify_photara;
     const bool adc = is_adc_strategy(options.densification_strategy);
     const bool emc = options.densification_strategy == DensificationStrategy::emc;
     const unsigned stop_iter = options.refine_stop_iter != 0 ? options.refine_stop_iter
@@ -162,7 +162,7 @@ bool is_refinement_iteration(const unsigned iteration, const TrainingOptions& op
     if (iteration <= schedule.start || iteration >= schedule.stop || schedule.every == 0 ||
         iteration % schedule.every != 0)
         return false;
-    if (options.densification_strategy == DensificationStrategy::adc_igs ||
+    if (options.densification_strategy == DensificationStrategy::densify_photara ||
         options.densification_strategy == DensificationStrategy::emc)
         return true;
     return static_cast<float>(iteration) / std::max(1.F, static_cast<float>(options.iterations)) <=
@@ -231,14 +231,9 @@ void apply_strategy_defaults(TrainingOptions& options) {
     switch (options.densification_strategy) {
     case DensificationStrategy::adc_plus:
         break;
-    case DensificationStrategy::adc_igs:
-        // ADC-IGS decides growth with the projected-position gradient gate,
-        // opacity/edge evidence sampling, gumbel selection, the random-axis
-        // exact-alpha split and the default cadence. Neither ADC-IGS nor ADC+
-        // scores by image error: the 2026-09-17 sweep measured the re-order
-        // inside the ori seed noise on every dataset
-        // (docs/ADC_IGS_ERROR_MAP_20260917), so the error map stays EMC's
-        // strategy.
+    case DensificationStrategy::densify_photara:
+        // The gradient threshold, sampling fraction and cadence above also
+        // apply to Photara's observation-weighted major-axis splits.
         break;
     case DensificationStrategy::emc:
         // Fixed-budget growth: net growth is a fixed multiplier of the

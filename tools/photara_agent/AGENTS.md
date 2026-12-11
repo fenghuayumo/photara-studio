@@ -29,7 +29,7 @@ Typical workflow:
 
 ```text
 photara-ctl project open <project.ascan> --json
-photara-ctl params set strategy=adc_igs iterations=30000 --json
+photara-ctl params set strategy=photara iterations=30000 --json
 photara-ctl job start train --json
 photara-ctl job wait --timeout 30 --json
 photara-ctl capture --out <project-dir>/agent_view.png

@@ -27,7 +27,7 @@ foreach ($run in $Runs) {
         "--output", (Join-Path $dir "splat.ply"),
         "--splat-dataset", $Dataset,
         "--splat", "--backend", $backend,
-        "--splat-strategy", "adc_igs",
+        "--splat-strategy", "photara",
         "--splat-iterations", "$Iterations",
         "--splat-densification-cap", "1000000",
         "--splat-max-resolution", "1920",

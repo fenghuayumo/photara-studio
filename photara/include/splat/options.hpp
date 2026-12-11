@@ -50,7 +50,8 @@ enum class AlphaMode {
 };
 
 enum class DensificationStrategy {
-    adc_igs,
+    densify_photara,
+    adc_igs = densify_photara, // Backward-compatible spelling.
     adc_plus,
     dense_adaptive,
     // Error-map MCMC: the contribution-weighted image error is the
@@ -83,7 +84,7 @@ enum class PpispParamType {
 
 [[nodiscard]] constexpr bool is_adc_strategy(DensificationStrategy strategy) {
     return strategy == DensificationStrategy::adc_plus ||
-           strategy == DensificationStrategy::adc_igs;
+           strategy == DensificationStrategy::densify_photara;
 }
 
 struct TrainingOptions {
@@ -152,7 +153,7 @@ struct TrainingOptions {
     // MVS initialization only enables it for the explicit dense_adaptive mode.
     bool input_is_dense{true};
     bool enable_densification{true};
-    DensificationStrategy densification_strategy{DensificationStrategy::adc_igs};
+    DensificationStrategy densification_strategy{DensificationStrategy::densify_photara};
     // Growth ceiling while densify is enabled. Initialization uses the full
     // source cloud unless initial_point_budget asks for a subset.
     std::size_t densification_cap{3'000'000};

@@ -117,7 +117,7 @@ compiled into the current native module. Selecting an unavailable device raises
 an exception from the C++ backend rather than silently launching another
 process or changing the requested backend.
 
-For paired ADC-IGS experiments, edit
+For paired Densify Photara experiments, edit
 `examples/igs_shape_experiment.json` and run from the repository root:
 
 ```powershell

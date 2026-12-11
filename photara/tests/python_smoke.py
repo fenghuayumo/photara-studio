@@ -26,8 +26,9 @@ assert training.backend == aes.TrainingBackend.CUDA
 training.backend = aes.TrainingBackend.VULKAN
 assert training.backend == aes.TrainingBackend.VULKAN
 assert (
-    training.densification_strategy == aes.DensificationStrategy.ADC_IGS
+    training.densification_strategy == aes.DensificationStrategy.DENSIFY_PHOTARA
 )
+assert aes.DensificationStrategy.ADC_IGS == aes.DensificationStrategy.DENSIFY_PHOTARA
 training.densification_strategy = aes.DensificationStrategy.ADC_PLUS
 assert training.densification_strategy == aes.DensificationStrategy.ADC_PLUS
 assert not hasattr(aes.DensificationStrategy, "DEFAULT")

@@ -1125,18 +1125,16 @@ __global__ void split_gaussians_kernel(
             local[axis] = sqrtf(fmaxf(1.F - k * k, 0.F)) * scale;
             log_scale_delta[axis] = logf(fmaxf(k, 1e-12F));
         }
-    } else if (mode == SplitMode::igs_random) {
-        // ADC-IGS split. One shared random scalar offsets every axis by its
-        // own scale, so the displacement direction is random in the local
-        // frame. Only the largest axis halves, and the children keep the
-        // alpha whose two-way composite reproduces the parent exactly.
+    } else if (mode == SplitMode::photara_major_axis) {
+        // Halving the major sigma and offsetting the equal-weight pair by
+        // sqrt(1 - 0.5^2) sigma preserves its spatial second moment.
         int largest = 0;
         if (parent_log_scales[3 * parent + 1] > parent_log_scales[3 * parent + largest])
             largest = 1;
         if (parent_log_scales[3 * parent + 2] > parent_log_scales[3 * parent + largest])
             largest = 2;
         for (int axis = 0; axis < 3; ++axis) {
-            local[axis] = expf(parent_log_scales[3 * parent + axis]) * random_samples[3 * child];
+            local[axis] = axis == largest ? 0.8660254F * expf(parent_log_scales[3 * parent + axis]) : 0.F;
             log_scale_delta[axis] = axis == largest ? logf(0.5F) : 0.F;
         }
     } else if (mode == SplitMode::long_axis) {
@@ -2168,7 +2166,7 @@ void cuda_backend::split_gaussians(
         parents.opacity_logits.ptr<float>(), parents.quaternions.ptr<float>(),
         children.means.ptr<float>(), children.log_scales.ptr<float>(),
         children.opacity_logits.ptr<float>(), parent_indices.ptr<int>(),
-        random_samples.ptr<float>(), screen_sizes.is_valid() ? screen_sizes.ptr<float>() : nullptr,
+        random_samples.is_valid() ? random_samples.ptr<float>() : nullptr, screen_sizes.is_valid() ? screen_sizes.ptr<float>() : nullptr,
         count, mode, std::clamp(minimum_opacity, 1e-8F, 0.49F), std::max(split_at_screen_size, 0.F),
         std::clamp(split_opacity_k, 1e-4F, 1.F - 1e-4F));
     check_cuda(cudaGetLastError(), "split GGGS Gaussians");

@@ -1641,7 +1641,7 @@ constexpr Entry k_entries[] = {
     {"Densification strategy", "稠密化策略", "稠密化戦略", "밀집화 전략"},
     {"Filter mode", "滤波模式", "フィルターモード", "필터 모드"},
     {"Rendering method", "渲染方法", "レンダリング方式", "렌더링 방식"},
-    {"ADC IGS", "ADC IGS", "ADC IGS", "ADC IGS"},
+    {"Densify Photara", "Densify Photara", "Densify Photara", "Densify Photara"},
     {"ADC Plus", "ADC Plus", "ADC Plus", "ADC Plus"},
     {"Iterations", "迭代次数", "イテレーション", "반복"},
     {"Training mode", "训练模式", "学習モード", "학습 모드"},

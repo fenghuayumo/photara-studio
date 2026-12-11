@@ -1,4 +1,4 @@
-"""Run paired ADC-IGS experiments through the native Python API, from JSON."""
+"""Run paired Densify Photara experiments through the native Python API, from JSON."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def make_options(aes, config, dataset, variant):
     overrides = {**config["training"], **dataset.get("training", {}), **variant["training"]}
     options = aes.TrainingOptions()
     options.backend = aes.TrainingBackend.CUDA
-    options.densification_strategy = aes.DensificationStrategy.ADC_IGS
+    options.densification_strategy = aes.DensificationStrategy.DENSIFY_PHOTARA
     options.iterations = int(overrides["iterations"])
     options.input_is_dense = bool(overrides.get("input_is_dense", False))
     options.apply_strategy_defaults()
@@ -58,7 +58,7 @@ def make_options(aes, config, dataset, variant):
         if getattr(options, key) < 0:
             raise ValueError(f"{key} must be non-negative")
     if options.input_is_dense:
-        raise ValueError("This sparse ADC-IGS experiment requires input_is_dense=false")
+        raise ValueError("This sparse Densify Photara experiment requires input_is_dense=false")
     return options, overrides
 
 
@@ -82,7 +82,7 @@ def train(config, dataset_name, variant_name):
     if not scene.view_count or not scene.dense_point_count:
         raise RuntimeError("Empty training scene")
     metadata = {
-        "backend": "CUDA", "strategy": "ADC_IGS", "training": overrides,
+        "backend": "CUDA", "strategy": "DENSIFY_PHOTARA", "training": overrides,
         "views": scene.view_count, "initial_cloud_points": scene.dense_point_count,
         "native_module": aes.__file__, "native_sha256": digest(Path(aes.__file__)),
         "state": "training",

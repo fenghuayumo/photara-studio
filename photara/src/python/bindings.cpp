@@ -316,11 +316,14 @@ NB_NOINLINE void bind_enums(nb::module_& module) {
         .value("GAUSSIAN_3DGS", splat::RenderMethod::gaussian_3dgs)
         .value("GAUSSIAN_3DGUT", splat::RenderMethod::gaussian_3dgut);
 
-    nb::enum_<splat::DensificationStrategy>(module, "DensificationStrategy")
+    auto strategy = nb::enum_<splat::DensificationStrategy>(module, "DensificationStrategy")
         .value("ADC_PLUS", splat::DensificationStrategy::adc_plus)
-        .value("ADC_IGS", splat::DensificationStrategy::adc_igs)
+        .value("DENSIFY_PHOTARA", splat::DensificationStrategy::densify_photara)
         .value("DENSE_ADAPTIVE", splat::DensificationStrategy::dense_adaptive)
         .value("EMC", splat::DensificationStrategy::emc);
+    // Both spellings resolve to the same Python enum singleton.
+    nb::setattr(strategy, "ADC_IGS", strategy.attr("DENSIFY_PHOTARA"));
+    strategy.attr("_member_map_")["ADC_IGS"] = strategy.attr("DENSIFY_PHOTARA");
 
     nb::enum_<sfm::PositioningBackend>(module, "PositioningBackend")
         .value("AUTOMATIC", sfm::PositioningBackend::automatic)

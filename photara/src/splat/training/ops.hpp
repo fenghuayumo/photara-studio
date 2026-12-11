@@ -290,20 +290,9 @@ enum class SplitMode {
     adc_covariance,
     // Dense MVS tangent-plane split: local Z keeps the fused normal thickness.
     dense_tangent,
-    // ADC-IGS split: one shared normal scalar xi pushes both children apart
-    // along every local axis by its own scale, so the direction is random in
-    // the local frame and the mixture variance grows instead of being
-    // preserved. Only the largest axis halves, there is no screen-size trim,
-    // and the alpha maps (1-a) -> (1-a')^2 so the two children composite back
-    // to the parent exactly. ADC-IGS must keep this operator: routing its
-    // growth through adc_covariance instead cost 1.33 dB and 1.50 dB on the
-    // ori protocol at seeds 42 and 7 (SSIM -0.009 / -0.014). The covariance
-    // operator shrinks and displaces along the major axis only, so its
-    // children stay wide across the other two while its alpha mapping is the
-    // milder (1-a)^(1/sqrt2) one; ADC-IGS then keeps half the surface width
-    // repaired and the mesh turns soft (Marching Cubes 12.1M faces against
-    // 7.1M for the same seed).
-    igs_random,
+    // Split on the major axis while preserving the spatial covariance of
+    // the equal-weight pair. Keep the two-way alpha mapping of ADC-IGS.
+    photara_major_axis,
     // EMC long-axis split, arXiv:2508.12313: the largest axis halves, the
     // other two shrink to 0.85, and both children move apart along the major
     // axis by half its scale. Opacity maps through the scheduled factor k:

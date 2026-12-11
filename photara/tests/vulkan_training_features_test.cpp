@@ -359,7 +359,7 @@ void training_test() {
         }
     TrainingOptions o;
     o.backend = TrainingBackend::vulkan;
-    o.densification_strategy = DensificationStrategy::adc_igs;
+    o.densification_strategy = DensificationStrategy::densify_photara;
     o.iterations = 8;
     o.sh_degree = 1;
     o.input_is_dense = false;

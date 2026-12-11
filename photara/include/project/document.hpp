@@ -94,7 +94,7 @@ struct Settings : photara::splat::TrainingLossSettings {
     float popspa_keep_ratio = 0.2F;
     int sh_degree = 3;
     int preview_interval = 50;
-    // 0=adc_igs, 1=adc_plus, 2=dense_adaptive.
+    // 0=densify_photara, 1=adc_plus, 2=dense_adaptive.
     int strategy = 0;
     int render_method = 0;
     int filter_mode = 0; // 0 Classic, 1 Mip2D, 2 Mip3D.

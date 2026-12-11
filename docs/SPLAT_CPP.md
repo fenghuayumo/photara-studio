@@ -64,7 +64,7 @@ sorting, blending, losses, backward, and optimizer updates execute on CUDA.
 
 Backend selection belongs in shared C++ dispatchers. CUDA translation units
 implement CUDA operations and must not call Vulkan implementations. Training
-scheduling remains shared for ADC-IGS; backend-specific synchronization and
+scheduling remains shared for Densify Photara; backend-specific synchronization and
 profiling diagnostics retain their existing behavior. The hardware-independent
 `photara/tests/splat_backend_layering_test.py` guards this boundary, while
 `photara_splat_backend_dispatch_test --cuda/--vulkan` exercises device dispatch.
@@ -171,7 +171,7 @@ at the working image resolution and transparent-alpha supervision are supported.
 MVS masks gate geometry validity without attenuating valid geometry gradients;
 AI-prior supervision retains its fractional mask weighting.
 
-The Vulkan ADC-IGS path supports the revised covariance-oriented exploration
+The Vulkan Densify Photara path supports the revised covariance-oriented exploration
 noise in addition to the original bounded noise. Other densification strategies
 remain outside the Vulkan training scope. The `visualize()` points mode also
 runs on Vulkan, including SH0–3 colors, pinhole/fisheye/equirectangular and
@@ -250,7 +250,9 @@ points, rather than remaining stuck on an incompatible seed or isovalue.
 
 Photara exposes three strategies:
 
-- **ADC-IGS**: default adaptive density control.
+- **Densify Photara** is the default (`--splat-strategy photara`, aliases `densify_photara` and `adc_igs`).
+  Each split halves the longest local scale and places both children symmetrically
+  along that axis, preserving the parent midpoint and equal-weight spatial covariance.
 - **ADC+**: aggressive budget-aware growth and recycling.
 - **EMC**: deterministic topology schedule useful for controlled comparisons.
 
@@ -259,12 +261,19 @@ formats. Topology changes preserve all active model fields and optimizer state.
 An initialization point budget can cap the sparse seed without changing the
 source SfM scene.
 
-ADC-IGS allocates replacement slots first, ranks remaining oversized parents
+When the model is at its cap and still in the growth phase, Densify Photara
+reserves up to a quarter of the replacement slots for gradient-qualified
+parents. Unused reservations return to the replacement pool.
+
+Densify Photara fills the remaining replacement slots, ranks oversized parents
 by size times persistent oversize evidence, then samples disjoint gradient
-growth parents. The union is never truncated in storage-index order. Logs
+growth parents. All three stages weight evidence by `n / (n + 1)`, where
+`n` counts contributing observations during this refinement window. Gradient
+sampling also weights by the square root of opacity, so a translucent feature
+can still grow. The union is never truncated in storage-index order. Logs
 distinguish `oversized_candidates` from the actual `oversized_selected` count.
 
-For equirectangular views, both ADC-Plus and ADC-IGS use
+For equirectangular views, both ADC-Plus and Densify Photara use
 `atan(3 * tangent_sigma / distance)` from the world-space Gaussian covariance,
 with an internal 30-degree oversize gate. This angular footprint estimate avoids
 longitude stretching at the poles; it is not an exact projection of a large 3D
@@ -611,7 +620,7 @@ Delivered:
 
 - sparse SfM and imported-dataset initialization;
 - CUDA forward/backward and Photara Tensor Adam;
-- ADC-IGS, ADC+, and EMC;
+- Densify Photara, ADC+, and EMC;
 - external masks and source-alpha fallback;
 - PPISP and bilateral-grid correction;
 - geometry losses, learned normal field, and 3D filtering;

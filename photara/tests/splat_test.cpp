@@ -5620,9 +5620,9 @@ void test_source_resolution_and_knn_initialization() {
             splat_rotations[2] == 0.F && splat_rotations[3] == 0.F &&
             std::abs(splat_model.opacity_logits.to_vector()[0]) < 1e-6F,
         "ADC+ sparse initialization does not match brush");
-    options.densification_strategy = splat::DensificationStrategy::adc_igs;
+    options.densification_strategy = splat::DensificationStrategy::densify_photara;
     for (const auto strategy : {splat::DensificationStrategy::adc_plus,
-                                splat::DensificationStrategy::adc_igs}) {
+                                splat::DensificationStrategy::densify_photara}) {
         auto shared = options;
         shared.densification_strategy = strategy;
         shared.input_is_dense = false;
@@ -6683,7 +6683,7 @@ void test_igs_refinement_decisions() {
     };
 
     TrainingOptions options;
-    options.densification_strategy = DensificationStrategy::adc_igs;
+    options.densification_strategy = DensificationStrategy::densify_photara;
     options.refine_start_iter = 0;
     options.refine_stop_iter = 200;
     options.refine_every = 100;
@@ -6895,7 +6895,7 @@ void test_densification_cap_stops_igs_growth() {
     stats.view_support = Tensor::full({4}, 2.F, gpu);
     stats.max_screen_radius = Tensor::full({4}, 0.01F, gpu);
     TrainingOptions options;
-    options.densification_strategy = DensificationStrategy::adc_igs;
+    options.densification_strategy = DensificationStrategy::densify_photara;
     apply_strategy_defaults(options);
     // This test drives refinements itself and checks the budget arithmetic, so
     // it pins the interval instead of inheriting the preset cadence.
@@ -6955,7 +6955,7 @@ void test_adc_recycled_capacity_repairs_oversize() {
         if (sampled)
             stats.priority = stats.max_screen_radius.clone();
         TrainingOptions options;
-        options.densification_strategy = sampled ? DensificationStrategy::adc_igs : DensificationStrategy::adc_plus;
+        options.densification_strategy = sampled ? DensificationStrategy::densify_photara : DensificationStrategy::adc_plus;
         options.densification_cap = 8;
         options.iterations = 1000;
         options.grow_stop_iter = 0;
@@ -7661,10 +7661,10 @@ void test_densification_strategies_and_dense_bypass() {
     using namespace photara;
     require(
         splat::TrainingOptions{}.densification_strategy ==
-            splat::DensificationStrategy::adc_igs,
+            splat::DensificationStrategy::densify_photara,
         "ADC-IGS is no longer the default densification strategy");
     require(
-        static_cast<int>(splat::DensificationStrategy::adc_igs) == 0 &&
+        static_cast<int>(splat::DensificationStrategy::densify_photara) == 0 &&
             static_cast<int>(splat::DensificationStrategy::adc_plus) == 1 &&
             static_cast<int>(splat::DensificationStrategy::dense_adaptive) ==
                 2,
@@ -7741,7 +7741,7 @@ void test_densification_strategies_and_dense_bypass() {
     options.grow_stop_iter = options.refine_stop_iter;
     for (const auto strategy : {
              splat::DensificationStrategy::adc_plus,
-             splat::DensificationStrategy::adc_igs}) {
+             splat::DensificationStrategy::densify_photara}) {
         options.densification_strategy = strategy;
         unsigned progress_steps = 0;
         const auto model = splat::Trainer(options).train(
@@ -7809,7 +7809,7 @@ void test_densification_strategies_and_dense_bypass() {
                 29'800, full_splat_schedule),
         "ADC+ refined after Brush's 95% cutoff");
     auto igs_schedule = full_splat_schedule;
-    igs_schedule.densification_strategy = splat::DensificationStrategy::adc_igs;
+    igs_schedule.densification_strategy = splat::DensificationStrategy::densify_photara;
     splat::apply_strategy_defaults(igs_schedule);
     // Both ADC presets start at step 200 without a warmup. IGS retains its
     // existing stop window; explicit schedule overrides remain supported.
@@ -7863,7 +7863,7 @@ void test_densification_strategies_and_dense_bypass() {
         "ADC+ did not use brush's first refinement at iteration 200");
 
     options.input_is_dense = true;
-    options.densification_strategy = splat::DensificationStrategy::adc_igs;
+    options.densification_strategy = splat::DensificationStrategy::densify_photara;
     options.evaluation_iterations = {2};
     options.evaluation_split_every = 2;
     options.preview_interval = 2;

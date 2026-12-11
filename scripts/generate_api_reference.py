@@ -59,12 +59,18 @@ def generate() -> str:
            "This lists the Python-exposed subset of C++ members. C++ may expose additional fields.", "",
            "## Enumerations", "",
            "| Python enum | C++ enum | Python member → C++ member |", "|---|---|---|"]
-    enum_pattern = r'nb::enum_<([^>]+)>\(\s*module,\s*"([^"]+)"\)([\s\S]*?);'
+    enum_pattern = r'(?:auto\s+(\w+)\s*=\s*)?nb::enum_<([^>]+)>\(\s*module,\s*"([^"]+)"\)([\s\S]*?);'
     for enum in re.finditer(enum_pattern, source):
-        values = re.findall(r'\.value\(\s*"([^"]+)",\s*([\w:]+)\s*\)', enum[3])
+        values = re.findall(r'\.value\(\s*"([^"]+)",\s*([\w:]+)\s*\)', enum[4])
         if not values:
-            raise ValueError(f"No enum values parsed: {enum[2]}")
-        out.append(f"| `{enum[2]}` | `{enum[1]}` | " + "; ".join(f"`{a}` → `{b.split('::')[-1]}`" for a, b in values) + " |")
+            raise ValueError(f"No enum values parsed: {enum[3]}")
+        if enum[1]:
+            owner = re.escape(enum[1])
+            aliases = re.findall(r'nb::setattr\(' + owner + r', "([^"]+)", ' + owner +
+                                 r'\.attr\("([^"]+)"\)\)', source)
+            members = dict(values)
+            values.extend((alias, members[target]) for alias, target in aliases)
+        out.append(f"| `{enum[3]}` | `{enum[2]}` | " + "; ".join(f"`{a}` → `{b.split('::')[-1]}`" for a, b in values) + " |")
 
     classes = list(re.finditer(r'nb::class_<([^>]+)>\(\s*module,\s*"([^"]+)"\)', source))
     out += ["", "## Type index", ""]

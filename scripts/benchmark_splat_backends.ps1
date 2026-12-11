@@ -29,7 +29,7 @@ $common = @(
     '--splat',
     '--splat-iterations', "$Iterations",
     '--splat-log-interval', "$LogInterval",
-    '--splat-strategy', 'adc_igs',
+    '--splat-strategy', 'photara',
     "--splat-densification=$($Densification.IsPresent.ToString().ToLowerInvariant())",
     '--splat-densification-cap', '1000000',
     '--splat-max-resolution', "$MaxResolution",

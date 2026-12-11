@@ -464,7 +464,7 @@ json describe_schema() {
         fields.push_back(setting_spec(
             "strategy", "enum", "Gaussian densification strategy.",
             nullptr, nullptr, 0,
-            json::array({"adc_igs", "adc_plus", "dense_adaptive"})));
+            json::array({"photara", "adc_plus", "dense_adaptive"})));
         fields.push_back(setting_spec(
             "training_mode", "enum", "Training quality preset.",
             nullptr, nullptr, 1, json::array({"fast", "standard", "high"})));
@@ -719,9 +719,11 @@ json apply_parameter_patch(App& app, const json& patch) {
     }
     if (patch.contains("strategy")) {
         int value{};
-        if (!read_choice(
+        if (patch["strategy"] == "adc_igs" || patch["strategy"] == "densify_photara")
+            value = 0;
+        else if (!read_choice(
                 patch["strategy"], "strategy",
-                {"adc_igs", "adc_plus", "dense_adaptive"}, value, message))
+                {"photara", "adc_plus", "dense_adaptive"}, value, message))
             return invalid(message);
         settings.strategy = value;
         note("strategy");

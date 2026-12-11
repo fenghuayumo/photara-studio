@@ -389,7 +389,7 @@ RefinementCounts refine_gaussians(
             model, stats, iteration, scene_extent, scene_center, options, states);
     if (options.densification_strategy == DensificationStrategy::emc)
         return refine_emc(model, stats, iteration, options, random, states);
-    if (options.densification_strategy == DensificationStrategy::adc_igs)
+    if (options.densification_strategy == DensificationStrategy::densify_photara)
         return IgsStrategy{}.refine(
             model, stats, iteration, scene_extent, scene_center, options, random, states);
     // Dense MVT input is the only strategy left with host-side decisions.

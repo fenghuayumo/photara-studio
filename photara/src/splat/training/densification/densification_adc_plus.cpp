@@ -97,12 +97,11 @@ photara_tensor::Tensor weighted_sample_without_replacement(
     return indices.index_select(0, slots).to(photara_tensor::DataType::Int32);
 }
 
-void grow_igs_random_gpu(
+void grow_photara_gpu(
     GaussianModel& model,
     const photara_tensor::Tensor& parents,
     const photara_tensor::Tensor& screen_sizes,
     const TrainingOptions& options,
-    std::mt19937& random,
     const AdamStates& states,
     const photara_tensor::Tensor& retained_indices) {
     const std::size_t count = parents.numel();
@@ -111,14 +110,6 @@ void grow_igs_random_gpu(
             select_training_rows_gpu(model, retained_indices, states);
         return;
     }
-    // One normal per local axis: the random-axis split direction, sampled on
-    // the host exactly like the legacy grow path it replaces.
-    std::vector<float> samples(3 * count);
-    std::normal_distribution<float> normal(0.F, 1.F);
-    for (float& value : samples)
-        value = normal(random);
-    const auto random_tensor =
-        photara_tensor::Tensor::from_vector(samples, {count, std::size_t{3}}, model.means.device());
     using photara_tensor::Tensor;
     using RemapRows = Tensor (*)(const Tensor&, const Tensor&, const Tensor&, std::size_t);
     RemapRows remap_rows = nullptr;
@@ -138,8 +129,8 @@ void grow_igs_random_gpu(
         auto children = select_model_rows(model, source_parents);
         const auto selected_screen = screen_sizes.index_select(0, parents);
         detail::split_gaussians(
-            model, children, source_parents, random_tensor, selected_screen,
-            detail::SplitMode::igs_random, options.prune_opacity, 0.F);
+            model, children, source_parents, {}, selected_screen,
+            detail::SplitMode::photara_major_axis, options.prune_opacity, 0.F);
         detail::zero_adam_rows(source_parents, states.values);
         if (states.sh_quant)
             detail::sh_adam_quant_zero_rows(*states.sh_quant, source_parents);
@@ -176,7 +167,7 @@ void grow_igs_random_gpu(
     if (retained_indices.is_valid())
         select_training_rows_gpu(model, retained_indices, states);
     grow_parents_gpu(
-        model, parents, screen_sizes, detail::SplitMode::igs_random, random_tensor,
+        model, parents, screen_sizes, detail::SplitMode::photara_major_axis, {},
         options.prune_opacity, 0.F, false, states);
 }
 

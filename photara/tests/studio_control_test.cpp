@@ -67,6 +67,11 @@ int main() {
             app.settings.filter_mode == 2, "filter mode patch failed");
         require(!ok(call("studio.params.patch", {{"patch", {{"filter_mode", "mip"}}}})),
             "unsupported combined filter mode accepted");
+        for (const char* name : {"photara", "densify_photara", "adc_igs"}) {
+            app.settings.strategy = 1;
+            require(ok(call("studio.params.patch", {{"patch", {{"strategy", name}}}})) &&
+                    app.settings.strategy == 0, "Photara strategy spelling not accepted");
+        }
         require(!ok(call("studio.params.patch", {{"patch", {{"iterations", 17}, {"strategy", "invalid"}}}})), "invalid patch accepted");
         require(app.settings.iterations == iterations, "failed patch partially modified settings");
         require(ok(call("studio.params.patch", {{"patch", {{"iterations", 17}}}}, "patch-1")), "valid patch failed");

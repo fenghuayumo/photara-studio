@@ -241,7 +241,7 @@ struct ReconstructCli {
     float splat_min_scale_fraction{1e-4F};
     float splat_max_scale_fraction{0.002F};
     bool splat_constrain_scales{false};
-    std::string splat_strategy{"adc_igs"};
+    std::string splat_strategy{"photara"};
     std::string splat_render_method{"3dgs"};
     float splat_growth_factor{0.F};
     unsigned splat_seed{42};
@@ -528,7 +528,7 @@ void print_help(const cxxopts::Options& options) {
                  "(default false)\n"
               << "  --splat-ppisp-type TYPE  no_crf_no_vig (default), no_crf, or original\n"
               << "  --splat-render-method 3dgs|3dgut (CUDA or Vulkan)\n"
-              << "  --splat-strategy adc_plus|adc_igs|emc\n"
+              << "  --splat-strategy photara|adc_plus|emc\n"
               << "  --splat-densification=BOOL  enable split/prune (default true)\n"
               << "  --splat-speedy-pruning=BOOL  opt-in sensitivity pruning (all modes default false)\n"
               << "  --splat-popspa=BOOL  post-training compaction with two pruning passes and 10,000 refinement steps\n"
@@ -1054,8 +1054,8 @@ ReconstructCli parse_cli(int argc, char** argv) {
          cxxopts::value<bool>()->default_value("true")->implicit_value("true"))
         ("splat-render-method", "Gaussian rendering: 3dgs or 3dgut (CUDA or Vulkan)",
          cxxopts::value<std::string>()->default_value("3dgs"))
-        ("splat-strategy", "Densification: adc_plus, adc_igs",
-         cxxopts::value<std::string>()->default_value("adc_igs"))
+        ("splat-strategy", "Densification: photara, adc_plus, emc",
+         cxxopts::value<std::string>()->default_value("photara"))
         ("splat-densification", "Enable splat split/prune",
          cxxopts::value<bool>()->default_value("true")->implicit_value("true"))
         ("splat-growth-factor",
@@ -1736,6 +1736,8 @@ ReconstructCli parse_cli(int argc, char** argv) {
     cli.splat_ppisp_before_bilagrid =
         result["splat-ppisp-before-bilagrid"].as<bool>();
     cli.splat_strategy = result["splat-strategy"].as<std::string>();
+    if (cli.splat_strategy == "adc_igs" || cli.splat_strategy == "densify_photara")
+        cli.splat_strategy = "photara";
     cli.splat_render_method = result["splat-render-method"].as<std::string>();
     if (cli.splat_render_method != "3dgs" && cli.splat_render_method != "3dgut")
         throw std::invalid_argument("--splat-render-method must be 3dgs or 3dgut");
@@ -2140,10 +2142,10 @@ ReconstructCli parse_cli(int argc, char** argv) {
         !std::isfinite(cli.loss_settings.shape_max_axis_ratio) || cli.loss_settings.shape_max_axis_ratio < 1.F)
         throw std::invalid_argument("Axis-ratio penalty requires non-negative finite weight and finite threshold >= 1");
     if (cli.splat_strategy != "adc_plus" &&
-        cli.splat_strategy != "adc_igs" &&
+        cli.splat_strategy != "photara" &&
         cli.splat_strategy != "emc")
         throw std::invalid_argument(
-            "--splat-strategy must be adc_plus, adc_igs or emc");
+            "--splat-strategy must be photara, adc_plus or emc");
     if (cli.splat_densification_cap == 0)
         throw std::invalid_argument(
             "--splat-densification-cap must be positive");
@@ -3776,7 +3778,7 @@ std::optional<photara::mvs::Mesh> run_splat_training(
             photara::splat::DensificationStrategy::emc;
     else
         options.densification_strategy =
-            photara::splat::DensificationStrategy::adc_igs;
+            photara::splat::DensificationStrategy::densify_photara;
     // ADC+ and ADC-IGS share the Brush learning rates, initial opacity and
     // growth thresholds. Apply user overrides after the strategy preset.
     photara::splat::apply_strategy_defaults(options);

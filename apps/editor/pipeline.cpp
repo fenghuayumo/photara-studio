@@ -398,7 +398,7 @@ std::string lower_extension(const std::filesystem::path& path) {
 
 const char* strategy_flag(const int index) {
     switch (index) {
-        case 0: return "adc_igs";
+        case 0: return "photara";
         case 1: return "adc_plus";
         case 2: return "dense_adaptive";
         default:

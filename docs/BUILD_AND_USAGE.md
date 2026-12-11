@@ -358,7 +358,7 @@ photara_studio.exe --enable-agent-control
 photara-ctl doctor
 photara-ctl state --json
 photara-ctl schema --json
-photara-ctl params set iterations=30000 strategy=adc_igs
+photara-ctl params set iterations=30000 strategy=photara
 photara-ctl job start train --json
 photara-ctl job wait --timeout 30 --json
 photara-ctl job wait --op op_1 --timeout 30 --json
@@ -494,7 +494,7 @@ TSDF by default. The CPU PatchMatch scheduler can be tuned with
 
 Sparse SfM points initialize Gaussian training unless `--dense` or
 `--dense-ply` supplies a dense initializer. The default densification strategy
-is `adc_igs`; the CLI also exposes `adc_plus` and `emc`. Training supports SOG,
+is `photara`; the CLI also exposes `adc_plus` and `emc`. Training supports SOG,
 SPZ, GLB, and the native project workflow. Use `--mesh` to extract a surface
 after training:
 
@@ -702,7 +702,7 @@ The implementation currently includes:
   a selective LightGlue rescue matcher;
 - CUDA PatchMatch MVS with a CPU fallback and multi-view depth fusion;
 - CGAL global Delaunay graph-cut meshing and sparse TSDF extraction;
-- CUDA Gaussian Splatting with ADC+, ADC-IGS, and EMC densification,
+- CUDA Gaussian Splatting with ADC+, Densify Photara, and EMC densification,
   progressive-resolution training, multi-view geometry, NCC, and normal
   supervision;
 - Gaussian-to-mesh extraction through median-depth TSDF or the

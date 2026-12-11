@@ -134,7 +134,9 @@ void cuda_igs_remap_correctness() {
     const auto make_model = [] {
         GaussianModel model;
         model.means = Tensor::arange(0.F, 12.F, 1.F, cuda).reshape({4, 3});
-        model.log_scales = Tensor::full({count, 3}, -2.F, cuda);
+        model.log_scales = Tensor::from_vector(
+            {-2.F, -2.F, -2.F, -2.F, -2.F, -2.F, -2.F, -2.F, -2.F, -4.F, -2.F, -5.F},
+            {count, 3}, cuda);
         model.quaternions = Tensor::from_vector(
             {1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F},
             {count, 4}, cuda);
@@ -159,17 +161,12 @@ void cuda_igs_remap_correctness() {
         quant.packed.fill_(19.F);
         quant.bounds.fill_(2.5F);
         const AdamStates states{&means, &scales, &rotations, &opacity, &sh, &normals, &quant};
-        std::mt19937 random(42);
         if (fused) {
-            grow_igs_random_gpu(model, parents, screen, options, random, states, keep);
+            grow_photara_gpu(model, parents, screen, options, states, keep);
         } else {
-            std::vector<float> samples(parents.numel() * 3);
-            std::normal_distribution<float> normal(0.F, 1.F);
-            for (auto& value : samples)
-                value = normal(random);
             select_training_rows_gpu(model, keep, states);
-            grow_parents_gpu(model, parents, screen, detail::SplitMode::igs_random,
-                             Tensor::from_vector(samples, {parents.numel(), 3}, cuda),
+            grow_parents_gpu(model, parents, screen, detail::SplitMode::photara_major_axis,
+                             {},
                              options.prune_opacity, 0.F, false, states);
         }
         std::vector<std::vector<float>> snapshot;
@@ -185,10 +182,41 @@ void cuda_igs_remap_correctness() {
         }
         return snapshot;
     };
-    require(run(true) == run(false), "Fused IGS remap changed the model or Adam moments");
+    const auto fused = run(true);
+    const auto& centers = fused.front();
+    const float offset = 0.8660254F * std::exp(-2.F);
+    require(std::abs(centers[1] - (10.F - offset)) < 1e-6F &&
+                std::abs(centers[10] - (10.F + offset)) < 1e-6F &&
+                centers[0] == 9.F && centers[9] == 9.F &&
+                centers[2] == 11.F && centers[11] == 11.F,
+            "Photara split must preserve the midpoint and both transverse axes");
+    const auto& scales = fused[1];
+    require(scales[0] == -4.F && scales[2] == -5.F &&
+                std::abs(scales[1] - (-2.F + std::log(0.5F))) < 1e-6F &&
+                scales[9] == scales[0] && scales[10] == scales[1] && scales[11] == scales[2],
+            "Photara split must halve only the longest scale");
+    const auto& opacity = fused[3];
+    const float alpha = 1.F / (1.F + std::exp(-opacity[0]));
+    require(opacity[0] == opacity[3] &&
+                std::abs(alpha * (2.F - alpha) - 1.F / (1.F + std::exp(0.25F))) < 1e-6F,
+            "Photara split must preserve the two-way alpha mapping");
+    require(fused == run(false), "Fused IGS remap changed the model or Adam moments");
+}
+
+void capped_growth_reserve_correctness() {
+    using photara::splat::densification::select_igs_parents;
+    const auto donors = Tensor::full({6}, 1.F, cuda);
+    const auto detail = Tensor::from_vector({0.F, 0.F, 0.F, 0.F, 1.F, 0.F}, {6}, cuda);
+    const auto selection = select_igs_parents(donors, {}, detail, 4, 2, 4, nullptr, nullptr, 2);
+    const auto indices = selection.parents.to_vector_int();
+    const std::set<int> unique(indices.begin(), indices.end());
+    require(selection.growth == 1 && selection.replacement == 3 &&
+                indices.size() == 4 && unique.size() == 4 && unique.count(4) == 1,
+            "Capped refinement must give detail a slot and recycle unused reservations");
 }
 
 void correctness() {
+    capped_growth_reserve_correctness();
     tensor_selection_correctness();
     cuda_fill_and_remap_correctness();
     cuda_igs_remap_correctness();

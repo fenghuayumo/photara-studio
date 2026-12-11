@@ -26,7 +26,7 @@ struct IgsSelectionProfile {
     double compact_ms{};
 };
 
-// Allocate disjoint sets before their union, preserving replacement priority.
+// Allocate disjoint sets. The reserved growth slots use replacement capacity.
 IgsSelection select_igs_parents(
     const photara_tensor::Tensor& replacement_weights,
     const photara_tensor::Tensor& oversize_scores,
@@ -35,14 +35,15 @@ IgsSelection select_igs_parents(
     std::size_t desired_growth,
     std::size_t capacity,
     std::mt19937* random = nullptr,
-    IgsSelectionProfile* profile = nullptr);
+    IgsSelectionProfile* profile = nullptr,
+    std::size_t reserved_growth_slots = 0);
 
-// ADC-IGS refinement. Every decision - prune masks, candidate scores and
+// Densify Photara refinement. Every decision - prune masks, candidate scores and
 // weights, replacement and growth sampling, which parents split - is shared
 // across the backends from the per-step statistics: the recycle-fraction/best-row/cap
 // pruning policy, the accumulated-gradient gate, opacity x edge-factor
 // replacement sampling, forced oversized splits and the exact-alpha
-// random-axis split. Weighted sampling stays on each GPU backend and preserves
+// major-axis split. Weighted sampling stays on each GPU backend and preserves
 // the Gumbel/Plackett-Luce distribution, with backend-local seeded sequences.
 // Shared device plumbing lives in densification_internal.hpp.
 class IgsStrategy {

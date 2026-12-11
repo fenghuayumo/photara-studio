@@ -14,7 +14,7 @@ NEUTRAL = {
     'JPEG %d', 'NMS %.2f', 'DCC', 'glTF', 'Photara ASFM', 'COLMAP',
     'Nerfstudio / Blender', 'OpenMVS', 'Niantic SPZ.',
     'Khronos KHR_gaussian_splatting GLB.', 'VRAM %s / %s  %.0f%%',
-    'RealityCapture', 'ADC IGS', 'ADC Plus', 'TSDF', 'PAM', 'sRGB',
+    'RealityCapture', 'Densify Photara', 'ADC Plus', 'TSDF', 'PAM', 'sRGB',
     'RGB', '3DGS', 'Photara Studio', 'PNG', 'Delaunay',
 }
 FORMAT = re.compile(r'(?<![0-9])%(?:[-+#0 ]*\d*(?:\.\d+)?(?:hh|ll|[hljztL])?[diuoxXfFeEgGaAcsp]|%)')

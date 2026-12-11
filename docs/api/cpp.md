@@ -276,7 +276,7 @@ trainer. `train` is synchronous and returns an owning `GaussianModel`. Scene
 must contain calibrated views and nonempty initialization points, unless a valid
 resume path supplies the model. Enable depth/normal supervision only with the
 required maps. There is no CPU training backend. Vulkan is a compiled option
-with a restricted feature set; current native validation permits ADC-IGS
+with a restricted feature set; current native validation permits Densify Photara
 densification and rejects unsupported settings such as external MVS targets or
 transparent-alpha supervision. Inspect backend errors rather than assuming all
 CUDA training settings are portable.

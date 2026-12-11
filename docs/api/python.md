@@ -195,7 +195,7 @@ The handle exposes `dataset_format`, `resolved_source`, `initial_point_cloud`,
 | Signature | Return / effects |
 |---|---|
 | `apply_strategy_defaults(options: TrainingOptions)` | Same `TrainingOptions` object; mutates strategy-dependent settings. Also available as `options.apply_strategy_defaults()`. |
-| `training_options_for_scene(scene: MvsScene)` | New `TrainingOptions`; sets `input_is_dense` from the scene's initialization metadata and applies default ADC-IGS strategy settings. Apply custom strategy defaults and overrides afterward. |
+| `training_options_for_scene(scene: MvsScene)` | New `TrainingOptions`; sets `input_is_dense` from the scene's initialization metadata and applies default Densify Photara strategy settings. Apply custom strategy defaults and overrides afterward. |
 | `train_3dgs(scene: MvsScene, options=None, progress=None, preview=None)` | New `GaussianModel`; `None` options use `training_options_for_scene(scene)`. Explicit options are copied and respected, including `input_is_dense`; they are not automatically rewritten. |
 | `load_3dgs(path: Path, format=GaussianFormat.AUTO, device=Device.CUDA)` | New `GaussianModel`; choose inferred/explicit format and CPU, CUDA or Vulkan storage, subject to native reader/device support. CPU storage does not enable CPU training. |
 | `compact_popspa(model: GaussianModel, scene: MvsScene, options=TrainingOptions(), progress=None, preview=None)` | New compacted `GaussianModel`; uses registered views and source images, preserving the input model. Configure `popspa_*` fields; no initialization or densification occurs. |
@@ -217,7 +217,7 @@ For sparse-only training directly from SfM, call
 `load_dataset` already initializes its cloud. Both paths avoid PatchMatch.
 MVS fusion and `load_dense_cloud` mark the initialization dense; sparse/random
 dataset initialization is marked sparse. Use `training_options_for_scene` when
-constructing explicit options so sparse inputs enable ADC-IGS growth. A directly
+constructing explicit options so sparse inputs enable Densify Photara growth. A directly
 constructed `TrainingOptions()` retains the native `input_is_dense=True` default.
 If enabling MVS depth/normal supervision, estimate the corresponding maps.
 

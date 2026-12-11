@@ -859,9 +859,9 @@ GaussianModel Trainer::train_impl(
             "AI depth supervision requires a finite positive geometry epsilon");
     if (vulkan_backend) {
         if (options_.enable_densification &&
-            options_.densification_strategy != DensificationStrategy::adc_igs)
+            options_.densification_strategy != DensificationStrategy::densify_photara)
             throw std::invalid_argument(
-                "Vulkan densification currently supports the shared ADC-IGS "
+                "Vulkan densification currently supports the shared Densify Photara "
                 "strategy only");
         core::Logger::instance().info("splat training backend=vulkan orchestration=shared");
     } else {
@@ -1940,7 +1940,7 @@ GaussianModel Trainer::train_impl(
                 gradients.refine_weight, rendered.visibility, rendered.radii, densification_stats,
                 target.camera.width, target.camera.height, true,
                 is_adc_strategy(options_.densification_strategy) || emc, 1.F,
-                (options_.densification_strategy == DensificationStrategy::adc_igs || emc)
+                (options_.densification_strategy == DensificationStrategy::densify_photara || emc)
                     ? options_.densify_screen_threshold
                     : 0.F,
                 gradients.refine_weight, static_cast<int>(view_index), image_error,

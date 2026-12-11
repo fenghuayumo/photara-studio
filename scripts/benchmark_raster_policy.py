@@ -81,7 +81,7 @@ def main():
                     continue
             command = [str(args.exe.resolve()), '--images', str(args.images.resolve()),
                 '--splat-dataset', str(args.colmap.resolve()), '--output', str((folder/'model.ply').resolve()),
-                '--splat', '--mesh=false', '--backend', 'cuda', '--splat-strategy', 'adc_igs', '--capture-mode', 'scene',
+                '--splat', '--mesh=false', '--backend', 'cuda', '--splat-strategy', 'photara', '--capture-mode', 'scene',
                 '--splat-iterations', str(args.iterations), '--splat-seed', str(seed),
                 '--splat-max-resolution', '0', '--splat-progressive-resolution=true',
                 '--splat-progressive-interval', str(args.progressive_interval),

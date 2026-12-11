@@ -251,7 +251,8 @@ IgsSelection select_igs_parents(
     const std::size_t desired_growth,
     const std::size_t capacity,
     std::mt19937* random,
-    IgsSelectionProfile* profile) {
+    IgsSelectionProfile* profile,
+    const std::size_t reserved_growth_slots) {
     IgsSelection result;
     const auto device = replacement_weights.device();
     std::mt19937 fallback_random(0);
@@ -259,8 +260,22 @@ IgsSelection select_igs_parents(
     auto chosen = photara_tensor::Tensor::zeros_bool({replacement_weights.numel()}, device);
     PhaseClock clock;
     clock.start();
+    const std::size_t replacement_capacity = std::min(replacement_slots, capacity);
+    const std::size_t reserve = std::min({replacement_capacity, desired_growth, reserved_growth_slots});
+    if (reserve && growth_weights.is_valid()) {
+        const auto detail = weighted_gumbel_sample(
+            growth_weights, reserve, selection_random,
+            profile ? &profile->growth_count_ms : nullptr,
+            profile ? &profile->growth_sort_ms : nullptr);
+        result.growth = detail.numel();
+        if (result.growth)
+            chosen.index_fill_(0, detail, 1.F);
+    }
+    if (profile)
+        profile->growth_gumbel_ms = clock.split();
     const auto replacement = weighted_gumbel_sample(
-        replacement_weights, std::min(replacement_slots, capacity), selection_random,
+        result.growth ? replacement_weights.masked_fill(chosen, 0.F) : replacement_weights,
+        replacement_capacity - result.growth, selection_random,
         profile ? &profile->replacement_count_ms : nullptr,
         profile ? &profile->replacement_sort_ms : nullptr);
     if (profile)
@@ -269,7 +284,7 @@ IgsSelection select_igs_parents(
     if (result.replacement)
         chosen.index_fill_(0, replacement, 1.F);
     clock.start();
-    std::size_t remaining = capacity - result.replacement;
+    std::size_t remaining = capacity - result.replacement - result.growth;
     if (remaining && oversize_scores.is_valid()) {
         const auto eligible = oversize_scores.isfinite()
                                   .logical_and(oversize_scores.gt(0.F))
@@ -285,17 +300,18 @@ IgsSelection select_igs_parents(
     if (profile)
         profile->oversized_rank_ms = clock.split();
     clock.start();
-    if (remaining && desired_growth && growth_weights.is_valid()) {
+    if (remaining && desired_growth > result.growth && growth_weights.is_valid()) {
         const auto growth = weighted_gumbel_sample(
-            growth_weights.masked_fill(chosen, 0.F), std::min(remaining, desired_growth),
+            growth_weights.masked_fill(chosen, 0.F), std::min(remaining, desired_growth - result.growth),
             selection_random, profile ? &profile->growth_count_ms : nullptr,
             profile ? &profile->growth_sort_ms : nullptr);
-        result.growth = growth.numel();
-        if (result.growth)
+        if (growth.numel()) {
             chosen.index_fill_(0, growth, 1.F);
+            result.growth += growth.numel();
+        }
     }
     if (profile)
-        profile->growth_gumbel_ms = clock.split();
+        profile->growth_gumbel_ms += clock.split();
     clock.start();
     result.parents = compact_rows(chosen, result.replacement + result.oversized + result.growth);
     if (profile)
@@ -495,9 +511,12 @@ RefinementCounts IgsStrategy::refine(
                                  .mul(0.25F)
                                  .add(1.F);
 
-    // Replacement parents: opacity x edge evidence over every candidate.
+    // Saturate observation support so frequently visited regions cannot
+    // dominate a large scene. A single observation still qualifies.
+    const auto support = retained_count.div(retained_count.add(1.F));
+    const auto supported_edge = edge_factor.mul(support);
     const auto replacement_weights =
-        retained_opacity.mul(edge_factor).masked_fill(candidate.logical_not(), 0.F);
+        retained_opacity.mul(supported_edge).masked_fill(candidate.logical_not(), 0.F);
 
     photara_tensor::Tensor growth_weights;
     std::size_t desired_growth = 0;
@@ -505,7 +524,10 @@ RefinementCounts IgsStrategy::refine(
         // On-screen oversize rows are sampled twice as often as the rest.
         const auto screen_factor = photara_tensor::Tensor::full({retained}, 1.F, model.means.device())
                                        .masked_fill(oversized, 2.F);
-        growth_weights = retained_gradient.mul(edge_factor)
+        // A translucent edge can still grow, with less weight than an opaque
+        // surface carrying the same projected gradient.
+        growth_weights = retained_gradient.mul(supported_edge)
+                             .mul(retained_opacity.sqrt())
                              .mul(screen_factor)
                              .masked_fill(growth_mask.logical_not(), 0.F);
         desired_growth = static_cast<std::size_t>(std::llround(
@@ -514,20 +536,23 @@ RefinementCounts IgsStrategy::refine(
     }
 
     const auto oversize_scores =
-        allow_growth ? retained_screen.mul(edge_factor).masked_fill(oversized.logical_not(), 0.F)
+        allow_growth ? retained_screen.mul(supported_edge).masked_fill(oversized.logical_not(), 0.F)
                      : photara_tensor::Tensor{};
     const double edge_ms = profile_refine ? phase_ms() : 0.0;
     const double edge_gpu = phase_gpu();
+    // At the cap, replacements would otherwise consume every available slot.
+    // Use a quarter of that capacity for gradient-qualified detail during growth.
+    const std::size_t reserved_growth = allow_growth && capacity <= pruned ? capacity / 4 : 0;
     IgsSelectionProfile selection_profile;
     const auto selection = select_igs_parents(
         replacement_weights, oversize_scores, growth_weights, pruned, desired_growth, capacity,
-        &random, profile_refine ? &selection_profile : nullptr);
+        &random, profile_refine ? &selection_profile : nullptr, reserved_growth);
     const auto& split_parents = selection.parents;
     const std::size_t grown = split_parents.numel();
     const double selection_ms = profile_refine ? phase_ms() : 0.0;
     const double selection_gpu = phase_gpu();
-    gpu_detail::grow_igs_random_gpu(
-        model, split_parents, retained_screen, options, random, states, keep_indices);
+    gpu_detail::grow_photara_gpu(
+        model, split_parents, retained_screen, options, states, keep_indices);
     decay_adc();
     stats = detail::make_densification_stats(model.size(), model.means.device());
     const double growth_ms = profile_refine ? phase_ms() : 0.0;

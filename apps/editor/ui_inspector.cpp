@@ -986,7 +986,7 @@ Action draw_inspector(App& app) {
             theme::caption("Densification strategy");
             ImGui::SetNextItemWidth(-1.F);
             const char* strategies[] = {
-                "ADC IGS", "ADC Plus"};
+                "Densify Photara", "ADC Plus"};
             int strategy_index = app.settings.strategy == 1 ? 1 : 0;
             ImGui::Combo("##strategy", &strategy_index, strategies, 2);
             app.settings.strategy = strategy_index;

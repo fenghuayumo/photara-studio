@@ -194,8 +194,8 @@ void vulkan_backend::split_gaussians(
     if (count == 0)
         return;
 
-    if (mode != SplitMode::igs_random)
-        throw std::invalid_argument("Vulkan split primitive currently supports ADC-IGS only");
+    if (mode != SplitMode::photara_major_axis)
+        throw std::invalid_argument("Vulkan split primitive currently supports Densify Photara only");
     // `children` already holds a copy of every selected parent row, so
     // the row math only needs the selection. The previous path downloaded
     // and re-uploaded every full-model tensor at each refinement; the
@@ -208,7 +208,6 @@ void vulkan_backend::split_gaussians(
     auto child_scales = children.log_scales.to_vector();
     auto child_opacity = children.opacity_logits.to_vector();
     const auto indices = parent_indices.to_vector_int();
-    const auto samples = random_samples.to_vector();
     for (std::size_t child = 0; child < count; ++child) {
         // Both sides are row-local copies of the same parent row.
         const std::size_t parent = child;
@@ -218,8 +217,7 @@ void vulkan_backend::split_gaussians(
         if (parent_scales[3 * parent + 2] > parent_scales[3 * parent + largest])
             largest = 2;
         float local[3]{};
-        for (int axis = 0; axis < 3; ++axis)
-            local[axis] = std::exp(parent_scales[3 * parent + axis]) * samples[3 * child];
+        local[largest] = 0.8660254F * std::exp(parent_scales[3 * parent + largest]);
         const float* raw = parent_rotations.data() + 4 * parent;
         const float inverse_norm =
             1.F /

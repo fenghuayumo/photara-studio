@@ -138,7 +138,7 @@ Sparse points initialize Gaussian means, scales, rotations, opacity, and SH
 color. Training combines photometric loss with optional alpha/mask loss,
 depth-normal consistency, multi-view depth reprojection, planar NCC, learned
 normal fields, and Mip-Splatting filtering. Densification strategy is selected
-from ADC-IGS, ADC+, or EMC.
+from Densify Photara, ADC+, or EMC.
 
 ## 6. Stage B: TSDF and mesh
 
@@ -238,7 +238,7 @@ Implemented:
 - optional prompt-driven SAM 3 mask generation before SfM;
 - external COLMAP/RealityCapture/OpenMVS dataset loading;
 - CUDA Splat forward/backward and training;
-- ADC-IGS, ADC+, and EMC densification;
+- Densify Photara, ADC+, and EMC densification;
 - soft external masks and alpha supervision;
 - depth-normal, multi-view geometry, NCC, normal-field, and Mip-Splatting
   geometry terms;

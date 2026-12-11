@@ -49,16 +49,13 @@ void grow_parents_gpu(
     bool keep_parent_adam,
     const AdamStates& states);
 
-// Grow through SplitMode::igs_random. The random split offsets stay on the
-// host (one normal per local axis, exactly like the host grow path that this
-// replaces). Optional retained indices defer compaction until the split.
+// Split along the longest local axis. Optional retained indices defer compaction.
 // CUDA and Vulkan write retained and appended rows together.
-void grow_igs_random_gpu(
+void grow_photara_gpu(
     GaussianModel& model,
     const photara_tensor::Tensor& parents,
     const photara_tensor::Tensor& screen_sizes,
     const TrainingOptions& options,
-    std::mt19937& random,
     const AdamStates& states,
     const photara_tensor::Tensor& retained_indices = {});
 

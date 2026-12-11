@@ -4503,7 +4503,7 @@ void start_train(App& app, const bool smoke, const bool resume_training) {
                 << (app.settings.training_backend == 1 ? "vulkan" : "cuda")
                 << " --splat-render-method " << (app.settings.render_method == 1 ? "3dgut" : "3dgs")
                 << " --splat-strategy "
-                << (app.settings.training_backend == 1 ? "adc_igs" : "adc_plus")
+                << (app.settings.training_backend == 1 ? "photara" : "adc_plus")
                 << " --splat-iterations "
                 << app.settings.iterations << " --splat-preview-interval "
                 << app.settings.preview_interval
