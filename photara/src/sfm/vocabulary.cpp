@@ -333,78 +333,64 @@ void VocabularyTree::train(
     }
     if (dimension_ == 0) return;
 
-    // Sampling and L2-normalizing each image's descriptors is independent per
-    // image. Supplemental vocabularies can spread the global cap across the
-    // whole collection without replacing the established primary vocabulary.
-    std::vector<std::vector<float>> image_rows(images.size());
+    // Plan the exact rows before expanding byte descriptors to floats.
+    // The spatial sampler emits min(limit, keypoints) rows per usable image.
+    // A global training cap must bound temporary storage as well as k-means.
+    std::vector<std::size_t> offsets(images.size() + 1);
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const auto* features = images[i];
+        offsets[i + 1] = offsets[i];
+        if (!features || !config.sample_grid || features->descriptor_dimension != dimension_ ||
+            (features->descriptors.empty() && features->descriptors_u8.empty())) continue;
+        offsets[i + 1] += std::min(config.max_descriptors_per_image, features->keypoints.size());
+    }
+    const auto available = offsets.back();
+    const auto budget = std::min(config.max_training_descriptors, available);
+    if (!budget) return;
+    // Prefix sampling and systematic sampling retain the original image and
+    // row order. For systematic sampling, row j is floor(j * available / budget).
+    std::vector<std::size_t> selected;
+    if (config.sample_all_images) {
+        selected.reserve(budget);
+        std::size_t row = 0, remainder = 0;
+        for (std::size_t j = 0; j < budget; ++j) {
+            selected.push_back(row);
+            row += available / budget;
+            remainder += available % budget;
+            if (remainder >= budget) { ++row; remainder -= budget; }
+        }
+    }
+    const auto output_index = [&](std::size_t offset) -> std::size_t {
+        if (!config.sample_all_images) return std::min(offset, budget);
+        return std::lower_bound(selected.begin(), selected.end(), offset) - selected.begin();
+    };
+    std::vector<float> training(budget * dimension_);
     parallel::parallel_for(
         images.size(), parallel::resolve_thread_count(0),
-        [&](const std::size_t image_index) {
-            const features::FeatureSet* image = images[image_index];
-            if (image == nullptr) return;
-            const features::FeatureSet& features = *image;
-            if (features.descriptor_dimension != dimension_ ||
-                (features.descriptors.empty() &&
-                 features.descriptors_u8.empty()) ||
-                features.keypoints.empty())
-                return;
+        [&](const std::size_t i) {
+            const auto begin = output_index(offsets[i]), end = output_index(offsets[i+1]);
+            if (begin == end) return;
+            const auto& features = *images[i];
             const auto samples = sample_descriptors_spatially(
                 features, config.max_descriptors_per_image, config.sample_grid);
-            std::vector<float>& rows = image_rows[image_index];
-            rows.reserve(samples.size() * dimension_);
-            for (const features::FeatureIndex index : samples) {
-                if (features.storage ==
-                    photara::features::DescriptorStorage::float32) {
-                    const float* row = features.descriptors.data() +
-                        static_cast<std::size_t>(index) * dimension_;
-                    rows.insert(rows.end(), row, row + dimension_);
+            for (auto j = begin; j < end; ++j) {
+                const auto sample = (config.sample_all_images ? selected[j] : j) - offsets[i];
+                const auto index = static_cast<std::size_t>(samples[sample]) * dimension_;
+                float* dest = training.data() + j * dimension_;
+                if (features.storage == photara::features::DescriptorStorage::float32) {
+                    std::copy_n(features.descriptors.data() + index, dimension_, dest);
                 } else {
-                    const std::uint8_t* row = features.descriptors_u8.data() +
-                        static_cast<std::size_t>(index) * dimension_;
+                    const auto* row = features.descriptors_u8.data() + index;
                     double squared_norm = 0.0;
                     for (std::size_t column = 0; column < dimension_; ++column)
-                        squared_norm += static_cast<double>(row[column]) *
-                                        static_cast<double>(row[column]);
+                        squared_norm += static_cast<double>(row[column]) * row[column];
                     const float inverse_norm = static_cast<float>(
                         1.0 / std::sqrt(std::max(squared_norm, 1e-24)));
                     for (std::size_t column = 0; column < dimension_; ++column)
-                        rows.push_back(row[column] * inverse_norm);
+                        dest[column] = row[column] * inverse_norm;
                 }
             }
         });
-    std::size_t available = 0;
-    for (const auto& rows : image_rows) available += rows.size() / dimension_;
-    const std::size_t budget = std::min(config.max_training_descriptors, available);
-    std::vector<float> training;
-    training.reserve(budget * dimension_);
-    if (!config.sample_all_images) {
-        for (const auto& rows : image_rows) {
-            const std::size_t copy = std::min(budget - training.size() / dimension_, rows.size() / dimension_);
-            training.insert(training.end(), rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(copy * dimension_));
-            if (training.size() / dimension_ == budget) break;
-        }
-    } else {
-        // Systematic sampling spreads a fixed budget over all candidate rows.
-        // The accumulator avoids multiplication overflow and preserves every
-        // row when the cap is not binding.
-        std::size_t next_row = 0;
-        std::size_t remainder = 0;
-        std::size_t offset = 0;
-        for (const std::vector<float>& rows : image_rows) {
-            const std::size_t count = rows.size() / dimension_;
-            while (budget > 0 && next_row < offset + count && training.size() / dimension_ < budget) {
-                const auto begin = rows.begin() + static_cast<std::ptrdiff_t>((next_row - offset) * dimension_);
-                training.insert(training.end(), begin, begin + static_cast<std::ptrdiff_t>(dimension_));
-                next_row += available / budget;
-                remainder += available % budget;
-                if (remainder >= budget) {
-                    ++next_row;
-                    remainder -= budget;
-                }
-            }
-            offset += count;
-        }
-    }
     const std::size_t descriptor_count = training.size() / dimension_;
     if (descriptor_count < config.branching) {
         core::Logger::instance().warning(
@@ -457,6 +443,14 @@ std::uint32_t VocabularyTree::quantize(
         squared_norm += static_cast<double>(value) * value;
     const float inverse_norm = static_cast<float>(
         1.0 / std::sqrt(std::max(squared_norm, 1e-24)));
+    // RootSIFT is 128-dimensional. Normalize once per descriptor rather
+    // than once per centroid visited at every level of the tree.
+    std::array<float, 128> normalized;
+    if (dimension_ <= normalized.size()) {
+        for (std::size_t i = 0; i < dimension_; ++i)
+            normalized[i] = descriptor[i] * inverse_norm;
+        return quantize(std::span<const float>(normalized.data(), dimension_));
+    }
     std::size_t node = 0;
     while (nodes_[node].word_id < 0) {
         const Node& current = nodes_[node];

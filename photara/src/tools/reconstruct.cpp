@@ -100,6 +100,7 @@ struct ReconstructCli {
     int camera_sharing{0};
     std::string mode{"global"};
     bool trust_focal{false};
+    bool refine_weak_cameras{false};
     bool positioning_cuda{true};
     photara::sfm::PositioningBackend positioning_backend{
         photara::sfm::PositioningBackend::automatic};
@@ -689,6 +690,8 @@ ReconstructCli parse_cli(int argc, char** argv) {
         ("camera-model", "Camera model: auto | pinhole | opencv_fisheye (alias fisheye) | equirectangular (aliases panorama, equirect)",
          cxxopts::value<std::string>()->default_value("auto"))
         ("trust-focal", "Lock externally calibrated --focal and zero distortion",
+         cxxopts::value<bool>()->default_value("false")->implicit_value("true"))
+        ("refine-weak-cameras", "Refine weak registered cameras with independent validation (extra runtime)",
          cxxopts::value<bool>()->default_value("false")->implicit_value("true"))
         ("camera-sharing", "Camera intrinsics grouping: folder | all | image",
          cxxopts::value<std::string>()->default_value("folder"))
@@ -1415,6 +1418,7 @@ ReconstructCli parse_cli(int argc, char** argv) {
     cli.export_colmap_dir = result["export-colmap"].as<std::string>();
     cli.mode = result["mode"].as<std::string>();
     cli.trust_focal = result["trust-focal"].as<bool>();
+    cli.refine_weak_cameras = result["refine-weak-cameras"].as<bool>();
     const std::string camera_sharing = result["camera-sharing"].as<std::string>();
     if (camera_sharing == "folder") cli.camera_sharing = 0;
     else if (camera_sharing == "all") cli.camera_sharing = 1;
@@ -2707,6 +2711,7 @@ photara::project::Settings settings_from_cli(const ReconstructCli& cli) {
     settings.camera_model = static_cast<int>(cli.camera_model);
     if (cli.mode == "hierarchical") settings.sfm_mode = 2;
     settings.max_features = cli.max_features;
+    settings.refine_weak_cameras = cli.refine_weak_cameras;
     settings.scene_mode = cli.capture_mode == "scene";
     settings.focus_region = cli.splat_focus_region;
     settings.iterations = static_cast<int>(cli.splat_iterations);
@@ -3227,16 +3232,27 @@ std::filesystem::path write_sfm_diagnostics(
             const auto& camera = scene.cameras[image.camera_id];
             const Vec3 camera_point =
                 image.pose.transform_world_to_camera(track.position);
-            if (!camera_point.allFinite() || camera_point.z() <= 0.0) continue;
-            const Vec2 projected = camera.project(camera_point);
             const auto& keypoint = image.features.keypoints[observation.feature_id];
             const Vec2 measured(keypoint.x, keypoint.y);
-            const Vec2 residual = projected - measured;
-            const double error = residual.norm();
+            // Use the reconstruction audit's oriented tangent-plane error on
+            // panoramas. Their rear hemisphere is visible and longitude wraps.
+            const bool spherical = camera.model == photara::CameraModel::equirectangular;
+            Vec2 residual = Vec2::Zero();
+            double error;
+            if (spherical) {
+                error = camera.checked_reprojection_error(camera_point, measured);
+            } else {
+                Vec2 projected;
+                if (!camera.project_checked(camera_point, projected)) continue;
+                residual = projected - measured;
+                error = residual.norm();
+            }
             if (!std::isfinite(error)) continue;
             stats[observation.image_id].errors.push_back(error);
             stats[observation.image_id].squared_sum += error * error;
 
+            // Lens-radius bins have no physical meaning on a full sphere.
+            if (spherical) continue;
             const Vec2 normalized(
                 (measured.x() - camera.cx) / camera.fx,
                 (measured.y() - camera.cy) / camera.fy);
@@ -3424,19 +3440,14 @@ std::filesystem::path write_sfm_diagnostics(
         " bridges=", alignment_observability.bridge_edges);
     for (std::size_t bin = 0; bin < radial_errors.size(); ++bin) {
         const std::size_t count = radial_errors[bin].size();
+        if (count == 0) continue;
+        double sum = 0.0;
+        for (const double value : radial_errors[bin]) sum += value;
         photara::core::Logger::instance().info(
             "sfm audit radius_bin=", bin, " observations=", count,
-            " mean_abs_px=",
-            count == 0 ? 0.0
-                       : [&] {
-                             double sum = 0.0;
-                             for (const double value : radial_errors[bin]) sum += value;
-                             return sum / static_cast<double>(count);
-                         }(),
+            " mean_abs_px=", sum / static_cast<double>(count),
             " p95_px=", percentile(radial_errors[bin], 0.95),
-            " mean_signed_radial_px=",
-            count == 0 ? 0.0
-                       : radial_signed_sum[bin] / static_cast<double>(count));
+            " mean_signed_radial_px=", radial_signed_sum[bin] / static_cast<double>(count));
     }
     return csv_path;
 }
@@ -4966,6 +4977,7 @@ int main(int argc, char** argv) {
         config.frontend.camera_sharing = cli.camera_sharing;
         config.frontend.focal_pixels = cli.focal_pixels;
         config.frontend.trust_focal_pixels = cli.trust_focal;
+        config.refine_weak_cameras = cli.refine_weak_cameras;
         // Keep coarse SAM masks for downstream processing while retaining all
         // alignment features by default. Explicit non-SAM mask inputs retain
         // their existing behaviour.

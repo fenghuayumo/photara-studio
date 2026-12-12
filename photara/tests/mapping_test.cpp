@@ -259,6 +259,25 @@ void test_global_rotation_dense_graph_iterative_solve() {
 }
 
 void test_warm_start_geometry_acceptance() {
+    {
+        detail::WarmStartGeometry trial;
+        trial.pair_constraints = 600;
+        trial.heldout_tracks = 400;
+        trial.heldout_observations = trial.positive_observations = 1300;
+        trial.pair_p90_radians = 0.07;
+        trial.heldout_p90_radians = 0.012;
+        expect(detail::supported_bearing_initialization(trial, 128),
+               "redundant mid-size graph supports bearing initialization");
+        expect(!detail::supported_bearing_initialization(trial, 256),
+               "a sparse translation graph cannot justify changing initialization");
+        trial.heldout_p90_radians = 0.025;
+        expect(!detail::supported_bearing_initialization(trial, 128),
+               "large held-out error rejects even a relatively improved seed");
+        trial.heldout_p90_radians = 0.012;
+        trial.positive_observations = 1200;
+        expect(!detail::supported_bearing_initialization(trial, 128),
+               "an initializer with many negative depths needs the original solve");
+    }
     Scene scene;
     scene.cameras.push_back(cam());
     constexpr Index views = 6, points = 48;
@@ -1792,6 +1811,48 @@ void test_global_mapping_preserves_nonuniform_orbit(bool self_calibrate = false)
     }
 }
 
+void test_small_global_capture() {
+    for (const Index views : {2u, 3u}) {
+        Scene scene;
+        auto camera = cam();
+        camera.id = 0;
+        camera.trust_intrinsics = true;
+        scene.cameras.push_back(camera);
+        scene.images.resize(views);
+        const Vec3 centers[] = {Vec3::Zero(), Vec3(0.4, 0.2, 0), Vec3(0.8, 0, 0)};
+        constexpr Index points = 120;
+        for (Index i = 0; i < views; ++i) {
+            auto& image = scene.images[i];
+            image.id = i;
+            image.camera_id = 0;
+            image.features.keypoints.resize(points);
+            for (Index p = 0; p < points; ++p) {
+                const Vec3 point(0.2 * (p % 12) - 0.7, 0.2 * (p / 12) - 0.9, 4 + 0.3 * (p % 7));
+                const Vec2 pixel = camera.project(point - centers[i]);
+                image.features.keypoints[p].x = static_cast<float>(pixel.x());
+                image.features.keypoints[p].y = static_cast<float>(pixel.y());
+            }
+            for (Index j = 0; j < i; ++j) {
+                ImagePair pair(j, i);
+                pair.relative_pose = Pose3D{Mat3::Identity(), (centers[i] - centers[j]).normalized()};
+                pair.weight_spatial = 1.F;
+                for (Index p = 0; p < points; ++p) pair.matches.push_back({p, p});
+                scene.pairs.push_back(std::move(pair));
+            }
+        }
+        GlobalPositioningOptions options;
+        options.backend = PositioningBackend::cpu;
+        const auto result = run_global_mapping(scene, {}, options);
+        expect(result.valid && result.registered_views == views && result.landmarks >= 110,
+               "all-view tracks seed two- and three-image global captures");
+        for (Index i = 1; i < views; ++i) {
+            const auto delta = scene.images[i].pose.C - scene.images[0].pose.C;
+            expect(delta.normalized().dot(centers[i].normalized()) > 0.999,
+                   "small capture preserves translation direction");
+        }
+    }
+}
+
 void test_boundary_track_quota() {
     Scene scene; scene.thread_count=1; auto camera=cam(); camera.id=0; scene.cameras.push_back(camera);
     for (Index id=0;id<12;++id) {
@@ -1918,6 +1979,7 @@ int main() {
     test_cycle_supported_weak_tracks();
     test_final_alignment_quality();
     test_boundary_track_quota();
+    test_small_global_capture();
     {
         Scene layout;
         layout.images.resize(80);
@@ -1950,6 +2012,26 @@ int main() {
                "rare independent depth ancestry remains represented in fit and holdout");
         expect(heldout == detail::stratified_resection_holdout(ancestry, 16),
                "ancestry stratification is deterministic without residual-dependent retries");
+    }
+    {
+        Scene flipped;
+        flipped.images.resize(3);
+        for (auto& image : flipped.images) image.registered = true;
+        flipped.images[1].pose.R = Eigen::AngleAxisd(std::numbers::pi, Vec3::UnitY()).toRotationMatrix();
+        for (Index i = 0; i < 2; ++i) {
+            ImagePair pair(i, i+1);
+            pair.active = false;
+            pair.relative_pose = Pose3D::identity();
+            pair.matches.resize(160);
+            flipped.pairs.push_back(pair);
+            if (!i) expect(select_weak_position_repairs(flipped).empty(),
+                           "a single discarded rotation cannot nominate a flip");
+        }
+        expect(select_weak_position_repairs(flipped) == std::vector<Index>{1},
+               "two independent alternative rotations nominate the flipped leaf");
+        flipped.pairs.back().relative_pose->R = flipped.images[1].pose.R;
+        expect(select_weak_position_repairs(flipped).empty(),
+               "disagreeing anchors do not nominate a flip");
     }
     {
         Scene weak_leaf;

@@ -8,69 +8,85 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
-#include <unordered_map>
+#include <cstdint>
 #include <vector>
 
 namespace photara::sfm {
 namespace {
 
+// Each root owns a circular list of the features in its track. Splicing
+// two lists is constant time, without a heap allocation per feature/union.
+// Preserve the old union-by-rank tie break: root order determines track IDs.
 struct DisjointSet {
-    std::vector<Index> parent;
-    std::vector<Index> rank;
+    struct Node {
+        Index parent;
+        Index next;
+        Index image;
+    };
+    std::vector<Node> nodes;
+    std::vector<std::uint8_t> rank;
+    std::vector<std::uint64_t> seen;
+    std::uint64_t generation{};
 
-    explicit DisjointSet(const std::size_t n) : parent(n), rank(n, 0) {
-        std::iota(parent.begin(), parent.end(), 0);
+    DisjointSet(std::size_t features, std::size_t images)
+        : rank(features, 0), seen(images, 0) {
+        nodes.reserve(features);
+        for (std::size_t i = 0; i < features; ++i) {
+            const auto id = static_cast<Index>(i);
+            nodes.push_back({id, id, k_invalid});
+        }
     }
 
     Index find(Index x) {
-        while (parent[x] != x) {
-            parent[x] = parent[parent[x]];
-            x = parent[x];
+        while (nodes[x].parent != x) {
+            nodes[x].parent = nodes[nodes[x].parent].parent;
+            x = nodes[x].parent;
         }
         return x;
     }
 
-    bool unite(Index a, Index b) {
-        a = find(a);
-        b = find(b);
-        if (a == b) return false;
+    // An untouched singleton can participate in a weak cycle. Use its
+    // endpoint image without modifying the frozen strong components.
+    bool overlaps(Index a, Index b, Index image_a, Index image_b) {
+        if (nodes[a].next == a || nodes[b].next == b) {
+            if (nodes[b].next == b) {
+                std::swap(a, b);
+                std::swap(image_a, image_b);
+            }
+            if (nodes[b].next == b) return image_a == image_b;
+            Index i = b;
+            do {
+                if (nodes[i].image == image_a) return true;
+                i = nodes[i].next;
+            } while (i != b);
+            return false;
+        }
+        ++generation;
+        Index i = a;
+        do {
+            seen[nodes[i].image] = generation;
+            i = nodes[i].next;
+        } while (i != a);
+        i = b;
+        do {
+            if (seen[nodes[i].image] == generation) return true;
+            i = nodes[i].next;
+        } while (i != b);
+        return false;
+    }
+
+    bool merge(Index first, Index second, Index image1, Index image2) {
+        nodes[first].image = image1;
+        nodes[second].image = image2;
+        Index a = find(first), b = find(second);
+        if (a == b || overlaps(a, b, image1, image2)) return false;
         if (rank[a] < rank[b]) std::swap(a, b);
-        parent[b] = a;
+        nodes[b].parent = a;
         if (rank[a] == rank[b]) ++rank[a];
+        std::swap(nodes[a].next, nodes[b].next);
         return true;
     }
 };
-
-using ImageIdSet = std::vector<Index>;  // sorted unique image IDs
-
-void insert_sorted(ImageIdSet& images, const Index image_id) {
-    const auto it = std::lower_bound(images.begin(), images.end(), image_id);
-    if (it == images.end() || *it != image_id) images.insert(it, image_id);
-}
-
-bool intersects(const ImageIdSet& first, const ImageIdSet& second) {
-    std::size_t i = 0;
-    std::size_t j = 0;
-    while (i < first.size() && j < second.size()) {
-        if (first[i] == second[j]) return true;
-        if (first[i] < second[j]) ++i;
-        else ++j;
-    }
-    return false;
-}
-
-void merge_smaller_into_larger(ImageIdSet& first, ImageIdSet& second) {
-    if (first.size() < second.size()) first.swap(second);
-    if (second.empty()) return;
-    ImageIdSet merged;
-    merged.reserve(first.size() + second.size());
-    std::set_union(
-        first.begin(), first.end(), second.begin(), second.end(),
-        std::back_inserter(merged));
-    first = std::move(merged);
-    second.clear();
-    second.shrink_to_fit();
-}
 
 }  // namespace
 
@@ -111,18 +127,7 @@ void build_tracks(Scene& scene, const float min_pair_weight,
                 scene.images[image_id].features.keypoints.size());
     }
 
-    DisjointSet ds(total_features);
-    // A valid track contains at most one feature from each image. Store image
-    // membership, not the number of pair edges incident on a feature: the same
-    // observation commonly appears in several verified image pairs.
-    std::unordered_map<Index, ImageIdSet> component_images;
-    std::vector<std::uint8_t> touched(total_features, 0);
-
-    const auto accumulate = [&](const Index global_id, const Index image_id) {
-        touched[global_id] = 1;
-        const Index root = ds.find(global_id);
-        insert_sorted(component_images[root], image_id);
-    };
+    DisjointSet ds(total_features, scene.images.size());
 
     core::ProgressReporter progress("build tracks", scene.pairs.size());
     std::vector<Index> pair_order(scene.pairs.size());
@@ -135,33 +140,14 @@ void build_tracks(Scene& scene, const float min_pair_weight,
             if (weight_left != weight_right) return weight_left > weight_right;
             return left < right;
         });
-    const auto merge = [&](Index g1, Index g2, Index image1, Index image2) {
-        accumulate(g1, image1);
-        accumulate(g2, image2);
-        const Index r1 = ds.find(g1), r2 = ds.find(g2);
-        if (r1 == r2) return false;
-        auto& map1 = component_images[r1];
-        auto& map2 = component_images[r2];
-        if (intersects(map1, map2)) return false;
-        ds.unite(r1, r2);
-        const Index root = ds.find(r1);
-        const Index other = root == r1 ? r2 : r1;
-        auto& merged = component_images[root];
-        auto other_it = component_images.find(other);
-        if (other_it != component_images.end()) {
-            merge_smaller_into_larger(merged, other_it->second);
-            component_images.erase(other_it);
-        }
-        return true;
-    };
     for (const Index pair_index : pair_order) {
         progress.advance();
         const ImagePair& pair = scene.pairs[pair_index];
         if (!pair.active || pair.matches.empty()) continue;
         if (pair.composite_weight() <= min_pair_weight) continue;
         for (const FeatureMatch& match : pair.matches)
-            merge(feature_offsets[pair.id1] + match.query,
-                  feature_offsets[pair.id2] + match.train, pair.id1, pair.id2);
+            ds.merge(feature_offsets[pair.id1] + match.query,
+                     feature_offsets[pair.id2] + match.train, pair.id1, pair.id2);
     }
     if (retain_cycle_supported_links && min_pair_weight > 0) {
         struct Link { Index first, second, root1, root2, order; };
@@ -179,14 +165,8 @@ void build_tracks(Scene& scene, const float min_pair_weight,
                 const Index second = feature_offsets[pair.id2] + match.train;
                 Index r1 = ds.find(first), r2 = ds.find(second);
                 if (r1 == r2) continue;
-                const auto a = component_images.find(r1), b = component_images.find(r2);
-                if (a == component_images.end() && b == component_images.end()) continue;
-                const bool overlap = a != component_images.end() && b != component_images.end()
-                    ? intersects(a->second, b->second)
-                    : a != component_images.end()
-                        ? std::binary_search(a->second.begin(), a->second.end(), pair.id2)
-                        : std::binary_search(b->second.begin(), b->second.end(), pair.id1);
-                if (overlap) continue;
+                if (ds.nodes[r1].image == k_invalid && ds.nodes[r2].image == k_invalid) continue;
+                if (ds.overlaps(r1, r2, pair.id1, pair.id2)) continue;
                 if (r2 < r1) std::swap(r1, r2);
                 links.push_back({first, second, r1, r2, order});
             }
@@ -216,52 +196,33 @@ void build_tracks(Scene& scene, const float min_pair_weight,
         std::size_t merged = 0;
         for (const auto& link : links) {
             const auto& pair = scene.pairs[pair_order[link.order]];
-            merged += merge(link.first, link.second, pair.id1, pair.id2);
+            merged += ds.merge(link.first, link.second, pair.id1, pair.id2);
         }
         core::Logger::instance().debug("track weak-link cycles: certified_matches=", kept,
             " merged_components=", merged);
     }
-    // component_images is only needed during union; free before assembly.
-    component_images.clear();
-    component_images.rehash(0);
-
-    struct RootObservation {
-        Index root{};
-        Observation observation{};
-    };
-    std::vector<RootObservation> packed;
-    packed.reserve(std::count(touched.begin(), touched.end(), std::uint8_t{1}));
-    Index running = 0;
-    for (Index image_id = 0; image_id < scene.images.size(); ++image_id) {
-        const auto& image = scene.images[image_id];
-        for (Index feat = 0; feat < image.features.keypoints.size(); ++feat, ++running) {
-            if (!touched[running]) continue;
-            packed.push_back(
-                {ds.find(running), Observation{image_id, feat}});
-        }
-    }
-    std::sort(
-        packed.begin(), packed.end(),
-        [](const RootObservation& left, const RootObservation& right) {
-            if (left.root != right.root) return left.root < right.root;
-            if (left.observation.image_id != right.observation.image_id)
-                return left.observation.image_id < right.observation.image_id;
-            return left.observation.feature_id < right.observation.feature_id;
-        });
-
-    scene.tracks.reserve(packed.size() / 2);
-    for (std::size_t begin = 0; begin < packed.size();) {
-        std::size_t end = begin + 1;
-        while (end < packed.size() && packed[end].root == packed[begin].root)
-            ++end;
-        if (end - begin >= 2) {
-            Track track;
-            track.observations.reserve(end - begin);
-            for (std::size_t i = begin; i < end; ++i)
-                track.observations.push_back(packed[i].observation);
-            scene.tracks.push_back(std::move(track));
-        }
-        begin = end;
+    // Emit in ascending root order, sorting only the observations of each
+    // track instead of sorting a second copy of every matched observation.
+    std::size_t track_count = 0;
+    for (std::size_t i = 0; i < ds.nodes.size(); ++i)
+        track_count += ds.nodes[i].parent == i && ds.nodes[i].next != i;
+    scene.tracks.reserve(track_count);
+    for (std::size_t root = 0; root < ds.nodes.size(); ++root) {
+        if (ds.nodes[root].parent != root || ds.nodes[root].next == root) continue;
+        auto& observations = scene.tracks.emplace_back().observations;
+        std::size_t length = 1;
+        for (Index j = ds.nodes[root].next; j != root; j = ds.nodes[j].next) ++length;
+        observations.reserve(length);
+        Index i = static_cast<Index>(root);
+        do {
+            const auto& node = ds.nodes[i];
+            observations.push_back({node.image, i - feature_offsets[node.image]});
+            i = node.next;
+        } while (i != root);
+        std::sort(observations.begin(), observations.end(),
+                  [](const Observation& a, const Observation& b) {
+                      return a.image_id < b.image_id;
+                  });
     }
     rebuild_track_index(scene);
 }

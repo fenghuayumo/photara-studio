@@ -58,13 +58,14 @@ double reprojection_error_sq(const PinholeCamera& camera, const Vec3& camera_poi
 
 // Validation matches are never used by RANSAC or calibration BA. Native pixel
 // errors put both camera models and all focal hypotheses on the same scale.
-void score_candidate(Candidate& candidate, const std::vector<CameraModelProbe>& probes) {
+void score_candidate(Candidate& candidate, const std::vector<CameraModelProbe>& probes,
+                     const std::size_t held_out = 0) {
     candidate.scores.assign(probes.size(),0.0);
     for (std::size_t i=0; i<probes.size(); ++i) {
         if (!candidate.fits[i].success) continue;
         const auto& probe=probes[i];
         unsigned count=0;
-        for (std::size_t j=0; j<probe.first.size(); j+=3) {
+        for (std::size_t j=held_out; j<probe.first.size(); j+=3) {
             ++count;
             Vec3 point;
             const auto& pose=candidate.fits[i].pose;
@@ -85,7 +86,7 @@ void score_candidate(Candidate& candidate, const std::vector<CameraModelProbe>& 
 // queue that dominated cold-start calibration time.
 std::vector<Candidate> fit_candidates(
     const std::vector<PinholeCamera>& cameras,
-    const std::vector<CameraModelProbe>& probes) {
+    const std::vector<CameraModelProbe>& probes, const std::size_t held_out = 0) {
     std::vector<Candidate> candidates(cameras.size());
     for (std::size_t h=0; h<cameras.size(); ++h) {
         candidates[h].camera=cameras[h];
@@ -108,7 +109,7 @@ std::vector<Candidate> fit_candidates(
             const PinholeCamera& camera=cameras[h];
             std::vector<Vec2> first,second;
             for (std::size_t j=0; j<probes[i].first.size(); ++j) {
-                if (j%3==0 || !camera.unproject(probes[i].first[j]).allFinite() ||
+                if (j%3==held_out || !camera.unproject(probes[i].first[j]).allFinite() ||
                     !camera.unproject(probes[i].second[j]).allFinite()) continue;
                 first.push_back(probes[i].first[j]); second.push_back(probes[i].second[j]);
             }
@@ -116,7 +117,7 @@ std::vector<Candidate> fit_candidates(
                 candidates[h].fits[i]=
                     estimate_relative_pose(first,second,camera,camera,options);
         });
-    for (auto& candidate:candidates) score_candidate(candidate,probes);
+    for (auto& candidate:candidates) score_candidate(candidate,probes,held_out);
     return candidates;
 }
 
@@ -181,7 +182,8 @@ Candidate refine_calibration(Candidate candidate, const std::vector<CameraModelP
 CameraModelSelection select_camera_model(
     const PinholeCamera& source, const std::vector<CameraModelProbe>& input,
     const double supplied_focal, const bool fisheye_lens_hint,
-    const CameraModel requested, const bool panorama_size_hint) {
+    const CameraModel requested, const bool panorama_size_hint,
+    const bool small_capture) {
     CameraModelSelection result;
     // An explicitly requested panorama needs no calibration search: the chart is
     // fixed by the image size, so there is no focal or distortion to fit.
@@ -203,7 +205,11 @@ CameraModelSelection select_camera_model(
     std::vector<CameraModelProbe> probes;
     for (const auto& probe:input)
         if (probe.first.size()>=45 && probe.first.size()==probe.second.size()) probes.push_back(probe);
-    if (size<=0 || probes.size()<2) return result;
+    // A two-view capture has only one pair. Require at least 50 held-out
+    // matches for that exception, and keep the multi-pair confidence test.
+    const unsigned required_pairs = small_capture && probes.size()==1 &&
+        probes.front().first.size()>=150 ? 1u : 2u;
+    if (size<=0 || probes.size()<required_pairs) return result;
     const std::array<double,8> ratios{0.25,0.35,0.5,0.7,1.0,1.4,2.0,2.8};
     std::array<Candidate,2> best;
     for (int model=0; model<2; ++model) {
@@ -274,7 +280,7 @@ CameraModelSelection select_camera_model(
     }
     result.pinhole_score=best[0].score; result.fisheye_score=best[1].score;
     const int winner=best[1].score>best[0].score ? 1 : 0;
-    if (best[winner].scores.empty()) return result;
+    if (!small_capture && best[winner].scores.empty()) return result;
     // Near a perfect fit an absolute four-percent margin can reject a model
     // that halves the validation loss. Retain the conservative absolute
     // margin for noisy pairs, and a one-percent floor for numerical ties.
@@ -289,11 +295,30 @@ CameraModelSelection select_camera_model(
         PinholeCamera panorama = source;
         panorama.set_equirectangular_intrinsics();
         Candidate pano = fit_candidates({panorama}, probes)[0];
+        // With just one pair, require support on two of three held-out
+        // folds. The folds do not count as independent image pairs.
+        if (required_pairs == 1) {
+            std::array<double, 3> scores{pano.score,
+                fit_candidates({panorama}, probes, 1)[0].score,
+                fit_candidates({panorama}, probes, 2)[0].score};
+            std::sort(scores.begin(), scores.end());
+            pano.score = pano.scores[0] = scores[1];
+        }
         result.equirect_score = pano.score;
-        const double pano_informative = static_cast<double>(std::count_if(
+        unsigned pano_informative = static_cast<unsigned>(std::count_if(
             pano.scores.begin(), pano.scores.end(),
             [](double score) { return score >= 0.25; }));
         const double perspective = std::max(best[0].score, best[1].score);
+        if (required_pairs == 1) {
+            // Require the equivalent of 20 perfect validation matches, as
+            // many as the pose fit needs on its separate training set.
+            // Veto a 2:1 crop when perspective more than halves the loss.
+            const auto fold_size = probes.front().first.size() / 3;
+            const bool supported = pano.score * fold_size >= 20.0;
+            const bool decisive = 1.0 - pano.score > 2.0 * (1.0 - perspective) &&
+                perspective - pano.score >= margin(pano.score);
+            pano_informative = supported && !decisive ? 1u : 0u;
+        }
         // The 2:1 image size is decisive here, and deliberately so: the
         // projection of a 360 capture cannot be recovered from geometry when the
         // matched features sit inside a narrow forward cone, because any
@@ -308,21 +333,20 @@ CameraModelSelection select_camera_model(
         // matches several times better, which is what a 2:1 *rectilinear* photo
         // looks like.
         constexpr double k_panorama_relative_score = 0.25;
-        if (pano_informative >= 2.0 &&
+        if (pano_informative >= required_pairs &&
             pano.score >= k_panorama_relative_score * perspective) {
             result.model = CameraModel::equirectangular;
             result.focal_pixels = panorama.fx;
             result.distortion = {0.0, 0.0, 0.0, 0.0};
-            result.confident = true;
-            result.informative_pairs = static_cast<unsigned>(pano_informative);
+            result.confident = pano_informative >= 2;
+            result.informative_pairs = pano_informative;
             result.reason = "2:1 image size with geometrically sound panorama "
                             "hypotheses";
             return result;
         }
-        panorama_veto =
-            " (2:1 image size, but the perspective fit explains the kept-out "
-            "matches much better: not a panorama chart)";
+        panorama_veto = " (2:1 image size, insufficient panorama support)";
     }
+    if (best[winner].scores.empty()) return result;
     unsigned wins=0;
     for (std::size_t i=0; i<probes.size(); ++i) {
         const double score=best[winner].scores[i];
@@ -339,14 +363,18 @@ CameraModelSelection select_camera_model(
     }
     result.informative_pairs=static_cast<unsigned>(std::count_if(
         best[selected].scores.begin(),best[selected].scores.end(),[](double score) {return score>=0.25;}));
-    if (best[selected].score<0.25 || result.informative_pairs<2) {
+    if (best[selected].score<0.25 || result.informative_pairs<required_pairs) {
         result.reason += panorama_veto;
         return result;
     }
     // Ambiguous pinhole/fisheye fits can trade extreme focal against distortion.
     // Preserve the ordinary pinhole view-graph self-calibration instead of
     // injecting those unsupported coefficients into the full reconstruction.
-    if (!explicit_model && !result.confident && selected==0) {
+    // With only two or three images the view graph cannot self-calibrate.
+    // Prefer a well-supported pinhole estimate to the nominal 1.2x image
+    // size in that case, without promoting it to a confident calibration.
+    const bool use_small_estimate = small_capture && winner==0 && best[0].score>=0.5;
+    if (!explicit_model && !result.confident && selected==0 && !use_small_estimate) {
         result.reason="ambiguous model; retain pinhole self-calibration" + panorama_veto;
         return result;
     }

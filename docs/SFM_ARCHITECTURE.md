@@ -179,6 +179,15 @@ model.
   `max_descriptors_per_image=2000`, `sample_grid=3`,
   `stop_word_ratio=0.5`, and `max_posting_images=64`.
 - A learned vocabulary can be persisted as `<cache-dir>/vocabulary.bin`.
+  The training planner selects the prefix or systematic sample indices
+  before converting byte descriptors to float. The default 200,000-row
+  training cap also bounds the expanded descriptor buffer.
+- In small graphs with underconnected views, isolated cameras retain
+  exhaustive rescue. When retrieval is enabled and the scene exceeds
+  the per-image rescue budget, weak cameras with enough verified edges
+  and newly detected features retry primary pairs, temporal neighbors
+  and two-hop neighbors. A weak camera without new features keeps the
+  full search. Larger graphs use the bounded retrieval path.
 - Byte-identical pairs are marked as zero-baseline and use an identity
   constraint instead of ordinary two-view pose estimation.
 
@@ -360,9 +369,12 @@ and failure fallback; available GPU backends also exercise the persistent
 bearing adapter. Unavailable GPU numeric checks are reported as skipped.
 `photara/tests/sfm_backend_layering_test.py` guards the source boundaries.
 
-Camera warm-start selection remains internal to CLI and Studio with the existing
-512 registered-camera default. Research comparisons use the dedicated positioning
-benchmark and existing low-level library fields, not new product switches.
+Camera warm-start selection remains internal to CLI and Studio. The default
+large-scene policy starts at 512 registered cameras. For 128–511 cameras,
+the default random point-only solve can first try a translation initializer
+if there are at least four pairs and four selected tracks per camera on
+average. A custom size threshold or disabling warm starts bypasses this trial.
+Research comparisons use the positioning benchmark and low-level library fields.
 Before accepting the warm-start bearing refinement, compare its geometry to the
 camera initializer using unweighted original relative-translation directions,
 including the worst per-camera mean angle. Independently sample up to four tracks
@@ -385,10 +397,21 @@ before triangulation, BA and final position auditing. Full Alameda regression
 showed that such a local veto both increased runtime and degraded final poses.
 These intermediate risk logs do not become a position-accuracy certificate or
 replace the independently computed final persisted observability audit. Missing
-evidence does not establish small-scene eligibility. Rejected whole-scene
-refinements use the existing primary fallback; state restoration also restores
-track inlier metadata. Cache fingerprints invalidate results from older screening
-and resection policies. The 512 default remains pending cross-scene validation.
+evidence does not establish small-scene eligibility. The mid-size trial also
+requires at least four usable translation constraints, two held-out tracks
+and four held-out observations per camera on average, 98% positive depth,
+a held-out angular P90 of at most 1 degree and a translation disagreement
+P90 of at most 6 degrees. On rejection the original solver starts with the
+original random seed, poses, points and inlier counts. The large-scene path
+can retain a validated camera-only initializer on a rejected refinement.
+Cache fingerprints invalidate results from older screening and resection policies.
+
+Low-degree cameras can be nominated for independent resection when two
+discarded edges from distinct registered anchors agree within 5 degrees on
+an orientation at least 150 degrees from the current pose. Both edges must
+have at least 100 matches and exceed the strongest active non-planar support.
+The alternative rotation only nominates a camera. Fresh resection and
+held-out geometry checks determine whether to accept a replacement.
 
 Stable-only resection additionally compares a proposed rotation to active pair
 rotations from distinct frozen anchors (at least 30 matches and positive finite

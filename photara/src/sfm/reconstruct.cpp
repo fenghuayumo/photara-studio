@@ -1605,8 +1605,15 @@ ReconstructionSummary run_global_mapping(
         " filtered_pairs=", rotation_summary.filtered_pairs,
         " tracks=", scene.tracks.size());
 
+    // In a two- or three-image capture even perfect tracks cannot reach
+    // the default four-view floor. Require all views in these small sets.
+    // Do not relax the floor for a tiny component of a larger capture.
+    auto effective_positioning = positioning;
+    if (scene.images.size() >= 2 && scene.images.size() < 4 &&
+        positioning.min_views_per_track == GlobalPositioningOptions{}.min_views_per_track)
+        effective_positioning.min_views_per_track = static_cast<unsigned>(scene.images.size());
     const GlobalPositioningSummary position_summary =
-        solve_global_positions(scene, positioning);
+        solve_global_positions(scene, effective_positioning);
     if (!position_summary.success) {
         core::Logger::instance().error(
             "global: positioning failed after ", position_summary.iterations,

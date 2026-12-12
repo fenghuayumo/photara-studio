@@ -722,6 +722,14 @@ void test_camera_model_selection() {
            "auto selection reports the size-driven reason");
     expect(std::abs(selected.focal_pixels - panorama.fx) < 1e-9,
            "auto selection reports the panorama pixel scale");
+    const auto single_pair = photara::sfm::select_camera_model(
+        uncalibrated, {probes.front()}, 0.0, false, CameraModel::automatic, true, true);
+    expect(single_pair.model == CameraModel::equirectangular && !single_pair.confident,
+           "one well-supported panorama pair is usable but remains uncertain");
+    const auto sparse_group = photara::sfm::select_camera_model(
+        uncalibrated, {probes.front()}, 0.0, false, CameraModel::automatic, true);
+    expect(sparse_group.model == CameraModel::pinhole,
+           "one probe in a larger capture retains the original fallback");
 
     // The same probe data without the 2:1 size hint must not select a panorama.
     const auto no_hint = photara::sfm::select_camera_model(
@@ -775,6 +783,24 @@ void test_camera_model_selection() {
     }
     expect(rectilinear.model != CameraModel::equirectangular,
            "a 2:1 rectilinear capture is not mistaken for a panorama");
+    auto& single = pinhole_probes.front();
+    const auto second = make_pose(Vec3(0.0, 1.0, 0.0), 0.03, Vec3(0.4, 0.0, 0.0));
+    for (const auto& point : make_sphere_points(2000, 37, 6.0, 20.0)) {
+        if (point.z() < 1.0) continue;
+        const auto pixel = pinhole.project(point);
+        if (pixel.x() < 0 || pixel.x() > 2048 || pixel.y() < 0 || pixel.y() > 1024) continue;
+        single.first.push_back(pixel);
+        single.second.push_back(pinhole.project(second.transform_world_to_camera(point)));
+    }
+    const auto single_rectilinear = photara::sfm::select_camera_model(
+        pinhole, {single}, 0.0, false, CameraModel::automatic, true, true);
+    if (single_rectilinear.model == CameraModel::equirectangular)
+        std::cerr << "  [debug] single rectilinear: pano_score=" << single_rectilinear.equirect_score
+                  << " pinhole_score=" << single_rectilinear.pinhole_score
+                  << " fisheye_score=" << single_rectilinear.fisheye_score << '\n';
+    expect(single.first.size() >= 150, "the single rectilinear pair has enough matches");
+    expect(single_rectilinear.model != CameraModel::equirectangular,
+           "the single-pair exception still rejects a 2:1 rectilinear image");
 }
 
 }  // namespace

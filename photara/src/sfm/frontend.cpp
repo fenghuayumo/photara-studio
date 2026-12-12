@@ -555,7 +555,11 @@ void select_scene_camera_models(
             is_equirectangular_image_size(camera.width, camera.height);
         const auto selected = select_camera_model(
             camera,probes,options.focal_pixels,lens_hint,options.camera_model,
-            panorama_hint);
+            panorama_hint, scene.images.size()<=3);
+        if (scene.images.size()<=3 && !selected.confident && options.focal_pixels<=0)
+            core::Logger::instance().warning(
+                "Few-view camera calibration is uncertain. Verify the projection "
+                "and intrinsics before relying on the recovered poses.");
         if (selected.model == CameraModel::equirectangular) {
             camera.set_equirectangular_intrinsics();
         } else {
@@ -1581,7 +1585,7 @@ void match_and_verify_siftgpu_coordinator(
                         std::chrono::steady_clock::now()-work_started).count(),std::memory_order_relaxed);
                     diagnostics[pair_index] = verified.diagnostics;
                     if (verified.pair)
-                        pair_slots[pair_index] = *verified.pair;
+                        pair_slots[pair_index] = std::move(*verified.pair);
                     emit_live_inliers(
                         live, scene, candidate.id1, candidate.id2,
                         verified.pair ? &pair_slots[pair_index] : nullptr);
@@ -2597,6 +2601,9 @@ FrontEndResult run_frontend(
         }
     }
 
+    // Geometry and the optional matches checkpoint now own all needed data.
+    // Release raw correspondences before allocating the weak-view pass.
+    raw_pairs.clear();
     write_pair_diagnostics(scene,runtime_options,"primary",candidates,diagnostics,scene.pairs);
     const bool can_expand_progressively =
         runtime_options.progressive_pair_expansion &&
@@ -2724,7 +2731,7 @@ FrontEndResult run_frontend(
         // Well-connected but low-parallax views need better anchors, not an
         // exhaustive second pass over a whole video. Reserve that cost for
         // genuinely disconnected/structurally weak small view graphs.
-        const bool exhaustive_rescue =
+        const bool small_graph_rescue =
             scene.images.size() <= runtime_options.progressive_max_images &&
             has_low_degree_views;
         rescue_pair_keys.reserve(
@@ -2747,7 +2754,7 @@ FrontEndResult run_frontend(
                 return false;
             const std::size_t budget =
                 runtime_options.progressive_rescue_max_pairs_per_image;
-            if (!exhaustive_rescue && budget > 0 &&
+            if (!small_graph_rescue && budget > 0 &&
                 ((weak[first] && rescue_degree[first] >= budget) ||
                  (weak[second] && rescue_degree[second] >= budget)))
                 return false;
@@ -2764,11 +2771,37 @@ FrontEndResult run_frontend(
             if (!pair.zero_baseline && (augmented[pair.id1] || augmented[pair.id2]))
                 add_rescue_candidate(pair.id1, pair.id2);
 
-        if (exhaustive_rescue) {
+        if (small_graph_rescue) {
+            // Keep full search for isolated views and those that gained no
+            // features. Only well-connected, augmented weak views can rely
+            // on retrying primary, temporal and two-hop neighbors.
+            const auto budget = runtime_options.progressive_rescue_max_pairs_per_image;
+            const bool restrict_search = budget && scene.images.size() > budget &&
+                use_retrieval_candidates(runtime_options, scene.images.size()) &&
+                std::any_of(augmented.begin(), augmented.end(), [](auto value) { return value != 0; });
+            std::vector<std::vector<Index>> adjacent(scene.images.size());
+            if (restrict_search) {
+                for (const auto& pair : scene.pairs) {
+                    if (!pair.active || pair.zero_baseline || pair.matches.empty()) continue;
+                    adjacent[pair.id1].push_back(pair.id2);
+                    adjacent[pair.id2].push_back(pair.id1);
+                }
+            }
+            std::vector<Index> via_neighbor(scene.images.size(), k_invalid);
             for (Index first = 0; first < scene.images.size(); ++first) {
+                for (const Index middle : adjacent[first])
+                    for (const Index other : adjacent[middle])
+                        via_neighbor[other] = first;
                 for (Index second = first + 1; second < scene.images.size();
                      ++second) {
                     if (!weak[first] && !weak[second]) continue;
+                    if (restrict_search &&
+                        (!weak[first] || augmented[first]) && (!weak[second] || augmented[second]) &&
+                        verified_degree[first] >= runtime_options.progressive_min_verified_degree &&
+                        verified_degree[second] >= runtime_options.progressive_min_verified_degree &&
+                        second - first > runtime_options.progressive_rescue_neighbor_window &&
+                        via_neighbor[second] != first &&
+                        !primary_pairs.count(candidate_key(first, second))) continue;
                     add_rescue_candidate(first, second);
                 }
             }
@@ -2791,7 +2824,7 @@ FrontEndResult run_frontend(
                     propose(image_id, other);
             }
 
-            if (runtime_options.augment_sequential_with_retrieval &&
+            if (weak_images > 0 && runtime_options.augment_sequential_with_retrieval &&
                 runtime_options.progressive_rescue_retrieval_top_k > 0 &&
                 scene.images.size() >= runtime_options.retrieval_min_images) {
                 RetrievalOptions rescue_retrieval = runtime_options.retrieval;
@@ -2861,7 +2894,7 @@ FrontEndResult run_frontend(
             }
             core::Logger::instance().info(
                 "progressive pair expansion: weak_images=", weak_images,
-                " strategy=", exhaustive_rescue ? "exhaustive" : "bounded",
+                " strategy=", small_graph_rescue ? "graph_and_isolated" : "bounded",
                 " attempted=", rescue_candidates.size(),
                 " accepted=", rescued_pairs,
                 " ratio=", rescue_options.match_ratio,
@@ -3032,6 +3065,7 @@ std::vector<Index> select_missing_view_support_anchors(
 
 std::vector<Index> select_weak_position_repairs(const Scene& scene) {
     std::vector<unsigned> degree(scene.images.size());
+    std::vector<std::size_t> strongest(scene.images.size());
     std::vector<double> longest(scene.images.size());
     std::vector<double> steps;
     for (const auto& pair : scene.pairs) {
@@ -3047,15 +3081,53 @@ std::vector<Index> select_weak_position_repairs(const Scene& scene) {
         }
         if (pair.active) {
             ++degree[pair.id1]; ++degree[pair.id2];
+            for (Index id : {pair.id1, pair.id2})
+                strongest[id] = std::max(strongest[id], pair.matches.size());
             if (pair.id2-pair.id1 <= 2) steps.push_back(length);
         }
     }
-    if (steps.size() < 8) return {};
-    auto mid = steps.begin()+steps.size()/2;
-    std::nth_element(steps.begin(), mid, steps.end());
+    // A repeated pattern can leave a weak leaf flipped by a half-turn.
+    // Two distinct, stronger discarded edges agreeing on an alternative
+    // rotation nominate a fresh resection only. Never install their poses.
+    struct Proposal { Index anchor; Mat3 rotation; };
+    const auto rotation_trace = [](double degrees) {
+        return 1.0 + 2.0 * std::cos(degrees * std::numbers::pi / 180.0);
+    };
+    const auto opposite = rotation_trace(150);
+    const auto agreement = rotation_trace(5);
+    std::vector<std::vector<Proposal>> alternatives(scene.images.size());
+    std::vector<bool> flip(scene.images.size());
+    for (const auto& pair : scene.pairs) {
+        if (pair.active || !pair.relative_pose || pair.zero_baseline ||
+            pair.matches.size() < 100 || pair.id1 >= degree.size() || pair.id2 >= degree.size() ||
+            !scene.images[pair.id1].registered || !scene.images[pair.id2].registered) continue;
+        for (Index id : {pair.id1, pair.id2}) {
+            if (flip[id] || degree[id] > 3 || pair.matches.size() <= strongest[id]) continue;
+            const Index other = id == pair.id1 ? pair.id2 : pair.id1;
+            Mat3 relative = pair.relative_pose->R;
+            if (id == pair.id1) relative.transposeInPlace();
+            const Mat3 proposed = relative * scene.images[other].pose.R;
+            if (!proposed.allFinite() ||
+                (proposed * scene.images[id].pose.R.transpose()).trace() > opposite) continue;
+            for (const auto& previous : alternatives[id])
+                if (previous.anchor != other &&
+                    (proposed * previous.rotation.transpose()).trace() >= agreement) {
+                    flip[id] = true;
+                    break;
+                }
+            alternatives[id].push_back({other, proposed});
+        }
+    }
+    double scale_limit = std::numeric_limits<double>::infinity();
+    if (steps.size() >= 8) {
+        auto mid = steps.begin()+steps.size()/2;
+        std::nth_element(steps.begin(), mid, steps.end());
+        scale_limit = 8 * (*mid);
+    }
     std::vector<Index> targets;
     for (Index i = 0; i < scene.images.size(); ++i)
-        if (scene.images[i].registered && degree[i] > 0 && degree[i] <= 3 && longest[i] > 8*(*mid))
+        if (scene.images[i].registered && (flip[i] ||
+            (degree[i] > 0 && degree[i] <= 3 && longest[i] > scale_limit)))
             targets.push_back(i);
     std::stable_sort(targets.begin(), targets.end(), [&](Index a, Index b) { return longest[a] > longest[b]; });
     if (targets.size() > 32) targets.resize(32);

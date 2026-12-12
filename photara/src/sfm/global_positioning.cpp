@@ -1844,6 +1844,17 @@ WarmStartGeometry evaluate_warm_start_geometry(
     return result;
 }
 
+bool supported_bearing_initialization(const WarmStartGeometry& geometry, std::size_t views) {
+    // A relative improvement can still leave a poor initialization. Demand
+    // redundant non-planar constraints and independent, positive-depth rays.
+    constexpr double degree = 0.017453292519943295;
+    return views > 0 && geometry.finite_centers && geometry.noncollapsed_centers &&
+        !geometry.collapsed_baselines && geometry.pair_constraints >= 4 * views &&
+        geometry.heldout_tracks >= 2 * views && geometry.heldout_observations >= 4 * views &&
+        geometry.positive_observations >= 0.98 * geometry.heldout_observations &&
+        geometry.heldout_p90_radians <= degree && geometry.pair_p90_radians <= 6 * degree;
+}
+
 const char* warm_start_geometry_rejection(
     const WarmStartGeometry& baseline, const WarmStartGeometry& candidate) {
     if (!candidate.finite_centers) return "nonfinite_centers";
@@ -1975,11 +1986,34 @@ GlobalPositioningSummary solve_global_positions(
     std::vector<Vec3> warm_centers;
     bool have_warm_centers = false;
 
+    const auto views = scene.registered_count();
     const bool use_camera_warm_start =
         options.camera_warm_start_first &&
-        scene.registered_count() >= options.camera_warm_start_min_images;
-    for (const PositioningAttempt& attempt : fallback_attempts(
-             options, !selected_tracks.empty(), use_camera_warm_start)) {
+        views >= options.camera_warm_start_min_images;
+    // On medium graphs a random point-only initialization can put an entire
+    // weakly connected branch at the wrong scale. Try a translation seed
+    // only under the default policy, with a separate absolute quality gate.
+    const bool adaptive = !use_camera_warm_start && options.camera_warm_start_first &&
+        options.camera_warm_start_min_images == GlobalPositioningOptions{}.camera_warm_start_min_images &&
+        options.constraint == GlobalPositioningConstraint::only_points &&
+        options.generate_random_positions && options.ray_initialize_points &&
+        options.optimize_positions && options.optimize_points && views >= 128 &&
+        selected_tracks.size() >= 4 * views && scene.pairs.size() >= 4 * views;
+    auto attempts = fallback_attempts(options, !selected_tracks.empty(), use_camera_warm_start);
+    if (adaptive) {
+        attempts.insert(attempts.begin(), PositioningAttempt{
+            GlobalPositioningConstraint::only_cameras, LinearSolverStrategy::sparse_normal_cholesky,
+            false, false, false, "adaptive/only_cameras"});
+    }
+    for (std::size_t index = 0; index < attempts.size(); ++index) {
+        const auto& attempt = attempts[index];
+        const bool trial = adaptive && index == 0;
+        if (adaptive && index == 1) {
+            // Reproduce the original random solve exactly after a rejected trial.
+            generator.seed(options.random_seed);
+            distribution.reset();
+            have_warm_centers = false;
+        }
         if (attempt.warm_start_positions) {
             if (!have_warm_centers) continue;
             restore_points_only();
@@ -2024,7 +2058,9 @@ GlobalPositioningSummary solve_global_positions(
                 if (bearing_summary.success) {
                     auto candidate_geometry = detail::evaluate_warm_start_geometry(scene, selected_tracks);
                     candidate_geometry.layout_change_p90_baselines = detail::warm_start_layout_change(scene, warm_centers);
-                    const auto reason = detail::warm_start_geometry_rejection(baseline_geometry, candidate_geometry);
+                    const char* reason = detail::warm_start_geometry_rejection(baseline_geometry, candidate_geometry);
+                    if (trial && !reason && !detail::supported_bearing_initialization(candidate_geometry, views))
+                        reason = "insufficient_independent_support";
                     const auto local_risks = detail::warm_start_local_geometry_risks(baseline_geometry, candidate_geometry);
                     core::Logger::instance().info(
                         "global positioning warm-start geometry: accepted=", reason ? 0 : 1,
@@ -2048,6 +2084,7 @@ GlobalPositioningSummary solve_global_positions(
                             " after_rad=", candidate_geometry.camera_heldout_radians[id],
                             " pending_final_geometry_audit=1");
                     if (!reason) return bearing_summary;
+                    if (trial) continue;
                     // An independently validated camera initializer is already
                     // available. Do not replace it with worse held-out geometry
                     // or restart the whole scene randomly. Full triangulation

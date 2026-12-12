@@ -35,6 +35,9 @@ double warm_start_layout_change(const Scene& candidate, const std::vector<Vec3>&
 const char* warm_start_geometry_rejection(
     const WarmStartGeometry& baseline, const WarmStartGeometry& candidate);
 
+// Additional absolute evidence required for the adaptive mid-size trial.
+bool supported_bearing_initialization(const WarmStartGeometry& geometry, std::size_t views);
+
 unsigned warm_start_unverified_direction_changes(
     const WarmStartGeometry& baseline, const WarmStartGeometry& candidate);
 

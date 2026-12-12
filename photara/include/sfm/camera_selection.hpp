@@ -33,5 +33,5 @@ CameraModelSelection select_camera_model(
     const PinholeCamera& camera, const std::vector<CameraModelProbe>& probes,
     double supplied_focal = 0.0, bool fisheye_lens_hint = false,
     CameraModel requested = CameraModel::automatic,
-    bool panorama_size_hint = false);
+    bool panorama_size_hint = false, bool small_capture = false);
 } // namespace photara::sfm

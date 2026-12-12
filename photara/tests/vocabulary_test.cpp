@@ -123,6 +123,34 @@ int main() {
         }
     }
     auto capped = config;
+    // With a partial last image and a gap, both selection modes should
+    // produce the same tree as training directly on their ordered rows.
+    capped.max_training_descriptors = 13;
+    for (const bool systematic : {false, true}) {
+        capped.sample_all_images = systematic;
+        const features::FeatureSet* group[] = {&images[0], nullptr, &images[1], &images[2]};
+        sfm::VocabularyTree actual, expected;
+        actual.train(group, capped);
+        auto rows = images.front();
+        rows.descriptors.clear();
+        rows.keypoints.resize(13);
+        for (std::size_t j = 0; j < 13; ++j) {
+            const auto index = systematic ? j * 27 / 13 : j;
+            const auto start = images[index / 9].descriptors.begin() + 4 * (index % 9);
+            rows.descriptors.insert(rows.descriptors.end(), start, start + 4);
+        }
+        auto direct = capped;
+        direct.max_descriptors_per_image = 13;
+        expected.train(std::span<const features::FeatureSet>(&rows, 1), direct);
+        for (const auto& image : images)
+            for (std::size_t i = 0; i < 9; ++i) {
+                std::span<const float> d(image.descriptors.data() + 4*i, 4);
+                if (actual.quantize(d) != expected.quantize(d)) {
+                    std::cerr << "capped vocabulary changed training row order\n";
+                    return 10;
+                }
+            }
+    }
     capped.depth = 1;
     capped.max_training_descriptors = 8;
     capped.sample_all_images = true;
