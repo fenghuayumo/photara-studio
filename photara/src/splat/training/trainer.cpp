@@ -1091,6 +1091,9 @@ GaussianModel Trainer::train_impl(
             ? detail::make_bilateral_grid_state(scene.views.size(), options_)
             : detail::BilateralGridState{};
     const bool densification_enabled = refine::is_enabled(options_);
+    const bool photara_strategy =
+        options_.densification_strategy == DensificationStrategy::densify_photara;
+    const unsigned refine_stop = refine::strategy_schedule(options_).stop;
     const bool panorama_adc =
         is_adc_strategy(options_.densification_strategy) &&
         std::any_of(all_cameras.begin(), all_cameras.end(), [](const Camera& camera) {
@@ -1452,8 +1455,16 @@ GaussianModel Trainer::train_impl(
         cuda_profiler.mark(diagnostics::CudaTrainingStage::data_load);
         RasterizeOptions raster_options;
         const auto growth_end = grow_stop_iteration(options_);
-        const bool sample_detail = densification_enabled && options_.cross_view_detail &&
-            !vulkan_backend && options_.densification_strategy == DensificationStrategy::densify_photara &&
+        const bool refinement_finished =
+            densification_enabled && photara_strategy && iteration >= refine_stop;
+        const bool collect_stats = densification_enabled && !refinement_finished;
+        if (refinement_finished && densification_stats.count.is_valid())
+            densification_stats = {};
+        // Keep Brush's per-pixel gradient evidence throughout replacement.
+        // Only the final fixed-topology phase can omit this reduction.
+        raster_options.record_refine_weight = !refinement_finished;
+        const bool sample_detail = collect_stats && options_.cross_view_detail &&
+            !vulkan_backend && photara_strategy &&
             iteration >= growth_end - growth_end / 4 && iteration < growth_end && iteration % 4 == 0;
         raster_options.record_detail_pixels = sample_detail &&
             model.render_method == RenderMethod::gaussian_3dgs &&
@@ -1929,7 +1940,7 @@ GaussianModel Trainer::train_impl(
         if (has_multi_view_sample_gradients)
             detail::add_sample_depth_model_gradients(multi_view_sample_gradients, gradients);
         cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_gradient_merge);
-        if (densification_enabled) {
+        if (collect_stats) {
             rasterizer.materialize_visibility(rendered);
             photara_tensor::Tensor image_error;
             photara_tensor::Tensor normalized_size;
@@ -2033,8 +2044,7 @@ GaussianModel Trainer::train_impl(
         cuda_profiler.mark(diagnostics::CudaTrainingStage::optimizer);
 
         if (densification_enabled && is_adc_strategy(options_.densification_strategy)) {
-            const unsigned noise_stop = refine::strategy_schedule(options_).stop;
-            if (iteration < noise_stop)
+            if (iteration < refine_stop)
                 detail::inject_adc_noise(
                     model, rendered.visibility,
                     options_.densify_revised_noise
@@ -2066,7 +2076,7 @@ GaussianModel Trainer::train_impl(
                 detail::summarize_opacity_progress(model.opacity_logits, gradients.opacity_logits);
         latest_refinement = {};
         bool refinement_happened = false;
-        if (densification_enabled) {
+        if (collect_stats) {
             const bool adc_plus =
                 options_.densification_strategy == DensificationStrategy::adc_plus;
             if (refine::is_refinement_iteration(iteration, options_)) {

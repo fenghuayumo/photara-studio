@@ -396,17 +396,6 @@ std::string lower_extension(const std::filesystem::path& path) {
     return extension;
 }
 
-const char* strategy_flag(const int index) {
-    switch (index) {
-        case 0: return "photara";
-        case 1: return "adc_plus";
-        case 2: return "dense_adaptive";
-        default:
-            throw std::invalid_argument(
-                "Editor splat strategy index is invalid");
-    }
-}
-
 #if defined(_WIN32)
 using NtProcessOp = LONG(NTAPI*)(HANDLE);
 
@@ -1688,7 +1677,7 @@ std::string build_train_command(
         throw std::invalid_argument("Editor filter mode is invalid");
     const char* filter_modes[] = {"classic", "mip2d", "mip3d"};
     command << " --splat-filter-mode " << filter_modes[settings.filter_mode];
-    command << " --splat-strategy " << strategy_flag(settings.strategy)
+    command << " --splat-strategy photara"
             << " --splat-mode "
             << (settings.training_mode == 0 ? "fast" :
                 settings.training_mode == 2 ? "high-quality" : "standard")

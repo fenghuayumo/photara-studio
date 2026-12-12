@@ -3526,13 +3526,24 @@ void test_compact_pixel_snapshots() {
                 "Inference-only render allowed backward without snapshots");
             const auto a = rasterizer.backward(model, original, gc, ga, gd, gn);
             const auto b = rasterizer.backward(model, compact, gc, ga, gd, gn);
+            options.record_backward_state = true;
+            options.record_refine_weight = false;
+            const auto fine_tune = rasterizer.forward(model, camera, options);
+            const auto c = rasterizer.backward(model, fine_tune, gc, ga, gd, gn);
+            require(b.refine_weight.is_valid() && !c.refine_weight.is_valid(),
+                    "CUDA backward must omit refinement weights when requested");
             float max_relative_delta = 0.F;
             for (const auto& pair : {
                      std::pair{a.means, b.means},
                      std::pair{a.log_scales, b.log_scales},
                      std::pair{a.quaternions, b.quaternions},
                      std::pair{a.opacity_logits, b.opacity_logits},
-                     std::pair{a.sh, b.sh}}) {
+                     std::pair{a.sh, b.sh},
+                     std::pair{b.means, c.means},
+                     std::pair{b.log_scales, c.log_scales},
+                     std::pair{b.quaternions, c.quaternions},
+                     std::pair{b.opacity_logits, c.opacity_logits},
+                     std::pair{b.sh, c.sh}}) {
                 const auto av = pair.first.to_vector(), bv = pair.second.to_vector();
                 require(av.size() == bv.size(), "Snapshot gradient shape mismatch");
                 // Compacting the grid changes inter-tile atomic addition order.
@@ -7614,6 +7625,20 @@ void test_densify_statistics_and_oversize_weights() {
     auto support_stats = detail::make_densification_stats(2);
     const auto one_visible = photara_tensor::Tensor::from_vector(
         std::vector<float>{1.F, 0.F}, {2}, gpu);
+    // Photara keeps the largest contributing Brush score in a refinement
+    // window even when the priority buffer tracks projected size.
+    auto replacement = detail::make_densification_stats(2);
+    for (float score : {0.25F, 0.5F, 0.125F}) {
+        const auto weights = photara_tensor::Tensor::from_vector(
+            std::vector<float>{score, 1.F}, {2}, gpu);
+        detail::accumulate_densification_stats(
+            weights, one_visible, radii, replacement, 100, 100, true, true, 1.F, 0.005F);
+    }
+    require(replacement.count.to_vector() == std::vector<float>({3.F, 0.F}) &&
+            replacement.gradient.to_vector() == std::vector<float>({0.5F, 0.F}) &&
+            replacement.priority.to_vector() == std::vector<float>({3.F, 0.F}) &&
+            replacement.max_screen_radius.to_vector() == std::vector<float>({0.01F, 0.F}),
+            "Photara lost contribution-filtered Brush scores or oversize statistics");
     for (int repeat = 0; repeat < 3; ++repeat)
         detail::accumulate_densification_stats(
             visible, visible, radii, support_stats, 100, 100,

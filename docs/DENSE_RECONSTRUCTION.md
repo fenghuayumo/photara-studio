@@ -137,8 +137,8 @@ falling back to the full frame. This automatic path is not yet complete.
 Sparse points initialize Gaussian means, scales, rotations, opacity, and SH
 color. Training combines photometric loss with optional alpha/mask loss,
 depth-normal consistency, multi-view depth reprojection, planar NCC, learned
-normal fields, and Mip-Splatting filtering. Densification strategy is selected
-from Densify Photara, ADC+, or EMC.
+normal fields, and Mip-Splatting filtering. Studio uses Densify Photara.
+The standalone trainer also supports ADC+ and EMC.
 
 ## 6. Stage B: TSDF and mesh
 

@@ -497,10 +497,11 @@ RefinementCounts DensifyPhotaraStrategy::refine(
     const auto priority = retained_priority.div(retained_count.clamp_min(1.F));
     const auto positive = candidate.logical_and(priority.gt(0.F));
     const bool allow_growth = iteration < grow_stop_iteration(options);
-    const auto oversized =
-        candidate.logical_and(retained_screen.gt(options.densify_screen_threshold));
-    const auto growth_mask =
-        candidate.logical_and(retained_gradient.gt(options.densify_gradient_threshold));
+    photara_tensor::Tensor oversized, growth_mask;
+    if (allow_growth) {
+        oversized = candidate.logical_and(retained_screen.gt(options.densify_screen_threshold));
+        growth_mask = candidate.logical_and(retained_gradient.gt(options.densify_gradient_threshold));
+    }
     std::size_t positive_count = 0, growth_candidates = 0, oversized_count = 0;
     using CountMasks = std::vector<std::size_t>(*)(const std::vector<photara_tensor::Tensor>&);
     CountMasks count_masks = nullptr;

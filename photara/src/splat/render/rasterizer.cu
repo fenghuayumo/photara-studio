@@ -568,7 +568,9 @@ ModelGradients CudaRasterizer::backward(
     } else if (structure_adam->capture_opacity_gradient) {
         gradients.opacity_logits = photara_tensor::Tensor::zeros({count, 1}, photara_tensor::Device::CUDA);
     }
-    auto refine_weight = photara_tensor::Tensor::zeros({count}, photara_tensor::Device::CUDA);
+    photara_tensor::Tensor refine_weight;
+    if (context.options.record_refine_weight)
+        refine_weight = photara_tensor::Tensor::zeros({count}, photara_tensor::Device::CUDA);
     photara_tensor::Tensor densify_weight;
     photara_tensor::Tensor densify_weight_den;
     const bool scatter_densify = densify_map.is_valid() && densify_map.numel() != 0;
@@ -676,7 +678,7 @@ ModelGradients CudaRasterizer::backward(
         grads.opacities = fuse_structure ? nullptr : grad_opacities.ptr<float>();
         grads.scales = fuse_structure ? nullptr : grad_scales.ptr<float>();
         grads.rotations = fuse_structure ? nullptr : grad_quaternions.ptr<float>();
-        grads.refine_weight = refine_weight.ptr<float>();
+        grads.refine_weight = refine_weight.is_valid() ? refine_weight.ptr<float>() : nullptr;
         grads.densify_weight = scatter_densify ? densify_weight.ptr<float>() : nullptr;
         grads.densify_weight_den = scatter_densify ? densify_weight_den.ptr<float>() : nullptr;
         if (gradients.detail_pixels.is_valid())

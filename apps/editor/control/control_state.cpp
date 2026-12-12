@@ -127,7 +127,7 @@ json settings_json(const ProjectSettings& settings) {
         {"max_features", settings.max_features},
         {"reuse_cache", settings.reuse_cache},
         {"iterations", settings.iterations},
-        {"strategy", settings.strategy},
+        {"strategy", 0},
         {"render_method", settings.render_method},
         {"filter_mode", settings.filter_mode},
         {"training_mode", settings.training_mode},
@@ -462,9 +462,8 @@ json describe_schema() {
             "filter_mode", "enum", "Gaussian training filter mode.",
             nullptr, nullptr, 0, json::array({"classic", "mip2d", "mip3d"})));
         fields.push_back(setting_spec(
-            "strategy", "enum", "Gaussian densification strategy.",
-            nullptr, nullptr, 0,
-            json::array({"photara", "adc_plus", "dense_adaptive"})));
+            "strategy", "enum", "Studio uses Photara densification.",
+            nullptr, nullptr, 0, json::array({"photara"})));
         fields.push_back(setting_spec(
             "training_mode", "enum", "Training quality preset.",
             nullptr, nullptr, 1, json::array({"fast", "standard", "high"})));
@@ -718,14 +717,11 @@ json apply_parameter_patch(App& app, const json& patch) {
         note("filter_mode");
     }
     if (patch.contains("strategy")) {
-        int value{};
-        if (patch["strategy"] == "adc_igs" || patch["strategy"] == "densify_photara")
-            value = 0;
-        else if (!read_choice(
-                patch["strategy"], "strategy",
-                {"photara", "adc_plus", "dense_adaptive"}, value, message))
-            return invalid(message);
-        settings.strategy = value;
+        // Existing automation may still submit the default or its former names.
+        const auto& strategy = patch["strategy"];
+        if (strategy != 0 && strategy != "photara" && strategy != "adc_igs" &&
+            strategy != "densify_photara")
+            return invalid("Studio supports only the photara densification strategy");
         note("strategy");
     }
     if (patch.contains("training_mode")) {

@@ -53,6 +53,8 @@ struct RasterizeOptions {
     photara_tensor::Tensor colors_precomp;
     // Request per-Gaussian visible residual peaks in CUDA 3DGS backward.
     bool record_detail_pixels{false};
+    // CUDA backward can omit the screen-gradient reduction after refinement stops.
+    bool record_refine_weight{true};
 };
 
 template <typename RenderOptions>

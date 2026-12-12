@@ -358,7 +358,7 @@ photara_studio.exe --enable-agent-control
 photara-ctl doctor
 photara-ctl state --json
 photara-ctl schema --json
-photara-ctl params set iterations=30000 strategy=photara
+photara-ctl params set iterations=30000
 photara-ctl job start train --json
 photara-ctl job wait --timeout 30 --json
 photara-ctl job wait --op op_1 --timeout 30 --json
@@ -493,8 +493,10 @@ TSDF by default. The CPU PatchMatch scheduler can be tuned with
 ```
 
 Sparse SfM points initialize Gaussian training unless `--dense` or
-`--dense-ply` supplies a dense initializer. The default densification strategy
-is `photara`; the CLI also exposes `adc_plus` and `emc`. Training supports SOG,
+`--dense-ply` supplies a dense initializer. Studio always selects `photara`
+for densification, including when reopening a project saved with another
+strategy. The standalone CLI defaults to `photara` and also exposes
+`adc_plus` and `emc`. Training supports SOG,
 SPZ, GLB, and the native project workflow. Use `--mesh` to extract a surface
 after training:
 

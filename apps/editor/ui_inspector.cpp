@@ -983,13 +983,6 @@ Action draw_inspector(App& app) {
                 "the display and never disables the training constraint."));
         if (ImGui::TreeNodeEx(tr("Advanced training settings"),
                 ImGuiTreeNodeFlags_SpanAvailWidth)) {
-            theme::caption("Densification strategy");
-            ImGui::SetNextItemWidth(-1.F);
-            const char* strategies[] = {
-                "Densify Photara", "ADC Plus"};
-            int strategy_index = app.settings.strategy == 1 ? 1 : 0;
-            ImGui::Combo("##strategy", &strategy_index, strategies, 2);
-            app.settings.strategy = strategy_index;
             theme::caption("SH degree");
             ImGui::SetNextItemWidth(-1.F);
             const char* sh_degrees[] = {"0", "1", "2", "3"};

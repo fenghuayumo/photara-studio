@@ -511,7 +511,8 @@ photara::project::Settings collect_project_settings(const App& app) {
     settings.popspa_keep_ratio = app.settings.popspa_keep_ratio;
     settings.sh_degree = app.settings.sh_degree;
     settings.preview_interval = app.settings.preview_interval;
-    settings.strategy = app.settings.strategy;
+    // Keep the legacy project field for file compatibility. Studio always trains with Photara.
+    settings.strategy = 0;
     settings.render_method = app.settings.render_method;
     settings.filter_mode = app.settings.filter_mode;
     static_cast<photara::splat::TrainingLossSettings&>(settings) = app.settings;
@@ -642,7 +643,6 @@ void apply_project_settings(
     app.settings.popspa_keep_ratio = settings.popspa_keep_ratio;
     app.settings.sh_degree = settings.sh_degree;
     app.settings.preview_interval = settings.preview_interval;
-    app.settings.strategy = settings.strategy;
     app.settings.render_method = settings.render_method;
     app.settings.filter_mode = settings.filter_mode;
     static_cast<photara::splat::TrainingLossSettings&>(app.settings) = settings;
@@ -4502,8 +4502,7 @@ void start_train(App& app, const bool smoke, const bool resume_training) {
                 << " --splat --backend "
                 << (app.settings.training_backend == 1 ? "vulkan" : "cuda")
                 << " --splat-render-method " << (app.settings.render_method == 1 ? "3dgut" : "3dgs")
-                << " --splat-strategy "
-                << (app.settings.training_backend == 1 ? "photara" : "adc_plus")
+                << " --splat-strategy photara"
                 << " --splat-iterations "
                 << app.settings.iterations << " --splat-preview-interval "
                 << app.settings.preview_interval

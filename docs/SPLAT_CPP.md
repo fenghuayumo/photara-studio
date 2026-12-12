@@ -248,7 +248,11 @@ points, rather than remaining stuck on an incompatible seed or isovalue.
 
 ## 8. Densification strategies
 
-Photara exposes three strategies:
+Studio uses Densify Photara for both regular and smoke training. It ignores
+the strategy field in older projects and saves the Photara value. Checkpoints
+include the strategy in their fingerprint, so projects with a checkpoint
+from a different strategy need a new training run in Studio. The standalone
+trainer supports the following strategies.
 
 - **Densify Photara** is the default (`--splat-strategy photara`, aliases `densify_photara` and `adc_igs`).
   By default each split halves the longest local scale and places both children symmetrically
@@ -272,6 +276,16 @@ growth parents. All three stages weight evidence by `n / (n + 1)`, where
 sampling also weights by the square root of opacity, so a translucent feature
 can still grow. The union is never truncated in storage-index order. Logs
 distinguish `oversized_candidates` from the actual `oversized_selected` count.
+
+Photara collects Brush-style `refine_weight` throughout growth and
+replacement. The 3DGS backward pass accumulates the magnitude of each
+pixel's resolution-scaled screen gradient before different directions
+can cancel. The refinement window retains the largest contributing score
+for each Gaussian. Gradient selection uses this score during growth.
+After growth stops, replacement weights use opacity, observation support
+and projected size with the default screen threshold.
+At the end of refinement the trainer releases the window statistics and
+skips the CUDA score reduction. Parameter optimization continues as usual.
 
 The experimental C++ and Python option `TrainingOptions.cross_view_detail`
 defaults to false. On CUDA, Densify Photara samples the local SSIM contrast
@@ -313,6 +327,37 @@ over one resolution interval, shortened when necessary to finish before growth
 stops. This temporary cap never prunes existing Gaussians. Full-resolution-only
 and short runs that cannot grow at full resolution bypass the reserve. These are
 internal panorama policies rather than additional CLI tuning controls.
+
+### Photara quality checks on objects and large scenes
+
+Use [the paired benchmark](../scripts/benchmark_photara_densification.py)
+with an archived baseline and the candidate Release executable. Keep each
+executable next to its runtime libraries. The following command uses the
+local dataset locations in `SCENES`. Edit that mapping for other machines.
+
+```powershell
+$results = Join-Path 'artifacts' ('photara-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+python scripts/benchmark_photara_densification.py `
+    --baseline ./build/photara/Release/photara-benchmark-0ece839.exe `
+    --candidate ./build/photara/Release/photara.exe --output $results `
+    tube london nyc bieshu1 D5XR_06bc92
+```
+
+Runs are sequential on CUDA with seed 42, 30,000 steps and a 1280-pixel
+long edge. The tube uses object mode, a one-million-point cap and 3 held-out
+views. London, NYC and the two D5XR scenes use scene mode, a three-million-point
+cap and 12 held-out views. COLMAP scenes use `sparse/0`. For D5XR, pass
+`transforms.json` to the trainer and leave `sparse_pc.ply` beside it for
+automatic sparse initialization. The benchmark checks the initial point count,
+held-out IDs and logged training views. It exits with code 2 at the first drop
+in mean held-out PSNR. Change the algorithm and retest that scene first.
+
+Each run records its command, binary and reconstruction hashes, per-view
+scores, point count and training time. Reuse the output directory for the
+same inputs and baseline. Keep the images unchanged between runs.
+Inspect the individual renders alongside PSNR and SSIM. Compare
+`allocator_live_requested_bytes` in the last 2,000 steps separately from
+peak device usage.
 
 ## 9. Training data and memory
 

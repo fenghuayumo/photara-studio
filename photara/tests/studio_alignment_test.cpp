@@ -745,6 +745,8 @@ int main(int argc, char** argv) {
         const auto model_file = task_root / "moge normal.gguf";
         std::ofstream(model_file).put('x'); put_path(prior_settings.ai_prior_model,model_file);
         command = editor::build_train_command("photara.exe",prior_settings,layout,{});
+        require(command.find("--splat-strategy photara ") != std::string::npos,
+            "Studio training must use Photara densification");
         require(command.find("--splat-prior-model \"") != std::string::npos &&
             command.find("--splat-prior-tokens 1200") != std::string::npos &&
             command.find("--splat-undistort=true") == std::string::npos &&
