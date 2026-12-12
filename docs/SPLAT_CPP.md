@@ -251,7 +251,7 @@ points, rather than remaining stuck on an incompatible seed or isovalue.
 Photara exposes three strategies:
 
 - **Densify Photara** is the default (`--splat-strategy photara`, aliases `densify_photara` and `adc_igs`).
-  Each split halves the longest local scale and places both children symmetrically
+  By default each split halves the longest local scale and places both children symmetrically
   along that axis, preserving the parent midpoint and equal-weight spatial covariance.
 - **ADC+**: aggressive budget-aware growth and recycling.
 - **EMC**: deterministic topology schedule useful for controlled comparisons.
@@ -274,19 +274,31 @@ can still grow. The union is never truncated in storage-index order. Logs
 distinguish `oversized_candidates` from the actual `oversized_selected` count.
 
 The experimental C++ and Python option `TrainingOptions.cross_view_detail`
-defaults to false. When enabled for Photara on CUDA, it samples local SSIM
-contrast-structure error every fourth step during the last quarter of growth. The backward
-render assigns error to each Gaussian by its pixel blending contributions.
-For each Gaussian the strongest sampled observation stores its camera center.
-A second observation supports the smaller of the two scores if the rays from
-the current Gaussian center subtend at least 12 and less than 90 degrees.
-The score divides accumulated error by at least one pixel of blending mass,
-attenuating very weak contributions. Scores above 0.03 qualify for weighted
-sampling before ordinary growth, including from reserved replacement slots
-at the cap. One eighth of the available growth budget (rounded down, minimum
-one when capacity permits) is available for these picks. The log counter
-`detail_selected` is included in `growth_selected`. The test operates per
-Gaussian and does not establish pixel-level correspondence.
+defaults to false. On CUDA, Densify Photara samples the local SSIM contrast
+and structure error every fourth step during the last quarter of growth.
+Two views must have a ray separation of at least 12 and less than 90 degrees.
+The weaker score of each supporting pair competes with the best pair so far.
+
+For pinhole 3DGS, backward rendering records the pixel with maximum
+`error * alpha * transmittance` per Gaussian. The trainer intersects that
+pixel's ray with the plane of the two widest local axes. It checks the
+dominant signed luminance residual derivative along those axes. A pair must
+agree on the signed axis and be within 0.65 local standard deviations and
+1.25 projected pixels in the second view. This approximates correspondence
+on the Gaussian. A moving highlight can still match, and a stronger peak
+can hide other strokes. Any selected parent with a matching pair splits
+along the supported axis. Other parents retain the longest-axis rule.
+Other camera models and 3DGUT use contribution-normalized scalar scores
+and retain the longest-axis rule.
+
+When free capacity exceeds requested gradient growth, extra detail picks
+follow replacements, oversized splits and ordinary growth. They can add up
+to 0.5% of retained rows per refinement (minimum one if space and evidence
+permit). Otherwise detail shares one eighth of the available growth budget,
+with a minimum of one when possible, and may use reserved recycling slots.
+`detail_selected` counts these picks within `growth_selected`. It does not
+count axis changes. Set `SPLAT_DENSIFY_PHOTARA_PROFILE=1` to log timings
+for `scripts/summarize_densify_photara_profile.ps1`.
 
 For equirectangular views, both ADC-Plus and Densify Photara use
 `atan(3 * tangent_sigma / distance)` from the world-space Gaussian covariance,

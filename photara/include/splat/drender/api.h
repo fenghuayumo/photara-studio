@@ -178,6 +178,7 @@ struct ModelGradients {
     float* refine_weight = nullptr;      // [N]
     float* densify_weight = nullptr;     // [N] sum(error * alpha * T)
     float* densify_weight_den = nullptr; // [N] sum(alpha * T)
+    unsigned long long* detail_pixels = nullptr; // [N] max visible error and its pixel ID
 };
 
 // Forward outputs that backward() needs again.

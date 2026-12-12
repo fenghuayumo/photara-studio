@@ -575,6 +575,8 @@ ModelGradients CudaRasterizer::backward(
     if (scatter_densify) {
         densify_weight = photara_tensor::Tensor::zeros({count}, photara_tensor::Device::CUDA);
         densify_weight_den = photara_tensor::Tensor::zeros({count}, photara_tensor::Device::CUDA);
+        if (context.options.record_detail_pixels && model.render_method == RenderMethod::gaussian_3dgs)
+            gradients.detail_pixels = photara_tensor::Tensor::zeros({count, 2}, photara_tensor::Device::CUDA);
     }
     photara_tensor::Tensor grad_colors;
     if (context.colors_precomp.is_valid())
@@ -677,6 +679,8 @@ ModelGradients CudaRasterizer::backward(
         grads.refine_weight = refine_weight.ptr<float>();
         grads.densify_weight = scatter_densify ? densify_weight.ptr<float>() : nullptr;
         grads.densify_weight_den = scatter_densify ? densify_weight_den.ptr<float>() : nullptr;
+        if (gradients.detail_pixels.is_valid())
+            grads.detail_pixels = reinterpret_cast<unsigned long long*>(gradients.detail_pixels.ptr<float>());
         splat_drender::Rasterizer::backward(
             pools_of(*rendered.context.impl),
             gaussians_of(model, context.options, context.colors_precomp),

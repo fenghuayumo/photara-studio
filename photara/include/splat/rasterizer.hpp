@@ -51,6 +51,8 @@ struct RasterizeOptions {
     // Optional [N,3] world-space feature colors. When present, SH evaluation
     // is bypassed and backward returns ModelGradients::colors_precomp.
     photara_tensor::Tensor colors_precomp;
+    // Request per-Gaussian visible residual peaks in CUDA 3DGS backward.
+    bool record_detail_pixels{false};
 };
 
 template <typename RenderOptions>

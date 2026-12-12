@@ -705,7 +705,7 @@ void Rasterizer::backward(const WorkspacePools& pools, const Gaussians& g, const
         fo.alpha, fo.normal, fo.median_depth, pst.n_contrib, tst.max_contributor, tst.bucket_offset,
         tst.bucket_tile, pst, dL.color, dL.median_depth, dL.alpha, dL.normal, gs,
         reinterpret_cast<float*>(gs.d_color), grads.refine_weight, dL.densify_map,
-        grads.densify_weight, grads.densify_weight_den, fwd.snapshot_buckets);
+        grads.densify_weight, grads.densify_weight_den, grads.detail_pixels, fwd.snapshot_buckets);
     check_cuda(cudaGetLastError(), "blend_bucket_backward");
 
     run_gaussian_backward(g, cam, s, gst, gs, grads, fo.radii, g.sh != nullptr);

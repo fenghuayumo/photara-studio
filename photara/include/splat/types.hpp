@@ -84,6 +84,8 @@ struct ModelGradients {
     // Error-map densify score: sum(error * alpha * T) and sum(alpha * T).
     photara_tensor::Tensor densify_weight;
     photara_tensor::Tensor densify_weight_den;
+    // Packed CUDA key [N,2] (pixel ID, float bits of error * alpha * T).
+    photara_tensor::Tensor detail_pixels;
 };
 
 struct RasterContextImpl;

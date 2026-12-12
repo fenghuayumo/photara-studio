@@ -1451,6 +1451,13 @@ GaussianModel Trainer::train_impl(
         }
         cuda_profiler.mark(diagnostics::CudaTrainingStage::data_load);
         RasterizeOptions raster_options;
+        const auto growth_end = grow_stop_iteration(options_);
+        const bool sample_detail = densification_enabled && options_.cross_view_detail &&
+            !vulkan_backend && options_.densification_strategy == DensificationStrategy::densify_photara &&
+            iteration >= growth_end - growth_end / 4 && iteration < growth_end && iteration % 4 == 0;
+        raster_options.record_detail_pixels = sample_detail &&
+            model.render_method == RenderMethod::gaussian_3dgs &&
+            target.camera.model == CameraModel::pinhole && !target.camera.orthographic;
         const unsigned active_sh_degree = std::min(
             options_.sh_degree, options_.sh_degree_interval == 0
                                     ? options_.sh_degree
@@ -1750,10 +1757,6 @@ GaussianModel Trainer::train_impl(
             cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_loss);
             cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_sample_backward);
         }
-        const auto growth_end = grow_stop_iteration(options_);
-        const bool sample_detail = densification_enabled && options_.cross_view_detail &&
-            !vulkan_backend && options_.densification_strategy == DensificationStrategy::densify_photara &&
-            iteration >= growth_end - growth_end / 4 && iteration < growth_end && iteration % 4 == 0;
         if ((needs_emc_map || sample_detail) && !densify_map.is_valid()) {
             const bool mask_enabled =
                 target.has_mask && (options_.use_mask || target.mask_is_validity);
@@ -1833,8 +1836,9 @@ GaussianModel Trainer::train_impl(
         // is needed only for auxiliary gradient merges or empty renders.
         const bool fused_sh =
             !normal_field_active && rendered.rendered_instances > 0 && model.sh.shape()[1] <= 16;
+        // Map the winning pixel using the exact geometry that produced this frame.
         const bool fused_structure =
-            (!vulkan_backend || fused_sh) &&
+            !raster_options.record_detail_pixels && (!vulkan_backend || fused_sh) &&
             !sparsity_budget && !normal_field_active && !has_multi_view_sample_gradients && update_structure &&
             rendered.rendered_instances > 0;
         SHAdamUpdate sh_update;
@@ -1935,10 +1939,15 @@ GaussianModel Trainer::train_impl(
                     options_.scale_modifier);
             }
             const bool emc = options_.densification_strategy == DensificationStrategy::emc;
-            if (sample_detail && gradients.densify_weight.is_valid())
+            if (sample_detail && gradients.densify_weight.is_valid()) {
+                const detail::DetailFootprint footprint{
+                    model, target, loss_render.color, gradients.detail_pixels,
+                    raster_options.rasterization.pixel_center_offset, raster_options.scale_modifier};
                 detail::accumulate_detail_pairs(
                     densification_stats, model.means, target.camera.position,
-                    gradients.densify_weight, gradients.densify_weight_den);
+                    gradients.densify_weight, gradients.densify_weight_den,
+                    gradients.detail_pixels.is_valid() ? &footprint : nullptr);
+            }
             if (emc && gradients.densify_weight.is_valid())
                 image_error = detail::densify_avg_scores(
                     gradients.densify_weight, gradients.densify_weight_den);
@@ -2154,7 +2163,8 @@ GaussianModel Trainer::train_impl(
                           &densification_stats.max_screen_radius, &densification_stats.priority,
                           &densification_stats.geometry_gradient, &densification_stats.first_view,
                           &densification_stats.view_support, &densification_stats.image_error,
-                          &densification_stats.detail_peak, &densification_stats.detail_pair})
+                          &densification_stats.detail_peak, &densification_stats.detail_pair,
+                          &densification_stats.detail_anchor, &densification_stats.detail_axis})
                         if (stat->is_valid())
                             *stat = stat->index_select(0, keep_indices);
                 }

@@ -52,6 +52,10 @@ struct DensificationStats {
     // Optional per-window strongest observation (camera xyz, score) and best supported pair.
     photara_tensor::Tensor detail_peak;
     photara_tensor::Tensor detail_pair;
+    // Signed local coordinates in sigma units and signed dominant axis.
+    photara_tensor::Tensor detail_anchor;
+    // One-based axis for the best pair. Zero keeps the longest-axis split.
+    photara_tensor::Tensor detail_axis;
 };
 
 struct AdcPlusPruneResult {
@@ -271,12 +275,22 @@ photara_tensor::Tensor scatter_error_map_to_gaussians(
     const photara_tensor::Tensor& radii,
     const photara_tensor::Tensor& visibility);
 
+struct DetailFootprint {
+    const GaussianModel& model;
+    const TrainingView& target;
+    const photara_tensor::Tensor& prediction;
+    const photara_tensor::Tensor& pixels;
+    float pixel_center_offset{};
+    float scale_modifier{1.F};
+};
+
 void accumulate_detail_pairs(
     DensificationStats& stats,
     const photara_tensor::Tensor& means,
     const std::array<float, 3>& camera_position,
     const photara_tensor::Tensor& numerator,
-    const photara_tensor::Tensor& denominator);
+    const photara_tensor::Tensor& denominator,
+    const DetailFootprint* footprint = nullptr);
 
 photara_tensor::Tensor densify_oversize_weights(
     const photara_tensor::Tensor& scores,
@@ -300,9 +314,9 @@ enum class SplitMode {
     adc_covariance,
     // Dense MVS tangent-plane split: local Z keeps the fused normal thickness.
     dense_tangent,
-    // Split on the major axis while preserving the spatial covariance of
-    // the equal-weight pair. Keep the two-way alpha mapping of Densify Photara.
-    photara_major_axis,
+    // Preserve the mixture covariance and two-way alpha. CUDA may override
+    // the longest axis with a corroborated local direction per parent.
+    photara_axis,
     // EMC long-axis split, arXiv:2508.12313: the largest axis halves, the
     // other two shrink to 0.85, and both children move apart along the major
     // axis by half its scale. Opacity maps through the scheduled factor k:
@@ -312,6 +326,7 @@ enum class SplitMode {
 };
 
 // Mutate selected parents and their already-cloned children in place.
+// Optional split_axes is in child order (1..3, zero for longest axis).
 void split_gaussians(
     GaussianModel& parents,
     GaussianModel& children,
@@ -321,7 +336,8 @@ void split_gaussians(
     SplitMode mode,
     float minimum_opacity,
     float split_at_screen_size,
-    float split_opacity_k = 0.5F);
+    float split_opacity_k = 0.5F,
+    const photara_tensor::Tensor& split_axes = {});
 
 // EMC relocation: overwrite each destination row with the +delta child of a
 // long-axis split while the parent takes the -delta side in place. Only

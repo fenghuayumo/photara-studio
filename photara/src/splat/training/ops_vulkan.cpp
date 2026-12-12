@@ -194,7 +194,7 @@ void vulkan_backend::split_gaussians(
     if (count == 0)
         return;
 
-    if (mode != SplitMode::photara_major_axis)
+    if (mode != SplitMode::photara_axis)
         throw std::invalid_argument("Vulkan split primitive currently supports Densify Photara only");
     // `children` already holds a copy of every selected parent row, so
     // the row math only needs the selection. The previous path downloaded

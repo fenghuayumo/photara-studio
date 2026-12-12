@@ -593,7 +593,8 @@ RefinementCounts DensifyPhotaraStrategy::refine(
     const double selection_ms = profile_refine ? phase_ms() : 0.0;
     const double selection_gpu = phase_gpu();
     gpu_detail::grow_photara_gpu(
-        model, split_parents, retained_screen, options, states, keep_indices);
+        model, split_parents, retained_screen, options, states, keep_indices,
+        allow_growth ? stats.detail_axis : photara_tensor::Tensor{});
     decay_adc();
     stats = detail::make_densification_stats(model.size(), model.means.device());
     const double growth_ms = profile_refine ? phase_ms() : 0.0;

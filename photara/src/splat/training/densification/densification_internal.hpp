@@ -11,8 +11,7 @@ namespace photara::splat::densification::gpu_detail {
 
 // Device-side plumbing shared by every strategy that keeps its decisions on
 // the GPU: model compaction, split growth and weighted parent sampling. The
-// ADC+ and Densify Photara strategies both use
-// these, so the two paths cannot drift apart.
+// ADC+ and Densify Photara strategies share these operations.
 
 GaussianModel select_model_rows(const GaussianModel& model, const photara_tensor::Tensor& indices);
 
@@ -49,7 +48,7 @@ void grow_parents_gpu(
     bool keep_parent_adam,
     const AdamStates& states);
 
-// Split along the longest local axis. Optional retained indices defer compaction.
+// source_axes uses the original model order, before retained_indices compaction.
 // CUDA and Vulkan write retained and appended rows together.
 void grow_photara_gpu(
     GaussianModel& model,
@@ -57,6 +56,7 @@ void grow_photara_gpu(
     const photara_tensor::Tensor& screen_sizes,
     const TrainingOptions& options,
     const AdamStates& states,
-    const photara_tensor::Tensor& retained_indices = {});
+    const photara_tensor::Tensor& retained_indices = {},
+    const photara_tensor::Tensor& source_axes = {});
 
 } // namespace photara::splat::densification::gpu_detail

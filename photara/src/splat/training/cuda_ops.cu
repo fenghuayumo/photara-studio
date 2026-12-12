@@ -1072,6 +1072,7 @@ __global__ void split_gaussians_kernel(
     const int* parent_indices,
     const float* random_samples,
     const float* screen_sizes,
+    const float* split_axes,
     const std::size_t split_count,
     const SplitMode mode,
     const float minimum_opacity,
@@ -1125,17 +1126,22 @@ __global__ void split_gaussians_kernel(
             local[axis] = sqrtf(fmaxf(1.F - k * k, 0.F)) * scale;
             log_scale_delta[axis] = logf(fmaxf(k, 1e-12F));
         }
-    } else if (mode == SplitMode::photara_major_axis) {
-        // Halving the major sigma and offsetting the equal-weight pair by
+    } else if (mode == SplitMode::photara_axis) {
+        // Halving the selected sigma and offsetting the equal-weight pair by
         // sqrt(1 - 0.5^2) sigma preserves its spatial second moment.
-        int largest = 0;
-        if (parent_log_scales[3 * parent + 1] > parent_log_scales[3 * parent + largest])
-            largest = 1;
-        if (parent_log_scales[3 * parent + 2] > parent_log_scales[3 * parent + largest])
-            largest = 2;
+        int selected = 0;
+        if (parent_log_scales[3 * parent + 1] > parent_log_scales[3 * parent + selected])
+            selected = 1;
+        if (parent_log_scales[3 * parent + 2] > parent_log_scales[3 * parent + selected])
+            selected = 2;
+        if (split_axes) {
+            const float axis = split_axes[child];
+            if (axis == 1.F || axis == 2.F || axis == 3.F)
+                selected = static_cast<int>(axis) - 1;
+        }
         for (int axis = 0; axis < 3; ++axis) {
-            local[axis] = axis == largest ? 0.8660254F * expf(parent_log_scales[3 * parent + axis]) : 0.F;
-            log_scale_delta[axis] = axis == largest ? logf(0.5F) : 0.F;
+            local[axis] = axis == selected ? 0.8660254F * expf(parent_log_scales[3 * parent + axis]) : 0.F;
+            log_scale_delta[axis] = axis == selected ? logf(0.5F) : 0.F;
         }
     } else if (mode == SplitMode::long_axis) {
         // EMC long-axis split (arXiv:2508.12313): the largest axis halves,
@@ -1475,19 +1481,119 @@ __global__ void scatter_error_map_kernel(
     scores[index] = best;
 }
 
+struct DetailProjection {
+    const unsigned long long* pixels{};
+    const float* log_scales{};
+    const float* quaternions{};
+    const float* prediction{};
+    const float* target{};
+    float matrix[16]{};
+    float fx{}, fy{}, cx{}, cy{}, scale{};
+    unsigned width{}, height{};
+};
+
+__device__ float detail_residual(const DetailProjection& view, unsigned pixel) {
+    const unsigned plane = view.width * view.height;
+    const float* a = view.prediction + pixel;
+    const float* b = view.target + pixel;
+    return 0.299F * (a[0] - b[0]) + 0.587F * (a[plane] - b[plane]) +
+           0.114F * (a[2 * plane] - b[2 * plane]);
+}
+
+__device__ float3 camera_vector(const float* m, float x, float y, float z) {
+    return make_float3(m[0] * x + m[4] * y + m[8] * z,
+                       m[1] * x + m[5] * y + m[9] * z,
+                       m[2] * x + m[6] * y + m[10] * z);
+}
+
+// Intersect the contributing pixel's ray with the two widest local axes.
+// Coordinates are relative to the Gaussian, so opposite ends of a broad
+// footprint cannot vote for one another merely because their scores agree.
+__device__ bool detail_anchor(
+    const DetailProjection& view, const float* mean, const std::size_t i,
+    float4& anchor, float2& a, float2& b, int& u, int& v, float& score) {
+    const auto key = view.pixels[i];
+    const unsigned pid = static_cast<unsigned>(key);
+    const float evidence = __uint_as_float(static_cast<unsigned>(key >> 32));
+    if (!(evidence > 0.001F) || !isfinite(evidence) || pid >= view.width * view.height)
+        return false;
+    const unsigned x = pid % view.width, y = pid / view.width;
+    if (!x || !y || x + 1 >= view.width || y + 1 >= view.height)
+        return false;
+    const float gx = 0.5F * (detail_residual(view, pid + 1) - detail_residual(view, pid - 1));
+    const float gy = 0.5F * (detail_residual(view, pid + view.width) -
+                             detail_residual(view, pid - view.width));
+    const float contrast = hypotf(gx, gy);
+    if (!(contrast > 1.F / 255.F) || !isfinite(contrast))
+        return false;
+
+    const float* s = view.log_scales + 3 * i;
+    int normal = 2;
+    if (s[1] < s[normal]) normal = 1;
+    if (s[0] < s[normal]) normal = 0;
+    u = (normal + 1) % 3;
+    v = (normal + 2) % 3;
+    const auto* m = view.matrix;
+    const auto center = camera_vector(m, mean[0], mean[1], mean[2]);
+    const float z = center.z + m[14];
+    if (!(z > 1e-6F))
+        return false;
+    const float px = (x - view.cx) / view.fx, py = (y - view.cy) / view.fy;
+    const float dx = view.fx * (px - (center.x + m[12]) / z);
+    const float dy = view.fy * (py - (center.y + m[13]) / z);
+    for (int k = 0; k < 2; ++k) {
+        const int axis = k ? v : u;
+        float rx, ry, rz;
+        rotate_quaternion(view.quaternions + 4 * i, axis == 0, axis == 1, axis == 2, rx, ry, rz);
+        const auto dir = camera_vector(m, rx, ry, rz);
+        const float scale = view.scale * expf(s[axis]) / z;
+        (axis == u ? a : b) = make_float2(
+            view.fx * (dir.x - px * dir.z) * scale, view.fy * (dir.y - py * dir.z) * scale);
+    }
+    const float det = a.x * b.y - a.y * b.x;
+    const float la = hypotf(a.x, a.y), lb = hypotf(b.x, b.y);
+    if (!(fabsf(det) > 0.2F * la * lb))
+        return false;
+    const float du = (b.y * dx - b.x * dy) / det;
+    const float dv = (a.x * dy - a.y * dx) / det;
+    if (!(du * du + dv * dv <= 6.25F))
+        return false;
+
+    // Project the signed residual derivative onto each axis. A longer
+    // footprint alone must not win when the edge runs along that axis.
+    const float gu = (a.x * gx + a.y * gy) / fmaxf(la, 1.F);
+    const float gv = (b.x * gx + b.y * gy) / fmaxf(lb, 1.F);
+    const bool first = fabsf(gu) > fabsf(gv);
+    const float strongest = first ? gu : gv;
+    if (fabsf(strongest) < 0.65F * contrast ||
+        fabsf(strongest) < 1.25F * fabsf(first ? gv : gu))
+        return false;
+    float loc[3]{};
+    loc[u] = du;
+    loc[v] = dv;
+    anchor = make_float4(loc[0], loc[1], loc[2], copysignf(float(1 + (first ? u : v)), strongest));
+    score = sqrtf(fminf(evidence, 1.F) * fminf(fabsf(strongest), 1.F));
+    return true;
+}
+
 // Store the camera center so both rays use the current mean. An optimizer
 // update between observations cannot turn a repeated camera into a new view.
 __global__ void detail_pair_kernel(
     const float* means, float3 camera, const float* numerator, const float* denominator,
-    float4* peaks, float* pairs, std::size_t count) {
+    float4* peaks, float* pairs, std::size_t count, DetailProjection view,
+    float4* anchors, float* axes) {
     const std::size_t i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count)
         return;
     const float mass = denominator[i];
     if (!(mass > 0.F) || !isfinite(mass) || !isfinite(numerator[i]))
         return;
-    // A sub-pixel contribution gets less influence, even at high contrast.
-    const float score = fminf(numerator[i] / fmaxf(mass, 1.F), 1.F);
+    float score = fminf(numerator[i] / fmaxf(mass, 1.F), 1.F);
+    float4 anchor{};
+    float2 a{}, b{};
+    int u{}, v{};
+    if (view.pixels && !detail_anchor(view, means + 3 * i, i, anchor, a, b, u, v, score))
+        return;
     if (score <= 0.03F)
         return;
     const float4 peak = peaks[i];
@@ -1500,11 +1606,29 @@ __global__ void detail_pair_kernel(
         const float ab = ax * bx + ay * by + az * bz;
         // Exclude both near-duplicate views and rays separated by 90 degrees or more.
         constexpr float cos_min_angle = 0.9781476F; // 12 degrees
-        if (ab > 0.F && ab <= cos_min_angle * sqrtf(aa * bb))
-            pairs[i] = fmaxf(pairs[i], fminf(score, peak.w));
+        const float supported = fminf(score, peak.w);
+        bool match = ab > 0.F && ab <= cos_min_angle * sqrtf(aa * bb) && supported > pairs[i];
+        if (match && anchors) {
+            const float4 prev = anchors[i];
+            match = prev.w == anchor.w;
+            if (match && view.pixels) {
+                const float d[3]{anchor.x - prev.x, anchor.y - prev.y, anchor.z - prev.z};
+                // Bound both fractional footprint distance and pixel drift.
+                match = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= 0.65F * 0.65F &&
+                        hypotf(a.x * d[u] + b.x * d[v], a.y * d[u] + b.y * d[v]) <= 1.25F;
+            }
+        }
+        if (match) {
+            pairs[i] = supported;
+            if (axes)
+                axes[i] = fabsf(anchor.w);
+        }
     }
-    if (score > peak.w)
+    if (score > peak.w) {
         peaks[i] = make_float4(camera.x, camera.y, camera.z, score);
+        if (anchors)
+            anchors[i] = anchor;
+    }
 }
 
 __global__ void densify_avg_scores_kernel(
@@ -2188,17 +2312,23 @@ void cuda_backend::split_gaussians(
     const SplitMode mode,
     const float minimum_opacity,
     const float split_at_screen_size,
-    const float split_opacity_k) {
+    const float split_opacity_k,
+    const photara_tensor::Tensor& split_axes) {
     const std::size_t count = parent_indices.numel();
     if (count == 0)
         return;
 
+    if (split_axes.is_valid() && (split_axes.numel() != count ||
+        split_axes.device() != photara_tensor::Device::CUDA || !split_axes.is_contiguous() ||
+        split_axes.dtype() != photara_tensor::DataType::Float32))
+        throw std::invalid_argument("Expected one CUDA direction per split parent");
     split_gaussians_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
         parents.means.ptr<float>(), parents.log_scales.ptr<float>(),
         parents.opacity_logits.ptr<float>(), parents.quaternions.ptr<float>(),
         children.means.ptr<float>(), children.log_scales.ptr<float>(),
         children.opacity_logits.ptr<float>(), parent_indices.ptr<int>(),
         random_samples.is_valid() ? random_samples.ptr<float>() : nullptr, screen_sizes.is_valid() ? screen_sizes.ptr<float>() : nullptr,
+        split_axes.is_valid() ? split_axes.ptr<float>() : nullptr,
         count, mode, std::clamp(minimum_opacity, 1e-8F, 0.49F), std::max(split_at_screen_size, 0.F),
         std::clamp(split_opacity_k, 1e-4F, 1.F - 1e-4F));
     check_cuda(cudaGetLastError(), "split GGGS Gaussians");
@@ -2569,7 +2699,8 @@ void cuda_backend::accumulate_detail_pairs(
     const photara_tensor::Tensor& means,
     const std::array<float, 3>& camera_position,
     const photara_tensor::Tensor& numerator,
-    const photara_tensor::Tensor& denominator) {
+    const photara_tensor::Tensor& denominator,
+    const DetailFootprint* footprint) {
     const auto count = means.numel() / 3;
     if (!count)
         return;
@@ -2579,13 +2710,52 @@ void cuda_backend::accumulate_detail_pairs(
         stats.detail_peak = photara_tensor::Tensor::zeros({count, std::size_t{4}}, means.device());
         stats.detail_pair = photara_tensor::Tensor::zeros({count}, means.device());
     }
-    if (stats.detail_peak.numel() != 4 * count || stats.detail_pair.numel() != count)
+    if (stats.detail_peak.numel() != 4 * count || stats.detail_pair.numel() != count ||
+        stats.detail_anchor.is_valid() != stats.detail_axis.is_valid() ||
+        (stats.detail_anchor.is_valid() &&
+         (stats.detail_anchor.numel() != 4 * count || stats.detail_axis.numel() != count)))
         throw std::invalid_argument("Cross-view observations do not match the current model");
+    DetailProjection view;
+    if (footprint) {
+        const auto& cam = footprint->target.camera;
+        const auto valid = [](const photara_tensor::Tensor& t, std::size_t size) {
+            return t.is_valid() && t.device() == photara_tensor::Device::CUDA &&
+                   t.dtype() == photara_tensor::DataType::Float32 &&
+                   t.numel() == size && t.is_contiguous();
+        };
+        const std::size_t pixels = std::size_t(cam.width) * cam.height;
+        if (cam.model != CameraModel::pinhole || cam.orthographic || !pixels || pixels > UINT_MAX / 3 ||
+            !(cam.fx > 0.F && cam.fy > 0.F) ||
+            !valid(footprint->pixels, count * 2) || !valid(footprint->prediction, pixels * 3) ||
+            !valid(footprint->target.rgb, pixels * 3) ||
+            !valid(footprint->model.log_scales, count * 3) ||
+            !valid(footprint->model.quaternions, count * 4))
+            throw std::invalid_argument("Invalid projected detail observations");
+        if (!stats.detail_anchor.is_valid()) {
+            stats.detail_anchor = photara_tensor::Tensor::zeros({count, 4}, means.device());
+            stats.detail_axis = photara_tensor::Tensor::zeros({count}, means.device());
+        }
+        view.pixels = reinterpret_cast<const unsigned long long*>(footprint->pixels.ptr<float>());
+        view.log_scales = footprint->model.log_scales.ptr<float>();
+        view.quaternions = footprint->model.quaternions.ptr<float>();
+        view.prediction = footprint->prediction.ptr<float>();
+        view.target = footprint->target.rgb.ptr<float>();
+        std::copy(cam.world_to_camera.begin(), cam.world_to_camera.end(), view.matrix);
+        view.fx = cam.fx;
+        view.fy = cam.fy;
+        view.cx = cam.cx - footprint->pixel_center_offset;
+        view.cy = cam.cy - footprint->pixel_center_offset;
+        view.scale = footprint->scale_modifier;
+        view.width = cam.width;
+        view.height = cam.height;
+    }
     detail_pair_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
         means.ptr<float>(), make_float3(camera_position[0], camera_position[1], camera_position[2]),
         numerator.ptr<float>(), denominator.ptr<float>(),
         reinterpret_cast<float4*>(stats.detail_peak.ptr<float>()), stats.detail_pair.ptr<float>(),
-        count);
+        count, view, stats.detail_anchor.is_valid()
+                         ? reinterpret_cast<float4*>(stats.detail_anchor.ptr<float>()) : nullptr,
+        stats.detail_axis.is_valid() ? stats.detail_axis.ptr<float>() : nullptr);
     check_cuda(cudaGetLastError(), "accumulate cross-view detail");
 }
 

@@ -134,7 +134,8 @@ void split_gaussians(
     const SplitMode mode,
     const float minimum_opacity,
     const float split_at_screen_size,
-    const float split_opacity_k);
+    const float split_opacity_k,
+    const photara_tensor::Tensor& split_axes);
 
 void relocate_long_axis(
     GaussianModel& model,
@@ -199,7 +200,8 @@ void accumulate_detail_pairs(
     const photara_tensor::Tensor& means,
     const std::array<float, 3>& camera_position,
     const photara_tensor::Tensor& numerator,
-    const photara_tensor::Tensor& denominator);
+    const photara_tensor::Tensor& denominator,
+    const DetailFootprint* footprint);
 
 photara_tensor::Tensor densify_oversize_weights(
     const photara_tensor::Tensor& scores,

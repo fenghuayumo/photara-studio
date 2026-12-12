@@ -365,7 +365,8 @@ void split_gaussians(
     const SplitMode mode,
     const float minimum_opacity,
     const float split_at_screen_size,
-    const float split_opacity_k) {
+    const float split_opacity_k,
+    const photara_tensor::Tensor& split_axes) {
 #if defined(PHOTARA_TENSOR_HAS_VULKAN)
     if (parents.means.device() == photara_tensor::Device::Vulkan)
         return vulkan_backend::split_gaussians(
@@ -376,7 +377,7 @@ void split_gaussians(
     if (parents.means.device() == photara_tensor::Device::CUDA)
         return cuda_backend::split_gaussians(
             parents, children, parent_indices, random_samples, screen_sizes, mode, minimum_opacity,
-            split_at_screen_size, split_opacity_k);
+            split_at_screen_size, split_opacity_k, split_axes);
 #endif
     throw std::runtime_error("split_gaussians: requested backend is not enabled");
 }
@@ -533,11 +534,12 @@ void accumulate_detail_pairs(
     const photara_tensor::Tensor& means,
     const std::array<float, 3>& camera_position,
     const photara_tensor::Tensor& numerator,
-    const photara_tensor::Tensor& denominator) {
+    const photara_tensor::Tensor& denominator,
+    const DetailFootprint* footprint) {
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     if (means.device() == photara_tensor::Device::CUDA)
         return cuda_backend::accumulate_detail_pairs(
-            stats, means, camera_position, numerator, denominator);
+            stats, means, camera_position, numerator, denominator, footprint);
 #endif
     throw std::runtime_error("Cross-view detail requires CUDA");
 }

@@ -40,14 +40,9 @@ DensifyPhotaraSelection select_densify_photara_parents(
     std::size_t reserved_growth_slots = 0,
     const photara_tensor::Tensor& detail_scores = {});
 
-// Densify Photara refinement. Every decision - prune masks, candidate scores and
-// weights, replacement and growth sampling, which parents split - is shared
-// across the backends from the per-step statistics: the recycle-fraction/best-row/cap
-// pruning policy, the accumulated-gradient gate, opacity x edge-factor
-// replacement sampling, forced oversized splits and the exact-alpha
-// major-axis split. Weighted sampling stays on each GPU backend and preserves
-// the Gumbel/Plackett-Luce distribution, with backend-local seeded sequences.
-// Shared device plumbing lives in densification_internal.hpp.
+// Pruning, recycling, weighted growth and oversized splits share a common
+// policy. CUDA 3DGS can also use cross-view evidence for extra growth and
+// split direction. The default on every backend is the longest local axis.
 class DensifyPhotaraStrategy {
   public:
     RefinementCounts refine(

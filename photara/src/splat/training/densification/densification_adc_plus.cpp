@@ -103,7 +103,8 @@ void grow_photara_gpu(
     const photara_tensor::Tensor& screen_sizes,
     const TrainingOptions& options,
     const AdamStates& states,
-    const photara_tensor::Tensor& retained_indices) {
+    const photara_tensor::Tensor& retained_indices,
+    const photara_tensor::Tensor& source_axes) {
     const std::size_t count = parents.numel();
     if (count == 0) {
         if (retained_indices.is_valid())
@@ -130,7 +131,8 @@ void grow_photara_gpu(
         const auto selected_screen = screen_sizes.index_select(0, parents);
         detail::split_gaussians(
             model, children, source_parents, {}, selected_screen,
-            detail::SplitMode::photara_major_axis, options.prune_opacity, 0.F);
+            detail::SplitMode::photara_axis, options.prune_opacity, 0.F, 0.5F,
+            source_axes.is_valid() ? source_axes.index_select(0, source_parents) : Tensor{});
         detail::zero_adam_rows(source_parents, states.values);
         if (states.sh_quant)
             detail::sh_adam_quant_zero_rows(*states.sh_quant, source_parents);
@@ -167,7 +169,7 @@ void grow_photara_gpu(
     if (retained_indices.is_valid())
         select_training_rows_gpu(model, retained_indices, states);
     grow_parents_gpu(
-        model, parents, screen_sizes, detail::SplitMode::photara_major_axis, {},
+        model, parents, screen_sizes, detail::SplitMode::photara_axis, {},
         options.prune_opacity, 0.F, false, states);
 }
 

@@ -2,6 +2,7 @@
 #include "../src/splat/training/densification/densify_photara.hpp"
 #include "../src/splat/training/densification/densification_internal.hpp"
 #include "photara_tensor/cuda/ops.hpp"
+#include "splat/rasterizer.hpp"
 #include <cuda_runtime_api.h>
 #include <algorithm>
 #include <bit>
@@ -145,7 +146,7 @@ void cuda_densify_photara_remap_correctness() {
         model.normal_features = Tensor::arange(0.F, 16.F, 1.F, cuda).reshape({4, 4});
         return model;
     };
-    const auto run = [&](bool fused) {
+    const auto run = [&](bool fused, const Tensor& source_axes = {}) {
         auto model = make_model();
         const auto make_state = [](TensorShape shape) {
             return detail::AdamState{Tensor::full(shape, 1.F, cuda), Tensor::full(shape, 2.F, cuda)};
@@ -162,10 +163,10 @@ void cuda_densify_photara_remap_correctness() {
         quant.bounds.fill_(2.5F);
         const AdamStates states{&means, &scales, &rotations, &opacity, &sh, &normals, &quant};
         if (fused) {
-            grow_photara_gpu(model, parents, screen, options, states, keep);
+            grow_photara_gpu(model, parents, screen, options, states, keep, source_axes);
         } else {
             select_training_rows_gpu(model, keep, states);
-            grow_parents_gpu(model, parents, screen, detail::SplitMode::photara_major_axis,
+            grow_parents_gpu(model, parents, screen, detail::SplitMode::photara_axis,
                              {},
                              options.prune_opacity, 0.F, false, states);
         }
@@ -201,6 +202,14 @@ void cuda_densify_photara_remap_correctness() {
                 std::abs(alpha * (2.F - alpha) - 1.F / (1.F + std::exp(0.25F))) < 1e-6F,
             "Photara split must preserve the two-way alpha mapping");
     require(fused == run(false), "Fused Densify Photara remap changed the model or Adam moments");
+    // Retained row 0 was source row 3. Its first axis must win over the
+    // longer second axis. Row 2 has no direction and uses the normal fallback.
+    const auto guided = run(true, Tensor::from_vector({0.F, 0.F, 0.F, 1.F}, {4}, cuda));
+    require(guided[0][0] < 9.F && guided[0][9] > 9.F &&
+                guided[0][1] == 10.F && guided[0][10] == 10.F &&
+                guided[0][6] == centers[6] && guided[0][12] == centers[12] &&
+                guided[3] == opacity,
+            "Guided axes must follow source parents through compaction without changing alpha");
 }
 
 void capped_growth_reserve_correctness() {
@@ -229,6 +238,70 @@ void cross_view_detail_observation_correctness() {
     const auto paired = stats.detail_pair.to_vector();
     require(std::abs(paired[0] - .2F) < 1e-6F && paired[1] == 0.F && paired[2] == 0.F,
             "Expected the weaker supported residual and no occluded or tiny contributions");
+}
+
+void cross_view_footprint_correctness() {
+    using namespace photara::splat;
+    using namespace photara::splat::detail;
+    GaussianModel model;
+    model.means = Tensor::from_vector({0.F, 0.F, 4.F}, {1, 3}, cuda);
+    model.log_scales = Tensor::from_vector(
+        {std::log(.4F), std::log(.8F), std::log(.04F)}, {1, 3}, cuda);
+    model.quaternions = Tensor::from_vector({1.F, 0.F, 0.F, 0.F}, {1, 4}, cuda);
+    model.opacity_logits = Tensor::full({1, 1}, 2.F, cuda);
+    model.sh = Tensor::zeros({1, 16, 3}, cuda);
+    Rasterizer rasterizer;
+    RasterizeOptions options;
+    options.require_depth = false;
+    options.record_detail_pixels = true;
+    // Vertical splat. Moving the camera by 1.2 shifts its center by 12 px.
+    // A vertical stroke should refine the shorter horizontal axis.
+    auto observe = [&](DensificationStats& stats, bool shifted, int offset, int sign) {
+        TrainingView target;
+        auto& cam = target.camera;
+        const float x = shifted ? 1.2F : 0.F;
+        cam.position = {x, 0, 0};
+        cam.world_to_camera = {1,0,0,0, 0,1,0,0, 0,0,1,0, -x,0,0,1};
+        cam.width = cam.height = 64;
+        cam.fx = cam.fy = 40;
+        cam.cx = cam.cy = 32;
+        const int pixel = 32 * 64 + (shifted ? 20 : 32) + offset;
+        std::vector<float> map(64 * 64), rgb(3 * 64 * 64, .5F);
+        map[pixel] = 1.F;
+        for (int c = 0; c < 3; ++c) {
+            rgb[c * 4096 + pixel - 1] -= .2F * sign;
+            rgb[c * 4096 + pixel + 1] += .2F * sign;
+        }
+        target.rgb = Tensor::from_vector(rgb, {3, 64, 64}, cuda);
+        auto image = rasterizer.forward(model, cam, options);
+        auto grad = rasterizer.backward(model, image, Tensor::zeros_like(image.color),
+            Tensor::zeros_like(image.alpha), {}, {}, Tensor::from_vector(map, {64, 64}, cuda));
+        const DetailFootprint footprint{model, target, image.color, grad.detail_pixels};
+        accumulate_detail_pairs(stats, model.means, cam.position, grad.densify_weight,
+                                grad.densify_weight_den, &footprint);
+    };
+    DensificationStats mismatch, opposite, matched;
+    observe(mismatch, false, -3, 1);
+    observe(mismatch, true, 3, 1);
+    observe(opposite, false, 2, 1);
+    observe(opposite, true, 2, -1);
+    require(!mismatch.detail_pair.count_nonzero() && !opposite.detail_pair.count_nonzero(),
+            "Different stroke locations or opposite residual signs must not agree");
+    observe(matched, false, 2, 1);
+    observe(matched, true, 2, 1);
+    require(matched.detail_pair.count_nonzero() == 1 && matched.detail_axis.to_vector()[0] == 1.F,
+            "The same displaced stroke must vote for the horizontal axis");
+    const auto parent = Tensor::from_vector(std::vector<int>{0}, {1}, cuda);
+    auto child = densification::gpu_detail::select_model_rows(model, parent);
+    split_gaussians(model, child, parent, {}, {}, SplitMode::photara_axis,
+                    .005F, 0.F, .5F, matched.detail_axis);
+    const auto left = model.means.to_vector(), right = child.means.to_vector();
+    const auto scales = child.log_scales.to_vector();
+    require(std::abs(left[0] + right[0]) < 1e-6F && left[1] == 0.F && right[1] == 0.F &&
+                std::abs(std::exp(2 * scales[0]) + left[0] * left[0] - .16F) < 1e-5F &&
+                std::abs(std::exp(scales[0]) - .2F) < 1e-6F &&
+                std::abs(std::exp(scales[1]) - .8F) < 1e-6F,
+            "Guided split must preserve the centroid, variance and orthogonal scale");
 }
 
 void cross_view_detail_budget_correctness() {
@@ -288,6 +361,7 @@ void cross_view_detail_budget_correctness() {
 
 void correctness() {
     cross_view_detail_observation_correctness();
+    cross_view_footprint_correctness();
     cross_view_detail_budget_correctness();
     capped_growth_reserve_correctness();
     tensor_selection_correctness();

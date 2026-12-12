@@ -176,7 +176,7 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
     const float* __restrict__ dL_dmedian_in, const float* __restrict__ dL_dalpha_in,
     const float* __restrict__ dL_dnormal_in, ws::GradState gs, float* __restrict__ dL_dcolors,
     float* __restrict__ refine_weight, const float* __restrict__ densify_map,
-    float* __restrict__ densify_weight, float* __restrict__ densify_weight_den, int buckets) {
+    float* __restrict__ densify_weight, float* __restrict__ densify_weight_den, unsigned long long* detail_pixels, int buckets) {
     const int warp_id = threadIdx.x >> 5;
     const int lane = threadIdx.x & 31;
     const int bucket_idx = blockIdx.x * 8 + warp_id;
@@ -239,6 +239,7 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
     float acc_refine = 0.f;
     float acc_densify = 0.f;
     float acc_densify_den = 0.f;
+    unsigned long long peak = 0;
     float3 acc_normal = make_float3(0.f, 0.f, 0.f);
     float4 acc_ray_plane = make_float4(0.f, 0.f, 0.f, 0.f);
 
@@ -514,7 +515,15 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
         }
         if (densify_map != nullptr) {
             const unsigned pid = unsigned(width) * py + px;
-            acc_densify += densify_map[pid] * blend_weight;
+            const float evidence = densify_map[pid] * blend_weight;
+            acc_densify += evidence;
+            if (detail_pixels && evidence > 0.f && isfinite(evidence)) {
+                // Positive float bits sort numerically. Keep the pixel ID with the
+                // score so a different tile cannot overwrite the winning location.
+                const auto key = (static_cast<unsigned long long>(__float_as_uint(evidence)) << 32) | pid;
+                if (key > peak)
+                    peak = key;
+            }
             acc_densify_den += blend_weight;
         }
 
@@ -538,6 +547,8 @@ __global__ void __launch_bounds__(256) blend_bucket_backward(
             atomicAdd(&densify_weight[g], acc_densify);
         if (densify_weight_den != nullptr)
             atomicAdd(&densify_weight_den[g], acc_densify_den);
+        if (peak)
+            atomicMax(detail_pixels + g, peak);
         if constexpr (GEOMETRY) {
             atomicAdd(&gs.d_normal[g].x, acc_normal.x);
             atomicAdd(&gs.d_normal[g].y, acc_normal.y);
@@ -920,7 +931,7 @@ void blend_bucket_backward(bool need_depth, const uint2* tile_range, const unsig
                            const ws::PixelState pst, const float* dL_color, const float* dL_median,
                            const float* dL_alpha, const float* dL_normal, ws::GradState gs,
                            float* dL_colors, float* refine_weight, const float* densify_map,
-                           float* densify_weight, float* densify_weight_den, int buckets) {
+                           float* densify_weight, float* densify_weight_den, unsigned long long* detail_pixels, int buckets) {
     if (buckets <= 0)
         return;
     const dim3 grid((buckets + 7) / 8, 1, 1);
@@ -930,14 +941,14 @@ void blend_bucket_backward(bool need_depth, const uint2* tile_range, const unsig
             conic_opacity, rgb, colors, ray_plane, normal, screen_bounds, alphas, normal_map,
             median_depth, n_contrib, max_contributor, bucket_offset, bucket_tile, pst, dL_color,
             dL_median, dL_alpha, dL_normal, gs, dL_colors, refine_weight, densify_map,
-            densify_weight, densify_weight_den, buckets);
+            densify_weight, densify_weight_den, detail_pixels, buckets);
     } else {
         kernels::blend_bucket_backward<false><<<grid, 256>>>(
             tile_range, instance_value, width, height, K, wrap_width, background, mean2d,
             conic_opacity, rgb, colors, ray_plane, normal, screen_bounds, alphas, normal_map,
             median_depth, n_contrib, max_contributor, bucket_offset, bucket_tile, pst, dL_color,
             dL_median, dL_alpha, dL_normal, gs, dL_colors, refine_weight, densify_map,
-            densify_weight, densify_weight_den, buckets);
+            densify_weight, densify_weight_den, detail_pixels, buckets);
     }
 }
 
