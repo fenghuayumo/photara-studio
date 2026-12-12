@@ -4,6 +4,7 @@
 #include "sfm/positioning_control.hpp"
 #include "../src/sfm/positioning_validation.hpp"
 #include "../src/sfm/resection_validation.hpp"
+#include "../src/sfm/resection_seeding.hpp"
 #include "sfm/global_rotation.hpp"
 #include "sfm/pair_weighting.hpp"
 #include "sfm/reconstruct.hpp"
@@ -2174,6 +2175,52 @@ int main() {
         expect(select_missing_view_support_anchors(neighbors, 40, 0).empty() &&
                select_missing_view_support_anchors(neighbors, 100, 24).empty(),
                "support retry handles disabled and invalid requests");
+
+        // Target is first on one edge, second on the next. Shared features
+        // in view 60 should outweigh generic overlap with both 2 and 4.
+        ImagePair unposed(40, 60);
+        unposed.active = false;
+        for (Index i = 0; i < 20; ++i) unposed.matches.push_back({i, 100 + i});
+        neighbors.pairs.push_back(unposed);
+        add_overlap(6, 60, 30);
+        for (Index i = 0; i < 5; ++i) neighbors.pairs.back().matches[i] = {i, 100 + i};
+        const auto initial = select_missing_view_anchors(neighbors, 40);
+        const auto retry = select_missing_view_support_anchors(neighbors, 40, 17);
+        expect(std::find(initial.begin(), initial.end(), 60) == initial.end() &&
+               std::find(retry.begin(), retry.end(), 60) != retry.end() &&
+               retry.size() == 17 && retry.back() == 6,
+               "only the retry uses unposed matches and follows common features");
+        for (auto& m : neighbors.pairs.back().matches) m.train = 100;
+        const auto repeated = select_missing_view_support_anchors(neighbors, 40, 17);
+        expect(repeated.size() == 17 && repeated.back() == 70,
+               "repeating a single shared feature does not outrank independent overlap");
+    }
+    {
+        Scene scene;
+        scene.images.resize(50);
+        std::vector<Index> stable;
+        for (Index id = 0; id < scene.images.size(); ++id) {
+            if (id >= 19 && id <= 21) continue;
+            scene.images[id].registered = true;
+            scene.images[id].pose.C = Vec3(id, 0, 0);
+            stable.push_back(id);
+        }
+        // A revisit lies exactly between the two boundary views (18 and 22).
+        scene.images[47].pose.C = scene.images[48].pose.C = Vec3(20, 0, 0);
+        scene.images[49].pose.C.x() = std::numeric_limits<double>::quiet_NaN();
+        const std::vector<Index> support{18, 22, 17, 23, 16, 24, 15, 25, 14, 26, 13, 27, 12, 28, 11, 29};
+        const auto nearby = detail::spatial_resection_anchors(scene, 20, stable, support, 24);
+        expect(nearby.size() == 24 && std::equal(support.begin(), support.begin() + 8, nearby.begin()) &&
+               nearby[8] == 47 && std::find(nearby.begin(), nearby.end(), 48) == nearby.end() &&
+               std::find(nearby.begin(), nearby.end(), 49) == nearby.end(),
+               "spatial retry keeps witnesses and finds distinct finite centers across a missing run");
+        expect(detail::spatial_resection_anchors(scene, 20, stable, support, 16).empty() &&
+               detail::spatial_resection_anchors(scene, 20, stable, nearby, 24).empty() &&
+               detail::spatial_resection_anchors(scene, 20, {22, 23}, support, 24).empty(),
+               "skip disabled, duplicate and unbracketed neighborhoods");
+        scene.images[22].pose.C = scene.images[18].pose.C;
+        expect(detail::spatial_resection_anchors(scene, 20, stable, support, 24).empty(),
+               "coincident boundaries cannot seed the spatial search");
     }
     {
         Scene weak;

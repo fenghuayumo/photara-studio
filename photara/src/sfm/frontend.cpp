@@ -2968,8 +2968,8 @@ FrontEndResult run_frontend(
     return result;
 }
 
-std::vector<Index> select_missing_view_anchors(
-    const Scene& scene, Index target, unsigned maximum_neighbors) {
+static std::vector<Index> rank_missing_view_anchors(
+    const Scene& scene, Index target, unsigned maximum_neighbors, bool include_unposed) {
     if (target >= scene.images.size() || maximum_neighbors == 0) return {};
     const auto distance = [target](Index id) { return id > target ? id-target : target-id; };
     std::vector<Index> temporal;
@@ -2980,8 +2980,14 @@ std::vector<Index> select_missing_view_anchors(
     });
     std::map<Index, double> scores;
     std::map<Index, double> bridges;
+    // Calibration can invalidate the relative pose of an otherwise useful
+    // image pair. Only use its correspondences to broaden the retry shortlist.
+    const auto usable = [include_unposed](const ImagePair& pair) {
+        return !pair.matches.empty() && (pair.relative_pose ||
+            (include_unposed && !pair.zero_baseline && pair.matches.size() >= 15));
+    };
     for (const auto& pair : scene.pairs) {
-        if (!pair.relative_pose || pair.matches.empty()) continue;
+        if (!usable(pair)) continue;
         const Index other = pair.id1 == target ? pair.id2 : pair.id2 == target ? pair.id1 : k_invalid;
         if (other >= scene.images.size() || other == target) continue;
         // Inactive edges remain search proposals only. Replacement poses still
@@ -2995,7 +3001,7 @@ std::vector<Index> select_missing_view_anchors(
     // A two-hop path only nominates an anchor for fresh descriptor matching;
     // it contributes no pose/depth evidence to the resection itself.
     for (const auto& pair : scene.pairs) {
-        if (!pair.relative_pose || pair.matches.empty()) continue;
+        if (!usable(pair)) continue;
         for (const auto [bridge, anchor] : {std::pair{pair.id1, pair.id2}, std::pair{pair.id2, pair.id1}}) {
             const auto found = bridges.find(bridge);
             if (found == bridges.end() || anchor >= scene.images.size() || !scene.images[anchor].registered) continue;
@@ -3018,13 +3024,34 @@ std::vector<Index> select_missing_view_anchors(
     return visual;
 }
 
+std::vector<Index> select_missing_view_anchors(
+    const Scene& scene, Index target, unsigned maximum_neighbors) {
+    return rank_missing_view_anchors(scene, target, maximum_neighbors, false);
+}
+
 std::vector<Index> select_missing_view_support_anchors(
     const Scene& scene, Index target, unsigned maximum_neighbors) {
     maximum_neighbors = std::min(maximum_neighbors, 32u);
-    auto result = select_missing_view_anchors(scene, target, std::min(maximum_neighbors, 16u));
+    auto result = rank_missing_view_anchors(scene, target, std::min(maximum_neighbors, 16u),
+                                           maximum_neighbors > 16);
     if (result.size() >= maximum_neighbors || result.empty()) return result;
     std::vector<bool> seed(scene.images.size(), false);
     for (Index id : result) seed[id] = true;
+    // A temporal neighbor can overlap many other anchors without seeing
+    // the target's patch. Follow the actual feature through a common view.
+    // Inactive edges only nominate images for fresh matching.
+    std::map<Index, std::unordered_map<Index, Index>> through;
+    for (const auto& pair : scene.pairs) {
+        if (pair.matches.size() < 15 || pair.zero_baseline) continue;
+        const bool forward = pair.id1 == target;
+        if (!forward && pair.id2 != target) continue;
+        const Index other = forward ? pair.id2 : pair.id1;
+        if (other >= seed.size() || !seed[other]) continue;
+        auto& via = through[other];
+        for (const auto& m : pair.matches)
+            via.emplace(forward ? m.train : m.query, forward ? m.query : m.train);
+    }
+    std::map<Index, std::unordered_set<Index>> shared;
     std::map<Index, std::map<Index, double>> links;
     for (const auto& pair : scene.pairs) {
         if (!pair.relative_pose || pair.zero_baseline || pair.matches.size() < 30 ||
@@ -3033,20 +3060,29 @@ std::vector<Index> select_missing_view_support_anchors(
             if (!seed[anchor] || seed[other] || other == target || !scene.images[other].registered) continue;
             const double score = std::min<std::size_t>(pair.matches.size(), 1000) *
                 std::max(0.25F, pair.weight_spatial);
-            if (std::isfinite(score)) links[other][anchor] = std::max(links[other][anchor], score);
+            if (!std::isfinite(score)) continue;
+            links[other][anchor] = std::max(links[other][anchor], score);
+            const auto via = through.find(anchor);
+            if (via == through.end()) continue;
+            for (const auto& m : pair.matches) {
+                const auto found = via->second.find(anchor == pair.id1 ? m.query : m.train);
+                if (found != via->second.end()) shared[other].insert(found->second);
+            }
         }
     }
     // Shared overlap with several original anchors is a search proposal only;
     // it neither supplies a depth nor certifies the target's unknown pose.
-    struct Candidate { Index id; std::size_t anchors; double score; };
+    struct Candidate { Index id; std::size_t overlap, anchors; double score; };
     std::vector<Candidate> candidates;
     for (const auto& [id, witnesses] : links) {
         double score = 0;
         for (const auto& [anchor, weight] : witnesses) score += weight;
-        candidates.push_back({id, witnesses.size(), score});
+        const auto count = shared[id].size();
+        candidates.push_back({id, count >= 3 ? count : 0, witnesses.size(), score});
     }
     const auto distance = [target](Index id) { return id > target ? id-target : target-id; };
     std::sort(candidates.begin(), candidates.end(), [&](const auto& a, const auto& b) {
+        if (a.overlap != b.overlap) return a.overlap > b.overlap;
         if (a.anchors != b.anchors) return a.anchors > b.anchors;
         if (a.score != b.score) return a.score > b.score;
         if (distance(a.id) != distance(b.id)) return distance(a.id) < distance(b.id);
@@ -3235,18 +3271,27 @@ unsigned recover_missing_views(Scene& scene, const FrontEndOptions& options,
         }
         return key.value();
     };
+    const bool strict_retry = !require_pose_improvement &&
+        options.missing_view_minimum_consensus_ratio >= 0.5 &&
+        options.missing_view_retry_max_neighbors > 16;
     unsigned recovered_count = 0;
-    for (Index target : missing) for (unsigned attempt = 0; attempt < 2; ++attempt) {
+    const unsigned attempts = strict_retry ? 3u : options.missing_view_retry_max_neighbors > 16 ? 2u : 1u;
+    for (Index target : missing) for (unsigned attempt = 0; attempt < attempts; ++attempt) {
         // Rebuild only local depths. Neither the inherited missing pose nor
         // the main map's triangulated points enter this independent solve.
         std::vector<Index> neighbors = attempt == 0
             ? select_missing_view_anchors(scene, target)
             : select_missing_view_support_anchors(scene, target, options.missing_view_retry_max_neighbors);
-        if (attempt != 0) {
-            if (neighbors.size() <= select_missing_view_anchors(scene, target).size()) break;
-            core::Logger::instance().info("missing view support retry: image=",
-                scene.images[target].path.filename(), " anchors=", neighbors.size());
+        if (attempt == 2) {
+            neighbors = detail::spatial_resection_anchors(scene, target, stable_ids, neighbors,
+                                                          options.missing_view_retry_max_neighbors);
+            if (neighbors.empty()) break;
+        } else if (attempt == 1 && neighbors.size() <= 16) {
+            continue;
         }
+        if (attempt != 0)
+            core::Logger::instance().info("missing view ", attempt == 1 ? "support" : "spatial",
+                " retry: image=", scene.images[target].path.filename(), " anchors=", neighbors.size());
         neighbors.push_back(target);
         const auto retained = [&](Index id) {
             return std::find(neighbors.begin(), neighbors.end(), id) != neighbors.end();
@@ -3331,11 +3376,12 @@ unsigned recover_missing_views(Scene& scene, const FrontEndOptions& options,
         }
         core::Logger::instance().debug("missing view match reuse: pairs=", pair_keys.size(),
             " reused=", pair_keys.size() - uncached_keys.size(), " submitted=", uncached_keys.size());
-        matched_pairs.clear();
-        for (const auto& key : pair_keys) matched_pairs.push_back(match_cache.at(key));
         std::size_t matched_index = 0;
         {
             core::StageScope geometry_stage("sfm.missing_view_geometry", core::LogLevel::info, "cpu");
+            std::vector<std::uint64_t> boundary_keys(candidate);
+            std::vector<Index> pending;
+            boundary_geometry.reserve(candidate);
             for (Index a = 0; a < candidate; ++a) {
                 for (Index b = a + 1; b < candidate; ++b) {
                     ImagePair pair(a, b);
@@ -3345,7 +3391,7 @@ unsigned recover_missing_views(Scene& scene, const FrontEndOptions& options,
                     const auto& first = local.images[a]; const auto& second = local.images[b];
                     const double angular = std::max(local.camera_of(first).pixel_error_to_angular(4),
                                                     local.camera_of(second).pixel_error_to_angular(4));
-                    const auto& matched = matched_pairs.at(matched_index++);
+                    const auto& matched = match_cache.at(pair_keys.at(matched_index++));
                     const auto key = geometry_key(neighbors[a], neighbors[b], true);
                     if (const auto* saved = memo.geometry.find(key)) {
                         ++geometry_hits;
@@ -3371,32 +3417,41 @@ unsigned recover_missing_views(Scene& scene, const FrontEndOptions& options,
                 }
                 RawPairMatches boundary;
                 boundary.id1 = candidate; boundary.id2 = a;
-                boundary.matches = std::move(matched_pairs.at(matched_index++).matches);
-                std::vector<features::FeatureMatch> reversed;
-                for (auto m : boundary.matches) { std::swap(m.query, m.train); reversed.push_back(m); }
-                const auto key = geometry_key(neighbors[a], target, false);
-                if (const auto* saved = memo.geometry.find(key)) {
+                boundary.matches = match_cache.at(pair_keys.at(matched_index++)).matches;
+                tentative.push_back(std::move(boundary));
+                boundary_keys[a] = geometry_key(neighbors[a], target, false);
+                auto& pair = boundary_geometry.emplace_back(a, candidate);
+                if (const auto* saved = memo.geometry.find(boundary_keys[a])) {
                     ++geometry_hits;
                     if (!saved->matches.empty()) {
-                        auto pair = *saved; pair.id1 = a; pair.id2 = candidate;
-                        boundary_geometry.push_back(std::move(pair));
+                        pair = *saved; pair.id1 = a; pair.id2 = candidate;
                     }
                 } else {
                     ++geometry_misses;
-                    auto verified = verify_pair_geometry(local, {a, candidate}, reversed, recovery.relative);
-                    const ImagePair empty(a, candidate);
-                    const auto& value = verified.pair ? *verified.pair : empty;
-                    memo.geometry.insert(key, value, value.matches.capacity() * sizeof(FeatureMatch));
-                    if (verified.pair) boundary_geometry.push_back(std::move(*verified.pair));
+                    pending.push_back(a);
                 }
-                tentative.push_back(std::move(boundary));
+            }
+            // Independent two-view solves write disjoint slots. Keep LRU
+            // mutations and the order of the pose witnesses deterministic.
+            parallel::parallel_for(pending.size(), local.thread_count, [&](std::size_t i) {
+                const Index a = pending[i];
+                if (tentative[a].matches.size() < recovery.relative.min_inliers) return;
+                auto reversed = tentative[a].matches;
+                for (auto& m : reversed) std::swap(m.query, m.train);
+                auto verified = verify_pair_geometry(local, {a, candidate}, reversed, recovery.relative);
+                if (verified.pair) boundary_geometry[a] = std::move(*verified.pair);
+            });
+            for (const Index a : pending) {
+                const auto& pair = boundary_geometry[a];
+                memo.geometry.insert(boundary_keys[a], pair, pair.matches.capacity() * sizeof(FeatureMatch));
             }
         }
         matcher->clear_prepared();
         build_tracks(local);
         // Boundary geometry audits the recovered pose, but cannot influence
         // the anchor-only feature unions used to triangulate its depths.
-        for (auto& pair : boundary_geometry) local.pairs.push_back(std::move(pair));
+        for (auto& pair : boundary_geometry)
+            if (!pair.matches.empty()) local.pairs.push_back(std::move(pair));
         std::vector<std::uint8_t> stable(neighbors.size(), 1);
         stable[candidate] = 0;
         // Two-view consensus can remove descriptor aliases before they enter
@@ -3468,11 +3523,12 @@ unsigned recover_missing_views(Scene& scene, const FrontEndOptions& options,
             core::Logger::instance().info("missing view search seed: image=", scene.images[target].path.filename(),
                 " success=", seed.success, " inliers=", seed.num_inliers);
             if (seed.success) {
-                // In the strict missing-view retry a supported seed can use
-                // twice the 2 px fit tolerance. Avoid admitting nearby repeated
-                // texture while retaining the ordinary search for weak seeds.
-                const double search_radius = !require_pose_improvement &&
-                    validation.minimum_consensus_ratio >= 0.5 && seed.num_inliers >= 16 ? 4.0 : 8.0;
+                // Restrict aliases around well-supported seeds. The final
+                // fit and held-out pixel tolerance stays at 2 px.
+                double search_radius = 8.0;
+                if (!require_pose_improvement && validation.minimum_consensus_ratio >= 0.5 &&
+                    seed.num_inliers >= 16)
+                    search_radius = strict_retry ? 3.0 : 4.0;
                 constexpr int cell_size = 16;
                 const int columns = (query.image_width + cell_size - 1) / cell_size;
                 const int rows = (query.image_height + cell_size - 1) / cell_size;
@@ -3589,11 +3645,18 @@ unsigned recover_missing_views(Scene& scene, const FrontEndOptions& options,
         " match_hits=", match_hits, " match_misses=", match_misses,
         " geometry_hits=", geometry_hits, " geometry_misses=", geometry_misses,
         " retained_bytes=", memo.features.bytes() + memo.matches.bytes() + memo.geometry.bytes());
-    // A blurred frame can have fewer strong corners than the final support
-    // minimum. Retry only the still-missing views with low-contrast SIFT;
-    // previously accepted geometry is not rebuilt or optimized.
-    if (options.sift_contrast_threshold > 0.001 &&
-        scene.registered_count() < scene.images.size()) {
+    const auto remaining = missing.size() - recovered_count;
+    // After a successful strict pass the new anchors change both overlap
+    // and spatial neighborhoods. Reuse the same features on a small tail
+    // with the rescue ratio. Raising the ratio once bounds this recursion.
+    if (strict_retry && recovered_count && remaining && remaining <= 8 &&
+        options.match_ratio < options.progressive_rescue_match_ratio) {
+        auto revisit = options;
+        revisit.match_ratio = options.progressive_rescue_match_ratio;
+        recovered_count += recover_missing_views(scene, revisit, target_ids, require_pose_improvement);
+    } else if (remaining && (!strict_retry || remaining <= 8) &&
+               options.sift_contrast_threshold > 0.001) {
+        // Very blurred frames can still benefit from low-contrast SIFT.
         FrontEndOptions finer = options;
         finer.sift_contrast_threshold = 0.001;
         finer.match_ratio = std::max(options.match_ratio, options.progressive_rescue_match_ratio);

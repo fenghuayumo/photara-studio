@@ -336,12 +336,36 @@ At most eight nominees enter independent resection. Acceptance requires
 held-out improvement and preservation of other poses and reliable views.
 The broader weak-camera refinement remains opt-in.
 
-When one to eight views remain missing and neighbor retry is enabled,
-the refined map gets one bounded recovery pass with at least half-consensus
-on both fit and validation. Strict missing-view searches with at least
-16 seed inliers use a 4 px guided search radius. Other searches use 8 px.
-The final 2 px resection threshold, depth and coverage checks still apply.
-Recovered views go through the registration and observability audits.
+The automatic post-refinement pass applies to nearly complete maps. Zero
+`missing_view_retry_max_neighbors` disables it. Budgets up to 16 allow at
+most eight missing views. With a larger neighbor budget the limit grows to
+one missing view per 64 inputs, clamped to [8, 32]. The initial recovery
+before refinement still uses its original 16-view search.
+
+The strict pass first tries the usual visual and temporal anchors. With
+an extended budget (24 by default, capped at 32), a failed target can use
+two more neighborhoods.
+
+1. Rank overlap by distinct target features linked through a shared anchor.
+   At least three distinct features are needed for priority. Pairs whose
+   relative pose failed recalibration may propose neighbors with 15 or more
+   matches. Recompute matches and geometry locally before solving.
+2. For a gap bracketed by two distinct registered camera centers at the
+   start of the round, retain up to eight leading candidates and fill the
+   budget with cameras near the midpoint. Skip equivalent neighborhoods.
+   The midpoint is used only for retrieval. No camera pose is interpolated.
+
+Uncached two-view checks run in parallel and results enter the graph in
+anchor order. With at least 16 seed inliers the strict extended pass uses a
+3 px guided search radius. The narrower-budget strict pass uses 4 px and
+weak seeds use 8 px. Acceptance still requires a 2 px residual threshold,
+at least half-consensus in both fit and validation, 12 held-out inliers,
+30 total inliers, and the depth, direction and coverage checks.
+
+When new anchors become available and at most eight targets remain, the
+extended pass can reuse the extracted features with the higher rescue
+match ratio once. Low-contrast detection remains a fallback for small
+residual gaps. The final registration and observability audits still run.
 
 Weak-branch propagation reuses successful and failed triangulations when their
 canonical observation topology, participating registered poses and registration

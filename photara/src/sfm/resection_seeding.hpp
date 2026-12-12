@@ -4,9 +4,48 @@
 #include "sfm/scene.hpp"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <utility>
 #include <vector>
 
 namespace photara::sfm::detail {
+
+// Search only. The midpoint is not a pose prior and never participates in
+// triangulation, PnP or validation. Use the sorted anchors from the start of
+// this round so recent recoveries cannot move the ends of a missing run.
+inline std::vector<Index> spatial_resection_anchors(
+    const Scene& scene, Index target, const std::vector<Index>& stable_ids,
+    const std::vector<Index>& support, unsigned budget) {
+    const auto next = std::lower_bound(stable_ids.begin(), stable_ids.end(), target);
+    if (next == stable_ids.begin() || next == stable_ids.end() || *next == target ||
+        budget <= 16 || stable_ids.back() >= scene.images.size()) return {};
+    const Vec3& left = scene.images[*std::prev(next)].pose.C;
+    const Vec3& right = scene.images[*next].pose.C;
+    const Vec3 middle = 0.5 * (left + right);
+    if (!middle.allFinite() || (left - right).norm() < 1e-10) return {};
+
+    // Keep visual and temporal witnesses even on unordered image sets.
+    std::vector<Index> result(support.begin(), support.begin() + std::min<std::size_t>(8, support.size()));
+    std::vector<std::pair<double, Index>> ranked;
+    ranked.reserve(stable_ids.size());
+    for (Index id : stable_ids) {
+        const double distance = (scene.images[id].pose.C - middle).squaredNorm();
+        if (std::isfinite(distance)) ranked.emplace_back(distance, id);
+    }
+    std::sort(ranked.begin(), ranked.end());
+    for (const auto& [distance, id] : ranked) {
+        if (result.size() >= std::min(budget, 32u)) break;
+        const Vec3& center = scene.images[id].pose.C;
+        if (std::none_of(result.begin(), result.end(), [&](Index other) {
+                return (scene.images[other].pose.C - center).norm() < 1e-10;
+            })) result.push_back(id);
+    }
+    // Reordering the same anchors is not new evidence.
+    if (std::none_of(result.begin(), result.end(), [&](Index id) {
+            return std::find(support.begin(), support.end(), id) == support.end();
+        })) return {};
+    return result;
+}
 
 // Search proposal only. Two independently verified anchor-to-target edges
 // supply rotation and intersecting center rays when descriptor PnP cannot

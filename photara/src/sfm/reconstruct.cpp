@@ -370,7 +370,7 @@ std::uint64_t reconstruction_key(
     FingerprintBuilder key;
     key.append_string("reconstruction");
     // Invalidate mapping checkpoints when supported modes or configuration change.
-    key.append_string("scaled-weights-20k-v43-rotation-conflict-and-missing-retry");
+    key.append_string("scaled-weights-20k-v44-spatial-missing-retry");
     key.append_string(PHOTARA_RECONSTRUCTION_CACHE_BUILD_ID);
     key.append(static_cast<std::uint64_t>(__cplusplus));
 #if defined(_MSC_VER)
@@ -2045,7 +2045,9 @@ ReconstructionSummary reconstruct_from_frontend(
     // Bound the last local search to nearly complete maps. The refined
     // anchors can now yield usable depths for previously rejected poses.
     const auto missing = scene.images.size() - scene.registered_count();
-    if (missing && missing <= 8 && config.frontend.missing_view_retry_max_neighbors &&
+    const auto retry_limit = config.frontend.missing_view_retry_max_neighbors > 16
+        ? std::clamp<std::size_t>(scene.images.size() / 64, 8, 32) : 8;
+    if (missing && missing <= retry_limit && config.frontend.missing_view_retry_max_neighbors &&
         recover_post_refinement_views(scene, config.frontend)) {
         prune_unsupported_registrations(scene, config.minimum_final_observations_per_image,
                                        config.maximum_final_reprojection_error_pixels);
