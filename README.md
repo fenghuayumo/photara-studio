@@ -88,7 +88,7 @@ to inspect the scene.
 - [Build and usage reference](docs/BUILD_AND_USAGE.md) — requirements, configuration, CLI examples, and output formats.
 - [SOG and SOG-XT](docs/SOG.md) — Gaussian exports, compression, compatibility, and validation.
 - [Pipeline overview](docs/PIPELINE.md) — reconstruction stages and artifacts.
-- [Python API](docs/api/python.md) · [C++ API](docs/api/cpp.md) · [API index](docs/api/README.md).
+- [Python quick start](python/README.md) · [Windows wheel](docs/api/python.md#local-windows-x64-wheel) · [Python API](docs/api/python.md) · [C++ API](docs/api/cpp.md) · [API index](docs/api/README.md).
 - [macOS Vulkan Release build](docs/BUILD_AND_USAGE.md#macos-vulkan-release) — local Apple Silicon build and current limitations.
 - [Windows packaging](docs/PACKAGING_WINDOWS.md) · [Agent control](docs/AGENT_CONTROL.md).
 - [SfM](docs/SFM_ARCHITECTURE.md) · [MVS](docs/MVS_ARCHITECTURE.md) · [Gaussian Splatting](docs/SPLAT_CPP.md) · [Feature backends](docs/FEATURES_BACKENDS.md).

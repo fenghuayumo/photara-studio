@@ -119,6 +119,7 @@ Names in this section are under `photara::sfm`. Configuration arguments with
 | `reconstruct(scene_out, image_paths, config={})` | `Scene&`, `const vector<filesystem::path>&`, `const ReconstructionConfig&` → `ReconstructionSummary`. Populates output scene using selected mapping mode and final audits. | `run_sfm`; `run_sfm_directory` adds Python-only discovery |
 | `run_frontend(image_paths, options={})` | Paths and `const FrontEndOptions&` → `FrontEndResult` containing `scene`, `timing`, `tracks_checkpoint_key`; extracts, matches, verifies and builds tracks. | `run_sfm_frontend` wraps scene/timing |
 | `reconstruct_from_frontend(scene, config={})` | `Scene&`, config → `ReconstructionSummary`; maps and audits an existing frontend scene in place. | `run_sfm_mapping` additionally stores summary on handle |
+| `summarize_scene_geometry(scene)` | `const Scene&` → `ReconstructionSummary`. Computes registration, landmark and reprojection statistics and counts saved position audit flags. Both pair-graph reliability counts remain zero. | `load_sfm` calls this after loading ASFM. |
 | `run_global_mapping(scene, rotation={}, positioning={}, fallback_resection={})` | `Scene&`, corresponding options → `ReconstructionSummary`; global rotation/positioning, triangulation and BA. | No direct binding; selected via mapping mode |
 | `estimate_global_rotations(scene, options={})` | `Scene&`, `const GlobalRotationOptions&` → `GlobalRotationSummary`; updates rotations using verified pairs. | Same name |
 | `solve_global_positions(scene, options={})` | `Scene&`, `const GlobalPositioningOptions&` → `GlobalPositioningSummary`; updates centers/points from rotations and bearing constraints. | Same name |
@@ -168,7 +169,7 @@ All functions below use `photara::sfm`.
 | Signature | Behavior |
 |---|---|
 | `save_asfm(const Scene&, const filesystem::path&, const AsfmOptions& = {}) -> void` | Writes native scene snapshot; `compact` and `path_base` control storage/path handling. |
-| `load_asfm(const filesystem::path&, const AsfmOptions& = {}) -> Scene` | Reads native snapshot; resolves relative paths using the supplied base. Does not rerun mapping or construct a new complete summary. |
+| `load_asfm(const filesystem::path&, const AsfmOptions& = {}) -> Scene` | Reads the native snapshot and resolves relative paths using the supplied base. Call `summarize_scene_geometry(scene)` to compute statistics without rerunning mapping. |
 | `encode_asfm(const Scene&, const AsfmOptions& = {}) -> vector<uint8_t>` | In-memory snapshot bytes. |
 | `decode_asfm(span<const uint8_t>, const AsfmOptions& = {}) -> Scene` | Reads snapshot bytes. |
 | `save_sparse_ply(const Scene&, const filesystem::path&) -> void` | ASCII XYZRGB triangulated-track export. |

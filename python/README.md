@@ -9,6 +9,25 @@ the [type reference](../docs/api/types.md) lists all bound fields, defaults and
 enumerations. Native integrations are covered by the
 [corresponding C++ guide](../docs/api/cpp.md).
 
+## Install a Windows wheel
+
+For a `cp312-cp312-win_amd64` wheel, use 64-bit CPython 3.12. In PowerShell,
+run these commands from a folder containing one matching wheel.
+
+```powershell
+py -3.12 -m venv .venv
+$wheel = Get-Item .\photara-*-cp312-cp312-win_amd64.whl
+.\.venv\Scripts\python.exe -m pip install --no-index $wheel.FullName
+.\.venv\Scripts\python.exe -I -c "import photara as p; print(p.__version__, p.__file__)"
+```
+
+Check that the printed path is inside the virtual environment. Use its Python
+interpreter for the [SfM examples](#sfm). The wheel needs no `PYTHONPATH` or
+`PHOTARA_NATIVE_DIR`. The host supplies GPU drivers and the Vulkan loader.
+See [wheel packaging](../docs/api/python.md#local-windows-x64-wheel) to build your own.
+
+## Build from source
+
 Build the native nanobind module with Visual Studio:
 
 ```powershell
@@ -29,6 +48,34 @@ $env:PHOTARA_NATIVE_DIR = "D:\path\to\build\photara\Release"
 ```
 
 ## SfM
+
+For a quick alignment check, select up to 24 overlapping photos. This example
+assumes adjacent filenames correspond to nearby viewpoints. Use
+`aes.run_sfm_directory("images", options)` to process the entire directory.
+
+```python
+import photara as aes
+
+images = aes.discover_images("images")[:24]
+options = aes.SfmOptions()
+# For a known OpenCV fisheye camera, uncomment the next line.
+# options.frontend.camera_model = aes.CameraModel.OPENCV_FISHEYE
+scene = aes.run_sfm(images, options)
+s = scene.summary
+print(f"Registered {s.registered_views}/{len(images)}, unverified positions {s.position_unverified_views}")
+if not s.valid:
+    raise RuntimeError("SfM did not produce a usable reconstruction")
+print(f"{s.landmarks} landmarks, RMS {s.rms_reprojection_error_pixels:.3f} px")
+scene.save_asfm("scene.asfm")
+restored = aes.load_sfm("scene.asfm")
+print(restored.summary.registered_views, restored.summary.landmarks)
+```
+
+ASFM preserves geometry and position audit flags. Check alignment reliability
+on the original scene before saving. The [loaded summary](../docs/api/python.md#minimal-reconstruction)
+cannot recover those two counts without the pair graph.
+
+### Custom feature and solver settings
 
 Feature algorithms and compiled recipes can be inspected at runtime:
 

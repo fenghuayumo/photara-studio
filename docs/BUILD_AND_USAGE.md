@@ -631,7 +631,11 @@ compatibility, POPSpa compaction, encoding-aware adaptation, and measurements.
 ## Python API
 
 The optional nanobind module is imported as `photara`. It exposes SfM, MVS,
-splat training, and TSDF as separate calls:
+splat training, and TSDF as separate calls. On Windows x64 you can
+[install an existing wheel](../python/README.md#install-a-windows-wheel) or
+[package a Release build](api/python.md#local-windows-x64-wheel).
+
+To import the extension directly from a local build, run
 
 ```powershell
 python -m pip install nanobind
