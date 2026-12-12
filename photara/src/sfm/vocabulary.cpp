@@ -211,13 +211,18 @@ void VocabularyTree::build_into(
     }
 
     std::vector<std::uint32_t> assignment(subset.size(), 0);
+    std::vector<std::uint32_t> previous;
+    // A deep tree has thousands of tiny nodes. Avoid waking the whole
+    // thread pool to classify just a few rows at each of these nodes.
+    const auto workers = static_cast<unsigned>(std::min<std::size_t>(
+        parallel::resolve_thread_count(0), 1 + (subset.size() - 1) / 256));
     for (unsigned iteration = 0; iteration < config_.max_iterations;
          ++iteration) {
         // Nearest-center search is the dominant k-means cost and writes only
         // assignment[i], so a parallel_for reproduces the serial result
         // bit-for-bit (the reduction steps below stay serial and ordered).
         parallel::parallel_for(
-            subset.size(), parallel::resolve_thread_count(0),
+            subset.size(), workers,
             [&](const std::size_t i) {
                 const float* row = descriptors.data() + subset[i] * dimension_;
                 float best = std::numeric_limits<float>::infinity();
@@ -232,6 +237,11 @@ void VocabularyTree::build_into(
                 }
                 assignment[i] = best_center;
             });
+
+        // Equal assignments reproduce exactly the same ordered centroid
+        // sums. Compare against the previous *repaired* partition so an
+        // empty cluster can never trigger a premature exit.
+        if (assignment == previous) break;
 
         std::vector<std::vector<float>> sums(
             branching, std::vector<float>(dimension_, 0.F));
@@ -271,6 +281,7 @@ void VocabularyTree::build_into(
             for (std::size_t d = 0; d < dimension_; ++d)
                 center_values[c][d] = sums[c][d] * inv;
         }
+        previous = assignment;
     }
 
     std::vector<std::vector<std::size_t>> children(branching);
@@ -523,6 +534,8 @@ void VocabularyTree::load(const std::filesystem::path& path) {
     dimension_ = static_cast<std::size_t>(read_pod<std::uint64_t>(input));
     word_count_ = static_cast<std::size_t>(read_pod<std::uint64_t>(input));
     nodes_ = read_vector<Node>(input, 1'000'000);
+    if (word_count_ > nodes_.size())
+        throw std::runtime_error("Vocabulary word count exceeds node count");
     centroids_ = read_vector<float>(input, 1'000'000ull * 512ull);
     if (centroids_.size() != nodes_.size() * dimension_)
         throw std::runtime_error("Vocabulary centroid size mismatch");

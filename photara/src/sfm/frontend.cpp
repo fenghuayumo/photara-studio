@@ -3468,6 +3468,11 @@ unsigned recover_missing_views(Scene& scene, const FrontEndOptions& options,
             core::Logger::instance().info("missing view search seed: image=", scene.images[target].path.filename(),
                 " success=", seed.success, " inliers=", seed.num_inliers);
             if (seed.success) {
+                // In the strict missing-view retry a supported seed can use
+                // twice the 2 px fit tolerance. Avoid admitting nearby repeated
+                // texture while retaining the ordinary search for weak seeds.
+                const double search_radius = !require_pose_improvement &&
+                    validation.minimum_consensus_ratio >= 0.5 && seed.num_inliers >= 16 ? 4.0 : 8.0;
                 constexpr int cell_size = 16;
                 const int columns = (query.image_width + cell_size - 1) / cell_size;
                 const int rows = (query.image_height + cell_size - 1) / cell_size;
@@ -3492,7 +3497,8 @@ unsigned recover_missing_views(Scene& scene, const FrontEndOptions& options,
                             for (int x = std::max(0, gx - 1); x <= std::min(columns - 1, gx + 1); ++x)
                                 for (Index q : grid[y * columns + x]) {
                                     const auto& kp = query.keypoints[q];
-                                    if ((Vec2(kp.x, kp.y) - pixel).squaredNorm() > 64) continue;
+                                    if ((Vec2(kp.x, kp.y) - pixel).squaredNorm() >
+                                        search_radius * search_radius) continue;
                                     unsigned distance = 0;
                                     for (std::size_t d = 0; d < query.descriptor_dimension; ++d) {
                                         const int delta = int(query.descriptors_u8[q * query.descriptor_dimension + d]) -
@@ -3666,9 +3672,54 @@ std::vector<Index> select_weak_alignment_views(const Scene& scene) {
     return targets;
 }
 
-unsigned refine_weak_alignment_views(Scene& scene, const FrontEndOptions& options) {
-    core::StageScope stage("sfm.weak_camera_refinement", core::LogLevel::info, "mixed");
-    const auto targets = select_weak_alignment_views(scene);
+std::vector<Index> select_rotation_conflicts(const Scene& scene) {
+    // A well-supported edge consistent with the current pose vetoes repair.
+    // Otherwise require two stronger neighbors predicting the same rotation.
+    std::vector<unsigned> support(scene.images.size());
+    for (const auto& track : scene.tracks)
+        for (std::size_t i = 0; i < std::min<std::size_t>(track.num_inliers, track.observations.size()); ++i)
+            ++support.at(track.observations[i].image_id);
+    const double conflict = 1 + 2 * std::cos(3 * std::numbers::pi / 180);
+    const double agreement = 1 + 2 * std::cos(2 * std::numbers::pi / 180);
+    struct Vote { Index anchor; Mat3 rotation; };
+    std::vector<std::vector<Vote>> votes(scene.images.size());
+    std::vector<bool> veto(scene.images.size()), nominated(scene.images.size());
+    for (const auto& pair : scene.pairs) {
+        if (pair.zero_baseline) {
+            veto.at(pair.id1) = veto.at(pair.id2) = true;
+            continue;
+        }
+        if (!pair.active || !pair.relative_pose || pair.degenerate_planar ||
+            pair.matches.size() < 100 || !scene.images.at(pair.id1).registered ||
+            !scene.images.at(pair.id2).registered) continue;
+        for (Index id : {pair.id1, pair.id2}) {
+            if (veto[id] || support[id] >= 200) continue;
+            const auto other = id == pair.id1 ? pair.id2 : pair.id1;
+            Mat3 relative = pair.relative_pose->R;
+            if (id == pair.id1) relative.transposeInPlace();
+            const Mat3 proposal = relative * scene.images[other].pose.R;
+            if (!proposal.allFinite() ||
+                (proposal * scene.images[id].pose.R.transpose()).trace() >= conflict) {
+                veto[id] = true;
+                continue;
+            }
+            if (nominated[id] || support[other] < 200) continue;
+            for (const auto& vote : votes[id])
+                if (other != vote.anchor && (proposal * vote.rotation.transpose()).trace() >= agreement) {
+                    nominated[id] = true;
+                    break;
+                }
+            votes[id].push_back({other, proposal});
+        }
+    }
+    std::vector<Index> targets;
+    for (Index id = 0; id < scene.images.size() && targets.size() < 8; ++id)
+        if (nominated[id] && !veto[id]) targets.push_back(id);
+    return targets;
+}
+
+static unsigned refine_selected_views(Scene& scene, const FrontEndOptions& options,
+                                      const std::vector<Index>& targets) {
     if (targets.empty()) return 0;
     try {
         // Recovery appends features/tracks and replaces certified boundary pairs.
@@ -3725,6 +3776,15 @@ unsigned refine_weak_alignment_views(Scene& scene, const FrontEndOptions& option
         core::Logger::instance().warning("weak camera refinement rejected; retaining input map: ", error.what());
         return 0;
     }
+}
+
+unsigned repair_rotation_conflicts(Scene& scene, const FrontEndOptions& options) {
+    return refine_selected_views(scene, options, select_rotation_conflicts(scene));
+}
+
+unsigned refine_weak_alignment_views(Scene& scene, const FrontEndOptions& options) {
+    core::StageScope stage("sfm.weak_camera_refinement", core::LogLevel::info, "mixed");
+    return refine_selected_views(scene, options, select_weak_alignment_views(scene));
 }
 
 }  // namespace photara::sfm

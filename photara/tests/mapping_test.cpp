@@ -783,6 +783,30 @@ void test_retrieval_inverted_index() {
     expect(contains(0, 1), "retrieval links first visual cluster");
     expect(contains(2, 3), "retrieval links second visual cluster");
     expect(contains(4, 5), "retrieval links third visual cluster");
+
+    // A common word in all four views should be discarded while a
+    // second word shared by only the last two still supplies a match.
+    std::vector<Image> small(4);
+    for (auto& image : small) {
+        image.features.descriptor_dimension = 2;
+        image.features.keypoints.resize(1);
+        image.features.descriptors = {1.F, 0.F};
+    }
+    options.top_k = 4;
+    options.max_posting_images = 2;
+    options.vocabulary.depth = 1;
+    const auto collapsed = retrieve_image_pairs(small, options);
+    expect(collapsed.size() == 6, "all-stop-word index falls back to unfiltered retrieval");
+    for (const auto& pair : collapsed)
+        expect(std::abs(pair.score - 1.F) < 1e-6F, "identical histograms score one");
+    for (Index i : {2U, 3U}) {
+        small[i].features.keypoints.resize(2);
+        small[i].features.descriptors.insert(small[i].features.descriptors.end(), {0.F, 1.F});
+    }
+    const auto filtered = retrieve_image_pairs(small, options);
+    expect(filtered.size() == 1 && filtered[0].first == 2 && filtered[0].second == 3 &&
+           std::abs(filtered[0].score - 1.F) < 1e-6F,
+           "stop words do not affect posting offsets or normalization");
 }
 
 void test_resection_candidate_failures() {
@@ -2012,6 +2036,35 @@ int main() {
                "rare independent depth ancestry remains represented in fit and holdout");
         expect(heldout == detail::stratified_resection_holdout(ancestry, 16),
                "ancestry stratification is deterministic without residual-dependent retries");
+    }
+    {
+        Scene sparse;
+        sparse.images.resize(4);
+        for (auto& image : sparse.images) image.registered = true;
+        sparse.images[1].pose.R = Eigen::AngleAxisd(0.09, Vec3::UnitY()).toRotationMatrix();
+        sparse.tracks.resize(200);
+        for (auto& track : sparse.tracks) {
+            track.observations = {{0, 0}, {2, 0}, {3, 0}};
+            track.num_inliers = 3;
+        }
+        for (Index i = 0; i < 2; ++i) {
+            ImagePair pair(i, i + 1);
+            pair.relative_pose = Pose3D::identity();
+            pair.matches.resize(100);
+            sparse.pairs.push_back(pair);
+            if (!i) expect(select_rotation_conflicts(sparse).empty(),
+                "one rotation cannot nominate a sparse camera");
+        }
+        expect(select_rotation_conflicts(sparse) == std::vector<Index>{1},
+            "consistent anchors identify a sparse camera rotation conflict");
+        sparse.pairs.back().relative_pose->R = Eigen::AngleAxisd(0.1, Vec3::UnitX()).toRotationMatrix();
+        expect(select_rotation_conflicts(sparse).empty(), "disagreeing rotations do not trigger repair");
+        sparse.pairs.back().relative_pose = Pose3D::identity();
+        ImagePair consistent(1, 3);
+        consistent.matches.resize(100);
+        consistent.relative_pose = sparse.images[3].pose / sparse.images[1].pose;
+        sparse.pairs.push_back(consistent);
+        expect(select_rotation_conflicts(sparse).empty(), "consistent strong edge vetoes repair");
     }
     {
         Scene flipped;

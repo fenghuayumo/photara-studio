@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -289,10 +290,12 @@ void write_vector(Writer& writer, const std::vector<T>& values) {
 }
 
 template <class T>
-void read_vector(Reader& reader, std::vector<T>& values) {
+void read_vector(
+    Reader& reader, std::vector<T>& values,
+    const std::uint64_t maximum_count = 1'000'000'000ULL) {
     static_assert(std::is_trivially_copyable_v<T>);
     const std::size_t count =
-        reader.size(sizeof(T), 1'000'000'000ULL);
+        reader.size(sizeof(T), maximum_count);
     if (count > reader.remaining() / sizeof(T))
         throw std::runtime_error("Checkpoint vector size is invalid");
     values.resize(count);
@@ -351,6 +354,24 @@ std::filesystem::path path_from_utf8(const std::string& text) {
             reinterpret_cast<const char8_t*>(text.data() + text.size())));
 }
 
+// Schema 9 stores these arrays field by field without padding. Keep the
+// wire layout explicit so changes to the in-memory types cannot silently
+// invalidate caches. Bulk I/O preserves the same byte stream and checksum.
+static_assert(sizeof(features::Keypoint) == 5 * sizeof(float) &&
+              offsetof(features::Keypoint, x) == 0 &&
+              offsetof(features::Keypoint, y) == sizeof(float) &&
+              offsetof(features::Keypoint, scale) == 2 * sizeof(float) &&
+              offsetof(features::Keypoint, orientation) == 3 * sizeof(float) &&
+              offsetof(features::Keypoint, response) == 4 * sizeof(float));
+static_assert(sizeof(features::FeatureMatch) == 2 * sizeof(features::FeatureIndex) + sizeof(float) &&
+              offsetof(features::FeatureMatch, query) == 0 &&
+              offsetof(features::FeatureMatch, train) == sizeof(features::FeatureIndex) &&
+              offsetof(features::FeatureMatch, score) == 2 * sizeof(features::FeatureIndex));
+static_assert(sizeof(FeatureMatch) == 2 * sizeof(Index) &&
+              offsetof(FeatureMatch, query) == 0 && offsetof(FeatureMatch, train) == sizeof(Index));
+static_assert(sizeof(Observation) == 2 * sizeof(Index) &&
+              offsetof(Observation, image_id) == 0 && offsetof(Observation, feature_id) == sizeof(Index));
+
 void write_feature_set(
     Writer& writer, const features::FeatureSet& features,
     const bool include_descriptors) {
@@ -359,14 +380,7 @@ void write_feature_set(
     writer.value_size(features.descriptor_dimension);
     writer.value(static_cast<std::uint32_t>(features.metric));
     writer.string(features.extractor_name);
-    writer.value_size(features.keypoints.size());
-    for (const features::Keypoint& keypoint : features.keypoints) {
-        writer.value(keypoint.x);
-        writer.value(keypoint.y);
-        writer.value(keypoint.scale);
-        writer.value(keypoint.orientation);
-        writer.value(keypoint.response);
-    }
+    write_vector(writer, features.keypoints);
     const bool has_descriptors = include_descriptors &&
         (!features.descriptors.empty() || !features.descriptors_u8.empty());
     writer.value(static_cast<std::uint8_t>(has_descriptors));
@@ -387,15 +401,7 @@ features::FeatureSet read_feature_set(Reader& reader) {
     features.metric =
         static_cast<features::DescriptorMetric>(reader.value<std::uint32_t>());
     features.extractor_name = reader.string();
-    features.keypoints.resize(
-        reader.size(5 * sizeof(float), 100'000'000));
-    for (features::Keypoint& keypoint : features.keypoints) {
-        keypoint.x = reader.value<float>();
-        keypoint.y = reader.value<float>();
-        keypoint.scale = reader.value<float>();
-        keypoint.orientation = reader.value<float>();
-        keypoint.response = reader.value<float>();
-    }
+    read_vector(reader, features.keypoints, 100'000'000);
     const bool has_descriptors = reader.value<std::uint8_t>() != 0;
     if (has_descriptors) {
         features.storage = static_cast<features::DescriptorStorage>(
@@ -457,11 +463,7 @@ void write_scene(
     for (const ImagePair& pair : scene.pairs) {
         writer.value(pair.id1);
         writer.value(pair.id2);
-        writer.value_size(pair.matches.size());
-        for (const FeatureMatch& match : pair.matches) {
-            writer.value(match.query);
-            writer.value(match.train);
-        }
+        write_vector(writer, pair.matches);
         write_optional(
             writer, pair.relative_pose,
             [](Writer& out, const Pose3D& pose) { write_pose(out, pose); });
@@ -489,11 +491,7 @@ void write_scene(
     for (const Track& track : scene.tracks) {
         for (Eigen::Index axis = 0; axis < 3; ++axis)
             writer.value(track.position[axis]);
-        writer.value_size(track.observations.size());
-        for (const Observation& observation : track.observations) {
-            writer.value(observation.image_id);
-            writer.value(observation.feature_id);
-        }
+        write_vector(writer, track.observations);
         writer.value(track.num_inliers);
     }
 }
@@ -593,11 +591,7 @@ Scene read_scene(Reader& reader) {
     for (ImagePair& pair : scene.pairs) {
         pair.id1 = reader.value<Index>();
         pair.id2 = reader.value<Index>();
-        pair.matches.resize(reader.size(2 * sizeof(Index), 1'000'000'000));
-        for (FeatureMatch& match : pair.matches) {
-            match.query = reader.value<Index>();
-            match.train = reader.value<Index>();
-        }
+        read_vector(reader, pair.matches);
         pair.relative_pose = read_optional<Pose3D>(
             reader, [](Reader& in) { return read_pose(in); });
         const auto read_mat = [](Reader& in) { return read_matrix(in); };
@@ -621,12 +615,7 @@ Scene read_scene(Reader& reader) {
     for (Track& track : scene.tracks) {
         for (Eigen::Index axis = 0; axis < 3; ++axis)
             track.position[axis] = reader.value<double>();
-        track.observations.resize(
-            reader.size(2 * sizeof(Index), 1'000'000'000));
-        for (Observation& observation : track.observations) {
-            observation.image_id = reader.value<Index>();
-            observation.feature_id = reader.value<Index>();
-        }
+        read_vector(reader, track.observations);
         track.num_inliers = reader.value<std::uint8_t>();
     }
     validate_scene(scene);
@@ -640,12 +629,7 @@ void write_matches(
     for (const RawPairMatches& pair : matches) {
         writer.value(pair.id1);
         writer.value(pair.id2);
-        writer.value_size(pair.matches.size());
-        for (const features::FeatureMatch& match : pair.matches) {
-            writer.value(match.query);
-            writer.value(match.train);
-            writer.value(match.score);
-        }
+        write_vector(writer, pair.matches);
     }
 }
 
@@ -655,15 +639,7 @@ std::vector<RawPairMatches> read_matches(Reader& reader) {
     for (RawPairMatches& pair : matches) {
         pair.id1 = reader.value<Index>();
         pair.id2 = reader.value<Index>();
-        pair.matches.resize(
-            reader.size(
-                2 * sizeof(features::FeatureIndex) + sizeof(float),
-                1'000'000'000));
-        for (features::FeatureMatch& match : pair.matches) {
-            match.query = reader.value<features::FeatureIndex>();
-            match.train = reader.value<features::FeatureIndex>();
-            match.score = reader.value<float>();
-        }
+        read_vector(reader, pair.matches);
     }
     return matches;
 }

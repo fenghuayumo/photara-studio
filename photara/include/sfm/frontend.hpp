@@ -134,6 +134,10 @@ unsigned recover_missing_views(Scene& scene, const FrontEndOptions& options = {}
 // Revisit missing views after pose refinement without moving existing geometry.
 // Requires at least half-consensus for both fitting and held-out observations.
 unsigned recover_post_refinement_views(Scene& scene, const FrontEndOptions& options = {});
+// Strong agreeing pair rotations can nominate a sparse view for an
+// independently validated repair, never directly set its orientation.
+std::vector<Index> select_rotation_conflicts(const Scene& scene);
+unsigned repair_rotation_conflicts(Scene& scene, const FrontEndOptions& options = {});
 // Conservative registered-camera repair. Failure leaves the input scene intact.
 std::vector<Index> select_weak_alignment_views(const Scene& scene);
 unsigned refine_weak_alignment_views(Scene& scene, const FrontEndOptions& options = {});

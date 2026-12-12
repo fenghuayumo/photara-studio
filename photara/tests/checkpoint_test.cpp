@@ -50,8 +50,12 @@ int main() {
         second_image.path = "second-image.jpg";
         second_image.features.image_width = 1280;
         second_image.features.image_height = 720;
+        second_image.features.descriptor_dimension = 2;
+        second_image.features.keypoints = {{1.F, 2.F}, {3.F, 4.F, 5.F, 6.F, 7.F}};
+        second_image.features.descriptors = {1.F, 0.F, 0.F, 1.F};
         scene.images.push_back(std::move(second_image));
         sfm::ImagePair pair(0, 1);
+        pair.matches.push_back({0, 1});
         pair.weight_spatial = 0.8F;
         pair.weight_geometry = 0.7F;
         pair.weight_connectivity = 0.6F;
@@ -63,6 +67,7 @@ int main() {
         sfm::Track track;
         track.position = sfm::Vec3(4.0, 5.0, 6.0);
         track.observations.push_back({0, 0});
+        track.observations.push_back({1, 1});
         track.split_generation = 17;
         scene.tracks.push_back(std::move(track));
         scene.registration_generation = 17;
@@ -78,6 +83,12 @@ int main() {
             restored.images[0].focal_length_mm != 19.0 ||
             restored.images[0].exif_focal_px != 2100.0 ||
             restored.images[0].features.descriptors.size() != 2 ||
+            restored.images[1].features.keypoints.size() != 2 ||
+            restored.images[1].features.keypoints[1].orientation != 6.F ||
+            restored.images[1].features.keypoints[1].response != 7.F ||
+            restored.pairs.at(0).matches.at(0).train != 1 ||
+            restored.tracks.at(0).observations.at(1).image_id != 1 ||
+            restored.tracks.at(0).observations.at(1).feature_id != 1 ||
             restored.cameras[0].focal_prior != 875.0 ||
             restored.cameras[0].model != CameraModel::opencv_fisheye ||
             restored.pairs.size() != 1 ||
@@ -146,11 +157,14 @@ int main() {
         matches[0].id1 = 2;
         matches[0].id2 = 5;
         matches[0].matches.push_back({3, 4, 0.125F});
+        matches[0].matches.push_back({7, 9, 0.75F});
         store.save_matches(scene_key, matches);
         std::vector<sfm::RawPairMatches> restored_matches;
         if (!store.load_matches(scene_key, restored_matches) ||
             restored_matches.size() != 1 ||
-            restored_matches[0].matches.size() != 1 ||
+            restored_matches[0].matches.size() != 2 ||
+            restored_matches[0].matches[1].query != 7 ||
+            restored_matches[0].matches[1].score != 0.75F ||
             restored_matches[0].matches[0].train != 4) {
             std::cerr << "match checkpoint round trip failed\n";
             std::filesystem::remove_all(directory);

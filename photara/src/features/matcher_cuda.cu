@@ -43,22 +43,24 @@ __global__ void tiles(const unsigned* query, const unsigned* train,
     // Keep the entire Tensor Core tile in shared memory, then immediately
     // reduce it. Unlike GEMM + reduction this never writes N*M int32 scores
     // to VRAM. Each 16-byte K slice starts at a 32-byte aligned address.
-    __shared__ __align__(32) unsigned qs[8][32][4], ts[8][32][4];
+    __shared__ __align__(32) uint4 qs[8][34], ts[8][34];
 #else
     __shared__ unsigned q[32][33], t[32][33];
 #endif
     __shared__ __align__(32) int dots[32][36];
     const int lane = threadIdx.x;
+#if __CUDA_ARCH__ >= 720
+    // upload() zero-pads both inputs to whole tiles. Each lane moves
+    // one aligned 16-byte slice; two extra slots skew the shared banks.
+    qs[lane%8][lane/8] = reinterpret_cast<const uint4*>(query)[blockIdx.y*256+lane];
+    ts[lane%8][lane/8] = reinterpret_cast<const uint4*>(train)[blockIdx.x*256+lane];
+#else
     for (int e = lane; e < 1024; e += 256) {
         const int r = e / 32, k = e % 32;
-#if __CUDA_ARCH__ >= 720
-        qs[k/4][r][k%4] = blockIdx.y*32+r<nq ? query[(blockIdx.y*32+r)*32+k] : 0;
-        ts[k/4][r][k%4] = blockIdx.x*32+r<nt ? train[(blockIdx.x*32+r)*32+k] : 0;
-#else
         q[r][k] = blockIdx.y * 32 + r < nq ? query[(blockIdx.y * 32 + r)*32+k] : 0;
         t[r][k] = blockIdx.x * 32 + r < nt ? train[(blockIdx.x * 32 + r)*32+k] : 0;
-#endif
     }
+#endif
     __syncthreads();
 #if __CUDA_ARCH__ >= 720
     if (lane < 128) {
@@ -70,8 +72,8 @@ __global__ void tiles(const unsigned* query, const unsigned* train,
         wmma::fill_fragment(acc,0);
 #pragma unroll
         for (int k=0;k<8;++k) {
-            wmma::load_matrix_sync(a,reinterpret_cast<const unsigned char*>(&qs[k][row][0]),16);
-            wmma::load_matrix_sync(b,reinterpret_cast<const unsigned char*>(&ts[k][col][0]),16);
+            wmma::load_matrix_sync(a,reinterpret_cast<const unsigned char*>(&qs[k][row]),16);
+            wmma::load_matrix_sync(b,reinterpret_cast<const unsigned char*>(&ts[k][col]),16);
             wmma::mma_sync(acc,a,b,acc);
         }
         wmma::store_matrix_sync(&dots[row][col],acc,36,wmma::mem_row_major);
@@ -94,17 +96,22 @@ __global__ void tiles(const unsigned* query, const unsigned* train,
     }
 #endif
     __syncthreads();
+    // Independent warps reduce rows and columns concurrently. The zero
+    // padding cannot displace a positive hit or break first-index ties.
     if (lane < 32 && blockIdx.y*32+lane < nq) {
         int3 best = make_int3(0, -1, 0);
-        for (int c = 0; c < 32 && blockIdx.x*32+c < nt; ++c)
+#pragma unroll
+        for (int c = 0; c < 32; ++c)
             insert(dots[lane][c], blockIdx.x*32+c, best);
         rows[blockIdx.x*nq+blockIdx.y*32+lane] = best;
     }
-    if (mutual && lane < 32 && blockIdx.x*32+lane < nt) {
+    const int col = lane - 32;
+    if (mutual && lane >= 32 && lane < 64 && blockIdx.x*32+col < nt) {
         int3 best = make_int3(0, -1, 0);
-        for (int r = 0; r < 32 && blockIdx.y*32+r < nq; ++r)
-            insert(dots[r][lane], blockIdx.y*32+r, best);
-        cols[blockIdx.y*nt+blockIdx.x*32+lane] = best;
+#pragma unroll
+        for (int r = 0; r < 32; ++r)
+            insert(dots[r][col], blockIdx.y*32+r, best);
+        cols[blockIdx.y*nt+blockIdx.x*32+col] = best;
     }
 }
 __device__ int accepted_match(const int3& best, float ratio) {

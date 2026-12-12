@@ -118,47 +118,32 @@ std::vector<RetrievedPair> retrieve_image_pairs(
             }
         });
 
-    const unsigned shard_count = std::max(1U, threads);
-    std::vector<std::unordered_map<Word, unsigned>> df_shards(shard_count);
-    parallel::parallel_for(
-        images.size(), threads,
-        [&](const std::size_t image_id, const unsigned tid) {
-            auto& local = df_shards[tid % shard_count];
-            for (const auto& [word, count] : histograms[image_id]) {
-                (void)count;
-                ++local[word];
-            }
-        });
-    std::unordered_map<Word, unsigned> document_frequency;
-    for (auto& shard : df_shards) {
-        if (document_frequency.empty()) {
-            document_frequency = std::move(shard);
-            continue;
-        }
-        for (const auto& [word, count] : shard) document_frequency[word] += count;
-    }
+    // A histogram contains each word once. Its document frequency is
+    // also the exact posting-list length before stop-word filtering.
+    const auto word_count = vocabulary.word_count();
+    std::vector<std::size_t> frequency(word_count);
+    for (const auto& histogram : histograms)
+        for (const auto& entry : histogram) ++frequency.at(entry.first);
 
     const std::size_t max_documents = std::max<std::size_t>(
         2, std::min(
                options.max_posting_images,
                static_cast<std::size_t>(
                    std::ceil(options.stop_word_ratio * images.size()))));
-    std::unordered_map<Word, float> idf_by_word;
-    idf_by_word.reserve(document_frequency.size());
-    const auto fill_idf = [&](const bool apply_stop_words) {
-        idf_by_word.clear();
-        for (const auto& [word, df] : document_frequency) {
-            if (apply_stop_words && df > max_documents) continue;
-            idf_by_word.emplace(
-                word,
-                static_cast<float>(
-                    std::log((images.size() + 1.0) / (df + 1.0)) + 1.0));
-        }
-    };
-    fill_idf(true);
     // Tiny scenes or collapsed vocabularies can mark every word as a stop
-    // word; fall back to unfiltered IDF so retrieval still returns pairs.
-    if (idf_by_word.empty()) fill_idf(false);
+    // word; keep all postings in that case.
+    const bool filter = std::any_of(frequency.begin(), frequency.end(),
+        [max_documents](std::size_t df) { return df && df <= max_documents; });
+    std::vector<float> idf(word_count);
+    std::vector<std::size_t> offsets(word_count + 1);
+    for (std::size_t word = 0; word < word_count; ++word) {
+        const auto df = frequency[word];
+        offsets[word + 1] = offsets[word];
+        if (!df || (filter && df > max_documents)) continue;
+        idf[word] = static_cast<float>(
+            std::log((images.size() + 1.0) / (df + 1.0)) + 1.0);
+        offsets[word + 1] += df;
+    }
 
     struct WeightedWord {
         Word word{};
@@ -172,11 +157,10 @@ std::vector<RetrievedPair> retrieve_image_pairs(
             words.reserve(histograms[image_id].size());
             double norm_sq = 0.0;
             for (const auto& [word, count] : histograms[image_id]) {
-                const auto idf_it = idf_by_word.find(word);
-                if (idf_it == idf_by_word.end()) continue;
+                if (idf[word] == 0.F) continue;
                 const float weight = static_cast<float>(
                     (1.0 + std::log(static_cast<double>(count))) *
-                    idf_it->second);
+                    idf[word]);
                 words.push_back({word, weight});
                 norm_sq += static_cast<double>(weight) * weight;
             }
@@ -188,45 +172,15 @@ std::vector<RetrievedPair> retrieve_image_pairs(
             norms[image_id] = std::sqrt(norm_sq);
         });
 
-    std::vector<std::pair<Word, Posting>> flat_postings;
-    std::size_t posting_count = 0;
-    for (const auto& words : image_words) posting_count += words.size();
-    flat_postings.reserve(posting_count);
-    for (Index image_id = 0; image_id < image_words.size(); ++image_id) {
-        for (const WeightedWord& entry : image_words[image_id])
-            flat_postings.push_back({entry.word, {image_id, entry.weight}});
-    }
-    std::sort(
-        flat_postings.begin(), flat_postings.end(),
-        [](const auto& left, const auto& right) {
-            if (left.first != right.first) return left.first < right.first;
-            return left.second.image < right.second.image;
-        });
-
-    std::vector<Word> words;
-    std::vector<std::uint32_t> offsets;
-    std::vector<Posting> postings;
-    words.reserve(idf_by_word.size());
-    offsets.reserve(idf_by_word.size() + 1);
-    postings.reserve(flat_postings.size());
-    offsets.push_back(0);
-    for (std::size_t begin = 0; begin < flat_postings.size();) {
-        const Word word = flat_postings[begin].first;
-        std::size_t end = begin + 1;
-        while (end < flat_postings.size() && flat_postings[end].first == word)
-            ++end;
-        words.push_back(word);
-        for (std::size_t i = begin; i < end; ++i)
-            postings.push_back(flat_postings[i].second);
-        offsets.push_back(static_cast<std::uint32_t>(postings.size()));
-        begin = end;
-    }
-
-    const auto find_word = [&](const Word word) -> std::ptrdiff_t {
-        const auto it = std::lower_bound(words.begin(), words.end(), word);
-        if (it == words.end() || *it != word) return -1;
-        return it - words.begin();
-    };
+    // Scatter in image order. This produces the same (word, image)
+    // ordering as sorting all postings, without the global sort or a
+    // binary search for each word at query time.
+    histograms.clear();
+    std::vector<Posting> postings(offsets.back());
+    auto cursor = offsets;
+    for (Index image_id = 0; image_id < image_words.size(); ++image_id)
+        for (const auto& entry : image_words[image_id])
+            postings[cursor[entry.word]++] = {image_id, entry.weight};
 
     // Reuse one dense score buffer per worker. Constructing and zero-filling an
     // image_count-sized vector for every query made retrieval O(N^2) even when
@@ -242,11 +196,8 @@ std::vector<RetrievedPair> retrieve_image_pairs(
             std::vector<Index> touched;
             touched.reserve(64);
             for (const WeightedWord& entry : image_words[image_id]) {
-                const std::ptrdiff_t word_index = find_word(entry.word);
-                if (word_index < 0) continue;
-                const std::uint32_t begin = offsets[word_index];
-                const std::uint32_t end = offsets[word_index + 1];
-                for (std::uint32_t i = begin; i < end; ++i) {
+                const auto end = offsets[entry.word + 1];
+                for (auto i = offsets[entry.word]; i < end; ++i) {
                     const Posting& posting = postings[i];
                     if (posting.image == static_cast<Index>(image_id)) continue;
                     if (accumulator[posting.image] == 0.0)

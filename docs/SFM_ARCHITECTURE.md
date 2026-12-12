@@ -182,6 +182,13 @@ model.
   The training planner selects the prefix or systematic sample indices
   before converting byte descriptors to float. The default 200,000-row
   training cap also bounds the expanded descriptor buffer.
+  K-means stops when assignments reproduce the last repaired partition.
+  Small nodes limit worker fan-out. The inverted index uses document
+  frequencies as posting lengths and scatters in image order, keeping
+  the previous sorted accumulation order and all-stop-word fallback.
+- The CUDA matcher zero-pads uploaded descriptors to whole 32-row tiles.
+  Tensor Core kernels read aligned 16-byte slices and independent warps
+  reduce rows and columns. Padding has score zero and cannot win a tie.
 - In small graphs with underconnected views, isolated cameras retain
   exhaustive rescue. When retrieval is enabled and the scene exceeds
   the per-image rescue budget, weak cameras with enough verified edges
@@ -319,6 +326,22 @@ patch must span at least 5% of both image dimensions, have normalized pixel
 covariance eigenvalue ratio at least 0.01, and occupy three patch-relative cells.
 These extra checks reuse the existing PnP result and correspondences. Registered
 poses retain the original frame-cell gate.
+
+After geometry refinement, a registered view with fewer than 200 inlier
+observations can be nominated if two distinct anchors with at least 200
+observations predict orientations agreeing within 2 degrees. Each vote needs
+an active nonplanar edge with at least 100 matches. An eligible edge within
+3 degrees of the current pose or a zero-baseline tie vetoes the nomination.
+At most eight nominees enter independent resection. Acceptance requires
+held-out improvement and preservation of other poses and reliable views.
+The broader weak-camera refinement remains opt-in.
+
+When one to eight views remain missing and neighbor retry is enabled,
+the refined map gets one bounded recovery pass with at least half-consensus
+on both fit and validation. Strict missing-view searches with at least
+16 seed inliers use a 4 px guided search radius. Other searches use 8 px.
+The final 2 px resection threshold, depth and coverage checks still apply.
+Recovered views go through the registration and observability audits.
 
 Weak-branch propagation reuses successful and failed triangulations when their
 canonical observation topology, participating registered poses and registration
@@ -463,6 +486,8 @@ final recovery and position audits still run on reconstruction-cache hits.
 
 - `CheckpointStore` supports `features`, `matches`, `geometry`, `tracks`, and
   `reconstruction` stages.
+- Schema 9 keypoints, matches and observations use bulk array I/O.
+  Compile-time layout checks guard the existing field order and sizes.
 - Keys include build identity, frontend parameters, source images, masks, and
   the selected positioning/BA backend, so A/B runs do not reuse each other's
   reconstruction checkpoint.
