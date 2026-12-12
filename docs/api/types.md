@@ -711,7 +711,7 @@ C++: `splat::TrainingOptions`. Construct with `photara.TrainingOptions()`.
 | `speedy_every` | read/write | `unsigned` | `{3'000}` |  [source](../../photara/include/splat/options.hpp#L138) |
 | `speedy_stop` | read/write | `unsigned` | `{30'000}` |  [source](../../photara/include/splat/options.hpp#L139) |
 | `speedy_score_views` | read/write | `unsigned` | `{0}` |  [source](../../photara/include/splat/options.hpp#L140) |
-| `speedy_soft_ratio` | read/write | `float` | `{0.3F}` | ADC-IGS quality/speed preset; paper ratios 0.8/0.3 remain explicit options. [source](../../photara/include/splat/options.hpp#L142) |
+| `speedy_soft_ratio` | read/write | `float` | `{0.3F}` | Densify Photara quality/speed preset; paper ratios 0.8/0.3 remain explicit options. [source](../../photara/include/splat/options.hpp#L142) |
 | `speedy_hard_ratio` | read/write | `float` | `{0.2F}` |  [source](../../photara/include/splat/options.hpp#L143) |
 | `live_subject_bounds_file` | read/write | `std::filesystem::path` | `default initialization` | Studio updates this SubjectBounds file while object-mode training runs. An empty path keeps the scene's initial bounds fixed. [source](../../photara/include/splat/options.hpp#L489) |
 | `backend` | read/write | `TrainingBackend` | `{TrainingBackend::vulkan}` |  [source](../../photara/include/splat/options.hpp#L100) |
@@ -801,8 +801,8 @@ C++: `splat::TrainingOptions`. Construct with `photara.TrainingOptions()`.
 | `normal_field_depth_ratio` | read/write | `float` | `{0.6F}` |  [source](../../photara/include/splat/options.hpp#L329) |
 | `normal_field_from_iter` | read/write | `unsigned` | `{20'001}` |  [source](../../photara/include/splat/options.hpp#L330) |
 | `normal_features_lr` | read/write | `float` | `{0.025F}` |  [source](../../photara/include/splat/options.hpp#L331) |
-| `initial_point_budget` | read/write | `std::size_t` | `{0}` | Upper bound on the Gaussians built from the input point cloud. Sparse SfM clouds regularly outnumber the growth ceiling, and an initialization already sitting on it leaves IGS no room to refine anything: every later step just swaps rows. 0 keeps every input point. [source](../../photara/include/splat/options.hpp#L164) |
-| `refine_stop_num_iter` | read/write | `unsigned` | `{2'500}` | IGS stop is max(refine_stop_iter, iterations - refine_stop_num_iter). [source](../../photara/include/splat/options.hpp#L168) |
+| `initial_point_budget` | read/write | `std::size_t` | `{0}` | Upper bound on the Gaussians built from the input point cloud. Sparse SfM clouds regularly outnumber the growth ceiling, and an initialization already sitting on it leaves Densify Photara no room to refine anything: every later step just swaps rows. 0 keeps every input point. [source](../../photara/include/splat/options.hpp#L164) |
+| `refine_stop_num_iter` | read/write | `unsigned` | `{2'500}` | Densify Photara stop is max(refine_stop_iter, iterations - refine_stop_num_iter). [source](../../photara/include/splat/options.hpp#L168) |
 | `densify_score_power` | read/write | `float` | `{0.4F}` | Per-view exponent after image-to-splat reduction, before window averaging. EMC is the only strategy that scores by image error. [source](../../photara/include/splat/options.hpp#L186) |
 | `densify_loss_map_power` | read/write | `float` | `{4.F}` | Per-pixel error-map exponent before raster scatter ( default 4). [source](../../photara/include/splat/options.hpp#L188) |
 | `densify_growth_factor` | read/write | `float` | `{0.F}` | Extra Gaussians per refine as a multiplier of the live count. Values <= 1 fall back to densify_select_fraction of above-threshold rows. [source](../../photara/include/splat/options.hpp#L191) |

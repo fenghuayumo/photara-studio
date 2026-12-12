@@ -1,8 +1,8 @@
-#include "densification_igs.hpp"
+#include "densify_photara.hpp"
 
 #include "core/logging.hpp"
 #include "densification_internal.hpp"
-#include "igs_selection_cuda.hpp"
+#include "densify_photara_selection_cuda.hpp"
 #include "photara_tensor/cuda/ops.hpp"
 
 #include <algorithm>
@@ -197,11 +197,11 @@ photara_tensor::Tensor weighted_gumbel_sample(
         const std::uint64_t high = random();
         const std::uint64_t low = random();
         const auto seed = (high << 32) | low;
-        return gpu_detail::igs_weighted_sample_cuda(weights, requested, seed, count_ms, sort_ms);
+        return gpu_detail::densify_photara_weighted_sample_cuda(weights, requested, seed, count_ms, sort_ms);
     }
     if (weights.device() == photara_tensor::Device::Vulkan) {
         // Keep the million-row selection on the GPU. Downloading all weights
-        // for a host partial_sort left the queue idle at every IGS refinement.
+        // for a host partial_sort left the queue idle at every Densify Photara refinement.
         const auto eligible = weights.isfinite().logical_and(weights.gt(0.F));
         PhaseClock clock;
         clock.start();
@@ -243,7 +243,7 @@ photara_tensor::Tensor weighted_gumbel_sample(
 
 } // namespace
 
-IgsSelection select_igs_parents(
+DensifyPhotaraSelection select_densify_photara_parents(
     const photara_tensor::Tensor& replacement_weights,
     const photara_tensor::Tensor& oversize_scores,
     const photara_tensor::Tensor& growth_weights,
@@ -251,10 +251,10 @@ IgsSelection select_igs_parents(
     const std::size_t desired_growth,
     const std::size_t capacity,
     std::mt19937* random,
-    IgsSelectionProfile* profile,
+    DensifyPhotaraSelectionProfile* profile,
     const std::size_t reserved_growth_slots,
     const photara_tensor::Tensor& detail_scores) {
-    IgsSelection result;
+    DensifyPhotaraSelection result;
     const auto device = replacement_weights.device();
     std::mt19937 fallback_random(0);
     std::mt19937& selection_random = random ? *random : fallback_random;
@@ -351,7 +351,7 @@ IgsSelection select_igs_parents(
     return result;
 }
 
-RefinementCounts IgsStrategy::refine(
+RefinementCounts DensifyPhotaraStrategy::refine(
     GaussianModel& model,
     detail::DensificationStats& stats,
     const unsigned iteration,
@@ -363,7 +363,7 @@ RefinementCounts IgsStrategy::refine(
     const std::size_t old_count = model.size();
     if (!is_refinement_iteration(iteration, options) || old_count == 0)
         return {};
-    const bool profile_refine = std::getenv("SPLAT_IGS_PROFILE") != nullptr;
+    const bool profile_refine = std::getenv("SPLAT_DENSIFY_PHOTARA_PROFILE") != nullptr;
     const DeviceCounters refine_start_counters =
         profile_refine ? device_counters() : DeviceCounters{};
     auto phase_started = std::chrono::steady_clock::now();
@@ -584,8 +584,8 @@ RefinementCounts IgsStrategy::refine(
     const std::size_t reserved_growth = allow_growth && capacity <= pruned
         ? std::max<std::size_t>(detail_scores.is_valid() ? 1 : 0, capacity / 4)
         : 0;
-    IgsSelectionProfile selection_profile;
-    const auto selection = select_igs_parents(
+    DensifyPhotaraSelectionProfile selection_profile;
+    const auto selection = select_densify_photara_parents(
         replacement_weights, oversize_scores, growth_weights, pruned, desired_growth, capacity,
         &random, profile_refine ? &selection_profile : nullptr, reserved_growth, detail_scores);
     const auto& split_parents = selection.parents;
@@ -603,7 +603,7 @@ RefinementCounts IgsStrategy::refine(
         const DeviceCounters end_counters = device_counters();
         const double mib = 1024.0 * 1024.0;
         core::Logger::instance().info(
-            "igs_profile iteration=", iteration,
+            "densify_photara_profile iteration=", iteration,
             " wait_ms=", end_counters.wait_ms - refine_start_counters.wait_ms,
             " dispatches=", end_counters.dispatches - refine_start_counters.dispatches,
             " pool_hit=", end_counters.pool_hits - refine_start_counters.pool_hits,
@@ -634,7 +634,7 @@ RefinementCounts IgsStrategy::refine(
     }
 
     core::Logger::instance().info(
-        "igs_refine iteration=", iteration, " gaussians=", model.size(), " pruned=", pruned,
+        "densify_photara_refine iteration=", iteration, " gaussians=", model.size(), " pruned=", pruned,
         " retained=", retained, " replacement_selected=", selection.replacement,
         " oversized_candidates=", oversized_count, " oversized_selected=", selection.oversized,
         " growth_candidates=", growth_candidates,

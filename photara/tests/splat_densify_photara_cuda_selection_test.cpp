@@ -1,5 +1,5 @@
-#include "../src/splat/training/densification/igs_selection_cuda.hpp"
-#include "../src/splat/training/densification/densification_igs.hpp"
+#include "../src/splat/training/densification/densify_photara_selection_cuda.hpp"
+#include "../src/splat/training/densification/densify_photara.hpp"
 #include "../src/splat/training/densification/densification_internal.hpp"
 #include "photara_tensor/cuda/ops.hpp"
 #include <cuda_runtime_api.h>
@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <vector>
 
-using photara::splat::densification::gpu_detail::igs_weighted_sample_cuda;
+using photara::splat::densification::gpu_detail::densify_photara_weighted_sample_cuda;
 using photara_tensor::Tensor;
 constexpr auto cuda = photara_tensor::Device::CUDA;
 void require(bool ok, const char* message) {
@@ -50,7 +50,7 @@ std::vector<int> oracle(const std::vector<float>& weights, std::size_t k, std::u
 }
 std::vector<int> sample(const std::vector<float>& w, std::size_t k, std::uint64_t seed) {
     auto t = Tensor::from_vector(w, {w.size()}, cuda);
-    const auto result = igs_weighted_sample_cuda(t, k, seed);
+    const auto result = densify_photara_weighted_sample_cuda(t, k, seed);
     if (!result.is_valid())
         return {};
     require(
@@ -121,7 +121,7 @@ void cuda_fill_and_remap_correctness() {
             "CUDA remap cannot append to empty source");
 }
 
-void cuda_igs_remap_correctness() {
+void cuda_densify_photara_remap_correctness() {
     using namespace photara::splat;
     using namespace photara::splat::densification::gpu_detail;
     using densification::AdamStates;
@@ -200,14 +200,14 @@ void cuda_igs_remap_correctness() {
     require(opacity[0] == opacity[3] &&
                 std::abs(alpha * (2.F - alpha) - 1.F / (1.F + std::exp(0.25F))) < 1e-6F,
             "Photara split must preserve the two-way alpha mapping");
-    require(fused == run(false), "Fused IGS remap changed the model or Adam moments");
+    require(fused == run(false), "Fused Densify Photara remap changed the model or Adam moments");
 }
 
 void capped_growth_reserve_correctness() {
-    using photara::splat::densification::select_igs_parents;
+    using photara::splat::densification::select_densify_photara_parents;
     const auto donors = Tensor::full({6}, 1.F, cuda);
     const auto detail = Tensor::from_vector({0.F, 0.F, 0.F, 0.F, 1.F, 0.F}, {6}, cuda);
-    const auto selection = select_igs_parents(donors, {}, detail, 4, 2, 4, nullptr, nullptr, 2);
+    const auto selection = select_densify_photara_parents(donors, {}, detail, 4, 2, 4, nullptr, nullptr, 2);
     const auto indices = selection.parents.to_vector_int();
     const std::set<int> unique(indices.begin(), indices.end());
     require(selection.growth == 1 && selection.replacement == 3 &&
@@ -232,55 +232,55 @@ void cross_view_detail_observation_correctness() {
 }
 
 void cross_view_detail_budget_correctness() {
-    using photara::splat::densification::select_igs_parents;
+    using photara::splat::densification::select_densify_photara_parents;
     const auto ids = Tensor::arange(0.F, 10.F, 1.F, cuda);
     const auto growth = ids.lt(8.F).to(photara_tensor::DataType::Float32);
     const auto detail = ids.eq(9.F).to(photara_tensor::DataType::Float32);
-    const auto extra = select_igs_parents(growth, {}, growth, 0, 8, 9, nullptr, nullptr, 0, detail);
+    const auto extra = select_densify_photara_parents(growth, {}, growth, 0, 8, 9, nullptr, nullptr, 0, detail);
     require(extra.detail == 1 && extra.growth == 9 &&
                 extra.parents.to_vector_int() == std::vector<int>({0, 1, 2, 3, 4, 5, 6, 7, 9}),
             "Spare capacity should add detail without displacing gradient picks");
-    const auto over = select_igs_parents(
+    const auto over = select_densify_photara_parents(
         growth, ids.eq(8.F).to(photara_tensor::DataType::Float32), growth, 0, 8, 9,
         nullptr, nullptr, 0, detail);
     require(over.detail == 0 && over.oversized == 1 && over.growth == 8 && over.parents.numel() == 9,
             "Oversize splits must be counted before allocating spare capacity");
-    const auto duplicate = select_igs_parents(
+    const auto duplicate = select_densify_photara_parents(
         growth, {}, growth, 0, 8, 10, nullptr, nullptr, 0, growth);
     require(duplicate.detail == 0 && duplicate.parents.numel() == 8,
             "Extra detail cannot split the same parent twice");
     std::mt19937 ordinary_rng(42), detail_rng(42);
-    const auto ordinary = select_igs_parents(growth, {}, growth, 1, 3, 9, &ordinary_rng);
-    const auto enriched = select_igs_parents(
+    const auto ordinary = select_densify_photara_parents(growth, {}, growth, 1, 3, 9, &ordinary_rng);
+    const auto enriched = select_densify_photara_parents(
         growth, {}, growth, 1, 3, 9, &detail_rng, nullptr, 0, detail);
     auto expected = ordinary.parents.to_vector_int();
     expected.push_back(9);
     require(enriched.parents.to_vector_int() == expected && ordinary_rng == detail_rng,
             "Extra detail must preserve ordinary parent selection and its random stream");
     const auto many = Tensor::full({800}, 1.F, cuda);
-    const auto independent = select_igs_parents(
+    const auto independent = select_densify_photara_parents(
         many, {}, {}, 0, 0, 800, nullptr, nullptr, 0, many);
     require(independent.detail == 4 && independent.parents.numel() == 4,
             "A zero-gradient round must bound extra detail by the retained population");
-    const auto limited = select_igs_parents(
+    const auto limited = select_densify_photara_parents(
         many, {}, many, 2, 3, 7, nullptr, nullptr, 0, many);
     require(limited.detail == 2 && limited.replacement == 2 && limited.growth == 5 &&
                 limited.parents.numel() == 7,
             "Only capacity left after replacement and ordinary growth is available for detail");
-    const auto selected = select_igs_parents(growth, {}, growth, 0, 8, 8, nullptr, nullptr, 0, detail);
+    const auto selected = select_densify_photara_parents(growth, {}, growth, 0, 8, 8, nullptr, nullptr, 0, detail);
     const auto rows = selected.parents.to_vector_int();
     require(selected.growth == 8 && std::count(rows.begin(), rows.end(), 9) == 1,
             "A corroborated detail below the gradient threshold must share the existing budget");
-    const auto capped = select_igs_parents(growth, {}, growth, 4, 2, 4, nullptr, nullptr, 1, detail);
+    const auto capped = select_densify_photara_parents(growth, {}, growth, 4, 2, 4, nullptr, nullptr, 1, detail);
     require(capped.detail == 1 && capped.replacement == 3 && capped.parents.numel() == 4,
             "Detail should spend a recycled slot even at capacity");
-    const auto low = select_igs_parents(growth, {}, {}, 0, 0, 1, nullptr, nullptr, 0, detail);
+    const auto low = select_densify_photara_parents(growth, {}, {}, 0, 0, 1, nullptr, nullptr, 0, detail);
     require(low.detail == 1 && low.parents.to_vector_int() == std::vector<int>{9},
             "Corroborated detail should grow even without positional gradients");
-    const auto full = select_igs_parents(growth, {}, {}, 2, 0, 2, nullptr, nullptr, 0, detail);
+    const auto full = select_densify_photara_parents(growth, {}, {}, 2, 0, 2, nullptr, nullptr, 0, detail);
     require(full.detail == 0 && full.replacement == 2 && full.parents.numel() == 2,
             "Detail must respect protected replacement slots");
-    const auto fallback = select_igs_parents(
+    const auto fallback = select_densify_photara_parents(
         growth, {}, growth, 0, 8, 8, nullptr, nullptr, 0, Tensor::zeros_like(detail));
     require(fallback.parents.to_vector_int() == std::vector<int>({0,1,2,3,4,5,6,7}),
             "Unused detail slots must return to gradient sampling");
@@ -292,7 +292,7 @@ void correctness() {
     capped_growth_reserve_correctness();
     tensor_selection_correctness();
     cuda_fill_and_remap_correctness();
-    cuda_igs_remap_correctness();
+    cuda_densify_photara_remap_correctness();
     const auto nan = std::numeric_limits<float>::quiet_NaN();
     const auto inf = std::numeric_limits<float>::infinity();
     for (std::size_t n : {1U, 31U, 255U, 256U, 257U, 2049U}) {
@@ -338,11 +338,11 @@ void correctness() {
     const auto pair = Tensor::from_vector({1.F, 9.F}, {2}, cuda);
     unsigned high = 0;
     for (unsigned seed = 0; seed < 512; ++seed)
-        high += igs_weighted_sample_cuda(pair, 1, seed).to_vector_int()[0] == 1;
+        high += densify_photara_weighted_sample_cuda(pair, 1, seed).to_vector_int()[0] == 1;
     require(high > 420 && high < 500, "Weighted sampling distribution is biased");
     auto w = Tensor::from_vector(std::vector<float>(2049, 1.F), {2049}, cuda);
-    const auto a = igs_weighted_sample_cuda(w, 128, 42).to_vector_int();
-    const auto b = igs_weighted_sample_cuda(w, 128, 43).to_vector_int();
+    const auto a = densify_photara_weighted_sample_cuda(w, 128, 42).to_vector_int();
+    const auto b = densify_photara_weighted_sample_cuda(w, 128, 43).to_vector_int();
     require(a != b, "Changing the CUDA seed must change selection");
     // Async callers can consume default-stream weights on a non-blocking
     // compute stream; scratch must outlive the queued sort/unpack kernels.
@@ -353,7 +353,7 @@ void correctness() {
     {
         ::photara::tensor::StreamScope guard(stream);
         for (unsigned repeat = 0; repeat < 8; ++repeat) {
-            const auto queued = igs_weighted_sample_cuda(w, 128, 42);
+            const auto queued = densify_photara_weighted_sample_cuda(w, 128, 42);
             // Tensor::to_vector_int uses the default stream, so explicitly
             // order this host read after work on the non-blocking stream.
             std::vector<int> observed(queued.numel());
@@ -374,8 +374,8 @@ void correctness() {
     auto oversize = Tensor::from_vector({100.F, 10.F, 9.F, 0.F, 0.F, 0.F}, {6}, cuda);
     auto growth = Tensor::from_vector({10.F, 10.F, 10.F, 1.F, 2.F, 3.F}, {6}, cuda);
     std::mt19937 rng(42), repeat(42);
-    auto picked = select_igs_parents(replacement, oversize, growth, 1, 3, 4, &rng);
-    auto again = select_igs_parents(replacement, oversize, growth, 1, 3, 4, &repeat);
+    auto picked = select_densify_photara_parents(replacement, oversize, growth, 1, 3, 4, &rng);
+    auto again = select_densify_photara_parents(replacement, oversize, growth, 1, 3, 4, &repeat);
     const auto ids = picked.parents.to_vector_int();
     require(
         ids == again.parents.to_vector_int(), "Seeded integrated selection is not reproducible");
@@ -387,7 +387,7 @@ void correctness() {
             std::count(ids.begin(), ids.end(), 0) == 1,
         "Parent union is not disjoint");
     sync();
-    std::cout << "CUDA IGS selection correctness passed; heavy frequency=" << high << "/512\n";
+    std::cout << "CUDA Densify Photara selection correctness passed; heavy frequency=" << high << "/512\n";
 }
 // Exact previous CUDA boundary, retained only as a benchmark reference:
 // full download, mt19937 draws + host logs/partial_sort, then index upload.
@@ -416,7 +416,7 @@ void benchmark(std::size_t n) {
     const auto weights = Tensor::from_vector(w, {n}, cuda);
     for (const std::size_t k : {std::max<std::size_t>(1, n / 100), n / 4}) {
         for (unsigned warm = 0; warm < 2; ++warm)
-            (void)igs_weighted_sample_cuda(weights, k, 42);
+            (void)densify_photara_weighted_sample_cuda(weights, k, 42);
         sync();
         for (unsigned round = 0; round < 3; ++round)
             for (unsigned arm = 0; arm < 2; ++arm) {
@@ -434,7 +434,7 @@ void benchmark(std::size_t n) {
                 }
                 const auto start = std::chrono::steady_clock::now();
                 const auto result =
-                    gpu ? igs_weighted_sample_cuda(weights, k, 42) : old_host_sample(weights, k);
+                    gpu ? densify_photara_weighted_sample_cuda(weights, k, 42) : old_host_sample(weights, k);
                 sync();
                 const double ms = std::chrono::duration<double, std::milli>(
                                       std::chrono::steady_clock::now() - start)
@@ -456,7 +456,7 @@ void benchmark(std::size_t n) {
                         seen[id] = true;
                     }
                 }
-                std::cout << "igs_selection_bench n=" << n << " k=" << k << " round=" << round
+                std::cout << "densify_photara_selection_bench n=" << n << " k=" << k << " round=" << round
                           << " backend=" << (gpu ? "cuda" : "old_cpu") << " ms=" << ms
                           << " peak_bytes=" << peak << std::endl;
             }

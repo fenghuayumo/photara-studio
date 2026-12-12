@@ -941,7 +941,7 @@ __global__ void accumulate_densification_kernel(
     const float screen =
         normalized_size != nullptr ? normalized_size[index] : radii[index] * inverse_resolution;
     max_screen_radius[index] = fmaxf(max_screen_radius[index], screen);
-    // In IGS this buffer stores accumulated oversize evidence. A single
+    // In Densify Photara this buffer stores accumulated oversize evidence. A single
     // close view must not rank like persistent oversize in many views.
     priority[index] += oversize_screen_threshold > 0.F
                            ? fmaxf(log2f(screen / oversize_screen_threshold), 0.F)

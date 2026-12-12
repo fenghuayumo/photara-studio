@@ -1,12 +1,12 @@
-# Averages the SPLAT_IGS_PROFILE refine lines of one or more runs, so two
+# Averages the SPLAT_DENSIFY_PHOTARA_PROFILE refine lines of one or more runs, so two
 # builds can be compared without depending on a single (noisy) refine event.
 param([Parameter(Mandatory = $true)][string[]]$Log)
 
 foreach ($path in $Log) {
-    $lines = Select-String -Path $path -Pattern 'igs_profile' |
+    $lines = Select-String -Path $path -Pattern 'densify_photara_profile' |
         ForEach-Object { $_.Line }
     if ($lines.Count -eq 0) {
-        Write-Output ("{0}: no igs_profile lines" -f $path)
+        Write-Output ("{0}: no densify_photara_profile lines" -f $path)
         continue
     }
     $total = @(); $wait = @(); $hits = @(); $miss = @(); $missMib = @(); $drop = @()

@@ -3790,7 +3790,7 @@ std::optional<photara::mvs::Mesh> run_splat_training(
     else
         options.densification_strategy =
             photara::splat::DensificationStrategy::densify_photara;
-    // ADC+ and ADC-IGS share the Brush learning rates, initial opacity and
+    // ADC+ and Densify Photara share the Brush learning rates, initial opacity and
     // growth thresholds. Apply user overrides after the strategy preset.
     photara::splat::apply_strategy_defaults(options);
     if (cli.splat_grow_stop_iter != 0)
@@ -3848,7 +3848,7 @@ std::optional<photara::mvs::Mesh> run_splat_training(
         (photara::splat::is_adc_strategy(options.densification_strategy) ||
          options.densification_strategy ==
              photara::splat::DensificationStrategy::emc)) {
-        // Remaining Brush optimizer settings, shared by ADC+ and ADC-IGS so
+        // Remaining Brush optimizer settings, shared by ADC+ and Densify Photara so
         // the strategies differ only in densification. The means/opacity
         // learning rates and initial opacity are set above.
         options.scales_lr = 5e-3F;

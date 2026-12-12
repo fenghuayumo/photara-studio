@@ -650,7 +650,7 @@ if(PHOTARA_ENABLE_FEATURES)
             src/splat/training/fused_ssim.cpp
             src/splat/mesh/pam_ops.cpp
             src/splat/training/sog_xt_training.cpp
-            src/splat/training/densification/igs_selection.cpp
+            src/splat/training/densification/densify_photara_selection.cpp
             src/splat/training/densification/adc_ops.cpp
             src/splat/training/optimizer.cpp)
         target_include_directories(photara_splat_backends PUBLIC
@@ -669,7 +669,7 @@ if(PHOTARA_ENABLE_FEATURES)
                 src/splat/training/cuda_ops.cu
                 src/splat/training/training_loss_cuda.cu
                 src/splat/training/optimizer_cuda.cu
-                src/splat/training/densification/igs_selection_cuda.cu
+                src/splat/training/densification/densify_photara_selection_cuda.cu
                 src/splat/training/appearance/bilateral_grid.cu
                 src/splat/training/appearance/ppisp.cu
                 src/splat/render/cuda_vulkan_preview.cu
@@ -706,7 +706,7 @@ if(PHOTARA_ENABLE_FEATURES)
             src/splat/dataset/dataset_openmvs.cpp
             src/splat/dataset/dataset_reality_capture.cpp
             src/splat/training/densification/densification.cpp
-            src/splat/training/densification/densification_igs.cpp
+            src/splat/training/densification/densify_photara.cpp
             src/splat/training/densification/densification_adc_plus.cpp
             src/splat/training/densification/densification_strategies.cpp
             src/splat/formats/formats.cpp
@@ -1707,14 +1707,14 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
         photara_exclude_from_default(photara_preview_sidecar_test)
         add_dependencies(photara_tests photara_preview_sidecar_test)
         add_executable(photara_splat_test tests/splat_test.cpp)
-        add_executable(photara_splat_igs_selection_test tests/splat_igs_cuda_selection_test.cpp)
-        target_link_libraries(photara_splat_igs_selection_test PRIVATE Photara::Splat)
-        add_test(NAME photara.splat.igs_selection COMMAND photara_splat_igs_selection_test)
+        add_executable(photara_splat_densify_photara_selection_test tests/splat_densify_photara_cuda_selection_test.cpp)
+        target_link_libraries(photara_splat_densify_photara_selection_test PRIVATE Photara::Splat)
+        add_test(NAME photara.splat.densify_photara_selection COMMAND photara_splat_densify_photara_selection_test)
         if(WIN32)
-            add_custom_command(TARGET photara_splat_igs_selection_test POST_BUILD
+            add_custom_command(TARGET photara_splat_densify_photara_selection_test POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    $<TARGET_RUNTIME_DLLS:photara_splat_igs_selection_test>
-                    $<TARGET_FILE_DIR:photara_splat_igs_selection_test> COMMAND_EXPAND_LISTS)
+                    $<TARGET_RUNTIME_DLLS:photara_splat_densify_photara_selection_test>
+                    $<TARGET_FILE_DIR:photara_splat_densify_photara_selection_test> COMMAND_EXPAND_LISTS)
         endif()
         if(PHOTARA_ENABLE_CUDA)
             add_executable(photara_splat_cuda_frontend_test tests/splat_cuda_frontend_test.cpp)
@@ -1888,7 +1888,7 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
             target_link_libraries(photara_tensor_vulkan_bench PRIVATE photara_tensor::photara_tensor)
         endif()
         # The radix selection against a host sort of the same masked rows: the
-        # IGS refinement replaced a sort with it, so this is what pins the two
+        # Densify Photara refinement replaced a sort with it, so this is what pins the two
         # to the same answer.
         add_executable(photara_select_check src/tools/select_check.cpp)
         target_link_libraries(photara_select_check PRIVATE photara_tensor::photara_tensor)
@@ -2035,7 +2035,7 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
         photara_splat_test
         photara_splat_formats_test
         photara_splat_cuda_frontend_test
-        photara_splat_igs_selection_test
+        photara_splat_densify_photara_selection_test
         photara_splat_usdc_test
         photara_splat_deployment_test
         photara_splat_merge_test

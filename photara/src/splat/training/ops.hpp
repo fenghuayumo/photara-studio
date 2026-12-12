@@ -39,7 +39,7 @@ struct DensificationStats {
     photara_tensor::Tensor gradient;
     photara_tensor::Tensor count;
     photara_tensor::Tensor max_screen_radius;
-    // Dense/ADC+: weighted priority. IGS: accumulated log2 screen oversize.
+    // Dense/ADC+: weighted priority. Densify Photara: accumulated log2 screen oversize.
     photara_tensor::Tensor priority;
     photara_tensor::Tensor geometry_gradient;
     // Distinct contributing camera support, saturated at two per window.
@@ -301,7 +301,7 @@ enum class SplitMode {
     // Dense MVS tangent-plane split: local Z keeps the fused normal thickness.
     dense_tangent,
     // Split on the major axis while preserving the spatial covariance of
-    // the equal-weight pair. Keep the two-way alpha mapping of ADC-IGS.
+    // the equal-weight pair. Keep the two-way alpha mapping of Densify Photara.
     photara_major_axis,
     // EMC long-axis split, arXiv:2508.12313: the largest axis halves, the
     // other two shrink to 0.85, and both children move apart along the major

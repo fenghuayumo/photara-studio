@@ -34,7 +34,7 @@ foreach ($run in $Runs) {
         "--splat-progressive-resolution=false",
         "--splat-eval-split-every", "0"
     )
-    $env:SPLAT_IGS_PROFILE = "1"
+    $env:SPLAT_DENSIFY_PHOTARA_PROFILE = "1"
     if ($run -match "_pool(\d+)") {
         $env:PHOTARA_TENSOR_VULKAN_POOL_BYTES = [string]([int]$Matches[1] * 1MB)
     } else {

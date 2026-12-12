@@ -2,7 +2,7 @@
 
 // Strategy implementations are declared in their individual headers.
 #include "densification_adc_plus.hpp"
-#include "densification_igs.hpp"
+#include "densify_photara.hpp"
 
 #include <cstddef>
 #include <random>
@@ -11,7 +11,7 @@ namespace photara::splat::densification::gpu_detail {
 
 // Device-side plumbing shared by every strategy that keeps its decisions on
 // the GPU: model compaction, split growth and weighted parent sampling. The
-// ADC+ skeleton and the device port of the legacy ADC-IGS decisions both use
+// ADC+ and Densify Photara strategies both use
 // these, so the two paths cannot drift apart.
 
 GaussianModel select_model_rows(const GaussianModel& model, const photara_tensor::Tensor& indices);

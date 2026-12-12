@@ -1,7 +1,7 @@
 // Manual exactness check for the photara_tensor Vulkan order-statistic selection
 // (vulkan::select_topk_indices / vulkan::select_nth_value).
 //
-// The IGS refinement replaced a bitonic sort of the retained rows with two
+// The Densify Photara refinement replaced a bitonic sort of the retained rows with two
 // radix histogram passes and one emit pass, so the results have to match the
 // sort exactly: same set of indices for a top-k, same value for an order
 // statistic. Neither is checkable from the training log, which only reports
@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Order statistics: the value the IGS median is built from.
+        // Order statistics: the value the Densify Photara median is built from.
         for (const std::size_t rank : {std::size_t{1}, std::size_t{2}, std::size_t{9999},
                                        masked.size() / 2, masked.size()}) {
             for (const bool descending : {true, false}) {
@@ -169,7 +169,7 @@ int main(int argc, char** argv) {
                   "rank past the mask must clamp to an extreme");
         }
 
-        // The exact shape the IGS refinement uses: gumbel scores over the full
+        // The exact shape the Densify Photara refinement uses: gumbel scores over the full
         // retained array, an eligibility mask, and a cut far inside the array.
         // This is the comparison that decides whether the two paths agree.
         {

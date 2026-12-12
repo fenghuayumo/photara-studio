@@ -51,7 +51,7 @@ void accumulate_densification_stats(
         accumulate_densification_stats_vulkan(
             refine_weight, visibility, radii, stats, options, geometry_gradient, image_error,
             normalized_size);
-        // Distinct-view support is not consumed by ADC-IGS; unsupported Vulkan
+        // Distinct-view support is not consumed by Densify Photara; unsupported Vulkan
         // strategies are rejected by Trainer before reaching this operation.
         return;
 #else

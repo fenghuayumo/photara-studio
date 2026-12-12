@@ -1,6 +1,6 @@
 {
   "native_directory": "D:/ProgramCode/C++/photara-studio/build/photara/Release",
-  "output_directory": "D:/ProgramCode/C++/photara-studio/build/igs-shape-ab-v2-20261015",
+  "output_directory": "D:/ProgramCode/C++/photara-studio/build/densify-photara-shape-ab-v2-20261015",
   "evaluator": "D:/ProgramCode/C++/photara-studio/build/photara/Release/photara_splat_quality_eval.exe",
   "training": {
     "iterations": 30000,

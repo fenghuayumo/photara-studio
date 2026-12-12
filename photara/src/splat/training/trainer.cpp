@@ -442,7 +442,7 @@ GaussianModel initialize_from_dense_cloud(
     // Deterministic uniform subsample when the input cloud is larger than the
     // requested initialization budget. Selection has to happen before the
     // growth ceiling is reached, otherwise the first refinement step prunes
-    // the cloud back to the cap and IGS never gets capacity again.
+    // the cloud back to the cap and Densify Photara never gets capacity again.
     const std::size_t count =
         options.initial_point_budget != 0 && options.initial_point_budget < source_count
             ? options.initial_point_budget
@@ -501,7 +501,7 @@ GaussianModel initialize_from_dense_cloud(
                   std::max(options.maximum_scale_fraction, options.minimum_scale_fraction)
             : std::numeric_limits<float>::infinity();
     const float opacity = std::clamp(
-        // IGS starts sparse observations with the configured confidence,
+        // Densify Photara starts sparse observations with the configured confidence,
         // allowing overlapping surfaces to receive gradients before opacity
         // converges. Preserve Brush's initialization for ADC+ itself.
         options.densification_strategy == DensificationStrategy::adc_plus ? 0.5F

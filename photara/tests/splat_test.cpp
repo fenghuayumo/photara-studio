@@ -17,7 +17,7 @@
 #include "../src/splat/training/densification/densification.hpp"
 #include "../src/splat/training/densification/densification_internal.hpp"
 #include "../src/splat/training/sh_adam_quant.hpp"
-#include "../src/splat/training/densification/densification_igs.hpp"
+#include "../src/splat/training/densification/densify_photara.hpp"
 #include "../src/splat/training/densification/densification_adc_plus.hpp"
 #include "../src/splat/training/fused_ssim.hpp"
 #include "../src/splat/training/appearance/ppisp.hpp"
@@ -1585,7 +1585,7 @@ void test_vulkan_sh_adam_quant() {
             "Vulkan SH dispatch did not update every row across the 65535 boundary");
 
     // Exercise the trainer wiring: raster gradient slices, SH regularization,
-    // degree 0 -> 3, and ADC-IGS densification on the resident Vulkan state.
+    // degree 0 -> 3, and Densify Photara densification on the resident Vulkan state.
     const auto root = std::filesystem::temp_directory_path() / "photara_vulkan_sh_quant_smoke";
     std::filesystem::create_directories(root);
     const auto image_path = root / "frame.png";
@@ -1756,7 +1756,7 @@ void test_sh_adam_quant() {
         "second quantized SH step diverged from the host codec");
 
     // Preferred codec: FP16 stores the normalized update u, not raw m. Run a
-    // multi-step comparison with the 1e-15 epsilon used by ADC-IGS so the
+    // multi-step comparison with the 1e-15 epsilon used by Densify Photara so the
     // test exercises the small-gradient regime that raw FP16 m cannot retain.
     auto normalized_param = Tensor::from_vector(
         parameter, {std::size_t(rows), 16, 3}, device);
@@ -5642,13 +5642,13 @@ void test_source_resolution_and_knn_initialization() {
     }
     for (const float initial_opacity : {0.1F, 0.25F}) {
         options.initial_opacity = initial_opacity;
-        const auto igs_model = splat::initialize_from_dense_cloud(scene, options);
-        require(igs_model.log_scales.to_vector() != splat_scales ||
-                    igs_model.quaternions.to_vector() != splat_rotations,
-                "IGS must keep the legacy KNN/random-quaternion initialization");
-        for (const float logit : igs_model.opacity_logits.to_vector())
+        const auto densify_photara_model = splat::initialize_from_dense_cloud(scene, options);
+        require(densify_photara_model.log_scales.to_vector() != splat_scales ||
+                    densify_photara_model.quaternions.to_vector() != splat_rotations,
+                "Densify Photara must keep the legacy KNN/random-quaternion initialization");
+        for (const float logit : densify_photara_model.opacity_logits.to_vector())
             require(std::abs(1.F / (1.F + std::exp(-logit)) - initial_opacity) < 1e-6F,
-                    "IGS ignored the configured initial opacity");
+                    "Densify Photara ignored the configured initial opacity");
     }
     options.densification_strategy =
         splat::DensificationStrategy::dense_adaptive;
@@ -6606,11 +6606,11 @@ void test_dense_adaptive_still_prunes_nonfinite_geometry() {
         harness.model.sh, "dense_adaptive kept a non-finite SH row");
 }
 
-// ADC-IGS takes every refinement decision on the device. These are the exact
+// Densify Photara takes every refinement decision on the device. These are the exact
 // decisions the host path used to take, asserted directly: the hard prune, the
 // opacity-floor recycle budget, the best-row rescue, the cap clamp and the
 // growth budget.
-void test_igs_refinement_decisions() {
+void test_densify_photara_refinement_decisions() {
     using namespace photara::splat;
     using photara_tensor::Tensor;
     for (const auto gpu : {photara_tensor::Device::CUDA, photara_tensor::Device::Vulkan}) {
@@ -6702,12 +6702,12 @@ void test_igs_refinement_decisions() {
             indexed_means(8, 5)), 8);
         require(arm.counts.pruned == 2 && arm.counts.grown == 0 &&
                     arm.harness.model.size() == 6,
-            "ADC-IGS device prune/recycle budget diverged");
+            "Densify Photara device prune/recycle budget diverged");
         require(arm.harness.model.means.to_vector() ==
                     std::vector<float>{1.F, 0.F, 0.F, 2.F, 0.F, 0.F,
                                        3.F, 0.F, 0.F, 4.F, 0.F, 0.F,
                                        6.F, 0.F, 0.F, 7.F, 0.F, 0.F},
-            "ADC-IGS device prune kept different rows");
+            "Densify Photara device prune kept different rows");
     }
     {
         // Cap clamp: the two least opaque rows go, the strongest survives.
@@ -6719,11 +6719,11 @@ void test_igs_refinement_decisions() {
             {-5.F, -4.F, -3.F, 0.F, 2.F, 3.F}, indexed_means(6)), 6);
         require(arm.counts.pruned == 2 && arm.counts.grown == 0 &&
                     arm.harness.model.size() == 4,
-            "ADC-IGS device cap clamp diverged");
+            "Densify Photara device cap clamp diverged");
         require(arm.harness.model.means.to_vector() ==
                     std::vector<float>{2.F, 0.F, 0.F, 3.F, 0.F, 0.F,
                                        4.F, 0.F, 0.F, 5.F, 0.F, 0.F},
-            "ADC-IGS device cap clamp kept different rows");
+            "Densify Photara device cap clamp kept different rows");
     }
     {
         // Growth budget: half of the six gradient-qualified parents, nothing
@@ -6738,7 +6738,7 @@ void test_igs_refinement_decisions() {
             {0.F, 0.F, 0.F, 0.F, 0.F, 0.F}, indexed_means(6)), 6);
         require(arm.counts.pruned == 0 && arm.counts.grown == 3 &&
                     arm.harness.model.size() == 9,
-            "ADC-IGS device growth budget diverged");
+            "Densify Photara device growth budget diverged");
         const auto states = arm.harness.states();
         require(std::all_of(
                     states.begin(), states.end(),
@@ -6747,10 +6747,10 @@ void test_igs_refinement_decisions() {
                             state->first.shape()[0] == 9 &&
                             state->second.shape()[0] == 9;
                     }),
-            "ADC-IGS device growth misaligned Adam rows");
-        require_finite(arm.harness.model.means, "ADC-IGS produced non-finite means");
+            "Densify Photara device growth misaligned Adam rows");
+        require_finite(arm.harness.model.means, "Densify Photara produced non-finite means");
         require_finite(
-            arm.harness.model.log_scales, "ADC-IGS produced non-finite scales");
+            arm.harness.model.log_scales, "Densify Photara produced non-finite scales");
     }
     {
         auto harness = make_refine_harness(build_model(std::vector<float>(6, 0.F), indexed_means(6)));
@@ -6766,7 +6766,7 @@ void test_igs_refinement_decisions() {
         require(counts.pruned == 0 && counts.grown == 0 &&
                 harness.model.means.storage_ptr() == means_owner &&
                 harness.means.first.storage_ptr() == moment_owner,
-            "Zero-prune IGS needlessly remapped model/Adam storage");
+            "Zero-prune Densify Photara needlessly remapped model/Adam storage");
     }
     {
         auto harness = make_refine_harness(build_model(
@@ -6788,21 +6788,21 @@ void test_igs_refinement_decisions() {
         const auto counts = densification::refine_gaussians(harness.model, stats, 100, 1.F,
             photara::mvs::Vec3f::Zero(), recycling, random, harness.states());
         require(counts.pruned == 2 && counts.grown == 2 && harness.model.size() == 8,
-            "Fused IGS prune/append lost its replacement budget");
+            "Fused Densify Photara prune/append lost its replacement budget");
         for (auto* state : harness.states()) {
             const auto values = state->first.to_vector();
             const auto width = values.size() / 8;
             require(std::count(values.begin(), values.end(), 0.F) == 4 * width,
-                "Fused IGS remap did not clear both parent and child moments");
+                "Fused Densify Photara remap did not clear both parent and child moments");
             require(std::all_of(values.end() - 2 * width, values.end(), [](float v) { return v == 0.F; }),
-                "Fused IGS append did not zero child moments");
+                "Fused Densify Photara append did not zero child moments");
         }
     }
     }
 
 }
 
-void test_igs_budgeted_selection_and_panorama_sizes() {
+void test_densify_photara_budgeted_selection_and_panorama_sizes() {
     using namespace photara::splat;
     using photara_tensor::Tensor;
     constexpr auto gpu = photara_tensor::Device::CUDA;
@@ -6811,19 +6811,19 @@ void test_igs_budgeted_selection_and_panorama_sizes() {
     };
     // A high-index replacement must survive, and the most oversized parent
     // must win the one remaining slot even when stored after weaker parents.
-    auto selected = densification::select_igs_parents(
+    auto selected = densification::select_densify_photara_parents(
         vector({0,0,0,0,1}), vector({1,2,9,3,0}), vector({1,1,1,1,1}), 1, 5, 2);
     require(selected.parents.to_vector_int() == std::vector<int>({2,4}) &&
         selected.replacement == 1 && selected.oversized == 1 && selected.growth == 0,
-        "IGS cap must preserve replacements and rank oversize by severity");
-    selected = densification::select_igs_parents(
+        "Densify Photara cap must preserve replacements and rank oversize by severity");
+    selected = densification::select_densify_photara_parents(
         vector({1,0,0,0,0}), vector({0,3,9,2,1}), {}, 1, 0, 2);
     require(selected.parents.to_vector_int() == std::vector<int>({0,2}),
-        "IGS selection must follow scores after permuting parent rows");
-    selected = densification::select_igs_parents(
+        "Densify Photara selection must follow scores after permuting parent rows");
+    selected = densification::select_densify_photara_parents(
         vector({0,0,0,0,1}), vector({0,0,9,0,0}), vector({1,1,1,1,1}), 1, 5, 5);
     require(selected.parents.numel() == 5 && selected.growth == 3,
-        "IGS growth must exclude already selected parents and fill available slots");
+        "Densify Photara growth must exclude already selected parents and fill available slots");
 
     GaussianModel model;
     model.means = Tensor::from_vector(std::vector<float>{
@@ -6857,7 +6857,7 @@ void test_igs_budgeted_selection_and_panorama_sizes() {
         Tensor::from_vector(sizes, {6}, gpu));
     const auto recorded = stats.max_screen_radius.to_vector();
     require(std::abs(recorded[0] - expected) < 1e-5F,
-        "IGS statistics must use angular size instead of stretched raster radius");
+        "Densify Photara statistics must use angular size instead of stretched raster radius");
 
     TrainingOptions options;
     options.iterations = 30000;
@@ -6877,7 +6877,7 @@ void test_igs_budgeted_selection_and_panorama_sizes() {
         "Short runs must not strand growth after growth stops");
 }
 
-void test_densification_cap_stops_igs_growth() {
+void test_densification_cap_stops_densify_photara_growth() {
     using namespace photara::splat;
     using photara_tensor::Tensor;
     constexpr auto gpu = photara_tensor::Device::CUDA;
@@ -6903,13 +6903,13 @@ void test_densification_cap_stops_igs_growth() {
     options.densification_cap = 4;
     options.grow_stop_iter = 10'000;
     std::mt19937 random(42);
-    const auto result = densification::IgsStrategy{}.refine(
+    const auto result = densification::DensifyPhotaraStrategy{}.refine(
         harness.model, stats, 600, 1.F, photara::mvs::Vec3f::Zero(),
         options, random, harness.states());
     require(harness.model.size() == 4,
-            "densification_cap did not stop ADC-IGS from growing past the cap");
+            "densification_cap did not stop Densify Photara from growing past the cap");
     require(result.grown == 0,
-            "ADC-IGS still scheduled extra splits after hitting densification_cap");
+            "Densify Photara still scheduled extra splits after hitting densification_cap");
 }
 
 void test_adc_recycled_capacity_repairs_oversize() {
@@ -7637,7 +7637,7 @@ void test_densify_statistics_and_oversize_weights() {
     const auto oversize_evidence = oversize_stats.priority.to_vector();
     require(std::abs(oversize_evidence[0] - 1.F) < 1e-5F &&
                 std::abs(oversize_evidence[1] - 2.F) < 1e-5F,
-            "IGS oversize budget must prefer repeated support over one close view");
+            "Densify Photara oversize budget must prefer repeated support over one close view");
     const auto sh_prior = photara_tensor::Tensor::ones({2, 2, 3}, gpu);
     auto sh_gradient = photara_tensor::Tensor::full({2, 2, 3}, 0.2F, gpu);
     detail::add_sh_regularization(sh_prior, sh_gradient, 0.3F);
@@ -7662,7 +7662,7 @@ void test_densification_strategies_and_dense_bypass() {
     require(
         splat::TrainingOptions{}.densification_strategy ==
             splat::DensificationStrategy::densify_photara,
-        "ADC-IGS is no longer the default densification strategy");
+        "Densify Photara is no longer the default densification strategy");
     require(
         static_cast<int>(splat::DensificationStrategy::densify_photara) == 0 &&
             static_cast<int>(splat::DensificationStrategy::adc_plus) == 1 &&
@@ -7764,7 +7764,7 @@ void test_densification_strategies_and_dense_bypass() {
             model.size() > scene.dense_cloud.points.size(),
             strategy == splat::DensificationStrategy::adc_plus
                 ? "sparse-input ADC+ did not grow Gaussians"
-                : "sparse-input ADC-IGS did not grow Gaussians");
+                : "sparse-input Densify Photara did not grow Gaussians");
         require(model.size() <= options.densification_cap,
                 "densification exceeded its hard Gaussian cap");
     }
@@ -7808,28 +7808,28 @@ void test_densification_strategies_and_dense_bypass() {
             !splat::densification::is_refinement_iteration(
                 29'800, full_splat_schedule),
         "ADC+ refined after Brush's 95% cutoff");
-    auto igs_schedule = full_splat_schedule;
-    igs_schedule.densification_strategy = splat::DensificationStrategy::densify_photara;
-    splat::apply_strategy_defaults(igs_schedule);
-    // Both ADC presets start at step 200 without a warmup. IGS retains its
+    auto densify_photara_schedule = full_splat_schedule;
+    densify_photara_schedule.densification_strategy = splat::DensificationStrategy::densify_photara;
+    splat::apply_strategy_defaults(densify_photara_schedule);
+    // Both ADC presets start at step 200 without a warmup. Densify Photara retains its
     // existing stop window; explicit schedule overrides remain supported.
     require(
-        !splat::densification::is_refinement_iteration(100, igs_schedule) &&
-            !splat::densification::is_refinement_iteration(499, igs_schedule),
-        "IGS must only refine at multiples of 200 by default");
+        !splat::densification::is_refinement_iteration(100, densify_photara_schedule) &&
+            !splat::densification::is_refinement_iteration(499, densify_photara_schedule),
+        "Densify Photara must only refine at multiples of 200 by default");
     require(
-        splat::densification::is_refinement_iteration(200, igs_schedule) &&
-            splat::densification::is_refinement_iteration(400, igs_schedule) &&
-            !splat::densification::is_refinement_iteration(700, igs_schedule),
-        "IGS should start at step 200 with no warmup and refine every 200 steps");
+        splat::densification::is_refinement_iteration(200, densify_photara_schedule) &&
+            splat::densification::is_refinement_iteration(400, densify_photara_schedule) &&
+            !splat::densification::is_refinement_iteration(700, densify_photara_schedule),
+        "Densify Photara should start at step 200 with no warmup and refine every 200 steps");
     require(
-        splat::densification::is_refinement_iteration(24'000, igs_schedule),
-        "IGS should keep densifying until max(14000, N-2500)");
+        splat::densification::is_refinement_iteration(24'000, densify_photara_schedule),
+        "Densify Photara should keep densifying until max(14000, N-2500)");
     require(
-        !splat::densification::is_refinement_iteration(28'400, igs_schedule),
-        "IGS should stop densify at max(14000, N-2500)");
-    require(igs_schedule.densify_screen_threshold == 0.5F,
-            "IGS oversized screen threshold should match Brush");
+        !splat::densification::is_refinement_iteration(28'400, densify_photara_schedule),
+        "Densify Photara should stop densify at max(14000, N-2500)");
+    require(densify_photara_schedule.densify_screen_threshold == 0.5F,
+            "Densify Photara oversized screen threshold should match Brush");
     auto emc_schedule = full_splat_schedule;
     emc_schedule.densification_strategy =
         splat::DensificationStrategy::emc;
@@ -7849,7 +7849,7 @@ void test_densification_strategies_and_dense_bypass() {
     require(
         splat::densification::is_refinement_iteration(24'000, emc_schedule),
         "EMC stopped refining before the 75% mark");
-    auto overridden_schedule = igs_schedule;
+    auto overridden_schedule = densify_photara_schedule;
     overridden_schedule.refine_start_iter = 500;
     overridden_schedule.refine_every = 100;
     require(!splat::densification::is_refinement_iteration(400, overridden_schedule) &&
@@ -8477,7 +8477,7 @@ void test_speedy_vulkan() {
     }
     std::filesystem::remove(image);
     std::filesystem::remove(root);
-    std::cout << "Vulkan Speedy-Splat dense and ADC-IGS training tests passed\n";
+    std::cout << "Vulkan Speedy-Splat dense and Densify Photara training tests passed\n";
 #endif
 }
 
@@ -9366,7 +9366,7 @@ int main(int argc, char** argv) {
         }
         test_thin_splat_rgb_backward();
         test_pinhole_geometry_finite_differences();
-        if (argc > 1 && std::string(argv[1]) == "--igs-only") {
+        if (argc > 1 && std::string(argv[1]) == "--densify-photara-only") {
             test_image_error_statistics_are_independent();
             test_source_resolution_and_knn_initialization();
             test_mask_loading();
@@ -9375,11 +9375,11 @@ int main(int argc, char** argv) {
             test_revised_noise_scales_with_scene_units();
             test_geometry_regularization();
             test_densify_statistics_and_oversize_weights();
-            test_igs_refinement_decisions();
-            test_igs_budgeted_selection_and_panorama_sizes();
-            test_densification_cap_stops_igs_growth();
+            test_densify_photara_refinement_decisions();
+            test_densify_photara_budgeted_selection_and_panorama_sizes();
+            test_densification_cap_stops_densify_photara_growth();
             test_densification_strategies_and_dense_bypass();
-            std::cout << "IGS tests passed\n";
+            std::cout << "Densify Photara tests passed\n";
             return 0;
         }
         if(argc>1 && std::string(argv[1])=="--fisheye-only") {
@@ -9476,9 +9476,9 @@ int main(int argc, char** argv) {
         test_vulkan_adc_fused();
         test_opacity_progress_summary_matches_host();
         test_dense_adaptive_still_prunes_nonfinite_geometry();
-        test_igs_refinement_decisions();
-        test_igs_budgeted_selection_and_panorama_sizes();
-        test_densification_cap_stops_igs_growth();
+        test_densify_photara_refinement_decisions();
+        test_densify_photara_budgeted_selection_and_panorama_sizes();
+        test_densification_cap_stops_densify_photara_growth();
         test_densification_strategies_and_dense_bypass();
         std::cout << "splat tests passed\n";
         return 0;

@@ -1,7 +1,7 @@
 #include "densification.hpp"
 
 #include "densification_adc_plus.hpp"
-#include "densification_igs.hpp"
+#include "densify_photara.hpp"
 #include "training/sh_adam_quant.hpp"
 #include "core/logging.hpp"
 
@@ -164,7 +164,7 @@ std::vector<std::size_t> weighted_unique_sample(
     if (gumbel) {
         // Gumbel top-k sampling: log-weight plus standard Gumbel noise,
         // then take the requested largest perturbed scores. This is the
-        // ADC-IGS selection rule.
+        // Densify Photara selection rule.
         std::uniform_real_distribution<float> uniform(1e-7F, 1.F - 1e-7F);
         std::vector<std::pair<float, std::size_t>> scores;
         scores.reserve(valid.size());
@@ -390,7 +390,7 @@ RefinementCounts refine_gaussians(
     if (options.densification_strategy == DensificationStrategy::emc)
         return refine_emc(model, stats, iteration, options, random, states);
     if (options.densification_strategy == DensificationStrategy::densify_photara)
-        return IgsStrategy{}.refine(
+        return DensifyPhotaraStrategy{}.refine(
             model, stats, iteration, scene_extent, scene_center, options, random, states);
     // Dense MVT input is the only strategy left with host-side decisions.
     // Shared hard on-screen clip backstop (the EMC path applies it inside

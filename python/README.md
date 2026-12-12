@@ -165,11 +165,11 @@ an exception from the C++ backend rather than silently launching another
 process or changing the requested backend.
 
 For paired Densify Photara experiments, edit
-`examples/igs_shape_experiment.json` and run from the repository root:
+`examples/densify_photara_shape_experiment.json` and run from the repository root:
 
 ```powershell
-python python/examples/igs_shape_experiment.py --config python/examples/igs_shape_experiment.json --validate
-python python/examples/igs_shape_experiment.py --config python/examples/igs_shape_experiment.json
+python python/examples/densify_photara_shape_experiment.py --config python/examples/densify_photara_shape_experiment.json --validate
+python python/examples/densify_photara_shape_experiment.py --config python/examples/densify_photara_shape_experiment.json
 ```
 
 The runner sets the existing Python `TrainingOptions` after applying the

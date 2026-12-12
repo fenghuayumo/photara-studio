@@ -293,7 +293,7 @@ void million_benchmark(const int repeats) {
                 adam_fused_vulkan_ms(count, repeats), "n/a", "n/a");
 }
 
-// The ADC-IGS refinement is built from a handful of tensor primitives that
+// The Densify Photara refinement is built from a handful of tensor primitives that
 // all have a host-visible result: masks are counted, indices are compacted,
 // selections are sorted. This isolates each one on both backends at the sizes
 // the glass scene actually reaches during refinement.
@@ -481,7 +481,7 @@ void densify_benchmark(const std::size_t count, const int repeats) {
                 cu_values.index_select(0, cu_indices).numel()); }, repeats));
     }
 
-    // The two forms of the Gumbel top-k used by IGS selection: the device
+    // The two forms of the Gumbel top-k used by Densify Photara selection: the device
     // form the Vulkan backend now takes, and the host partial_sort the CUDA
     // backend has always taken.
     const std::size_t requested = 4096;

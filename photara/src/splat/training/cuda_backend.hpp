@@ -10,7 +10,7 @@
 #include "../mesh/pam_ops.hpp"
 #include "sh_adam_quant.hpp"
 #include "../formats/sog/formats_sog_xt.hpp"
-#include "densification/igs_selection_cuda.hpp"
+#include "densification/densify_photara_selection_cuda.hpp"
 
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
 namespace photara::splat::detail::cuda_backend {
@@ -327,7 +327,7 @@ float fused_ssim_metric(
 } // namespace photara::splat::detail::cuda_backend
 
 namespace photara::splat::densification::gpu_detail::cuda_backend {
-photara_tensor::Tensor igs_weighted_sample_cuda(
+photara_tensor::Tensor densify_photara_weighted_sample_cuda(
     const photara_tensor::Tensor& weights,
     const std::size_t requested,
     const std::uint64_t seed,

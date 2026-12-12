@@ -281,10 +281,10 @@ void noise_test() {
             float expected = before[i * 3 + d] + (vis[i] > 0 && radii[i] > 0 ? delta[d] : 0);
             require(
                 std::abs(after[i * 3 + d] - expected) < 3e-6F,
-                "Revised ADC-IGS noise differs from CPU oracle");
+                "Revised Densify Photara noise differs from CPU oracle");
         }
     }
-    std::cout << "ADC-IGS revised noise: CPU oracle and visibility/radius gates passed\n";
+    std::cout << "Densify Photara revised noise: CPU oracle and visibility/radius gates passed\n";
 }
 void supervision_test() {
     auto c = camera();
@@ -334,7 +334,7 @@ void supervision_test() {
     std::cout << "MVS depth/normal supervision: CPU loss and gradient oracle passed\n";
 }
 void training_test() {
-    const auto root = std::filesystem::temp_directory_path() / "photara-vulkan-adc-igs-regression";
+    const auto root = std::filesystem::temp_directory_path() / "photara-vulkan-densify-photara-regression";
     std::filesystem::create_directories(root);
     photara::mvs::MvsScene scene;
     auto image = root / "rgb.png";
@@ -384,15 +384,15 @@ void training_test() {
     o.training_async_upload = false;
     unsigned reports = 0;
     auto result = Trainer(o).train(scene, [&](const TrainingProgress& p) {
-        require(std::isfinite(p.loss), "ADC-IGS produced non-finite loss");
+        require(std::isfinite(p.loss), "Densify Photara produced non-finite loss");
         ++reports;
         return true;
     });
     require(
         result.size() > 4 && result.size() <= 16 && reports >= 8,
-        "ADC-IGS training did not refine/report");
+        "Densify Photara training did not refine/report");
     for (float x : result.means.to_vector())
-        require(std::isfinite(x), "ADC-IGS produced invalid positions");
+        require(std::isfinite(x), "Densify Photara produced invalid positions");
     // Busy transports must skip rasterization, and a rejected submission must
     // leave its camera pending instead of waiting for the next 100-step tick.
     auto preview_options = o;
@@ -443,7 +443,7 @@ void training_test() {
     o.initial_scale = 1.F;
     o.constrain_scale_range = false;
     auto supervised = Trainer(o).train(scene, [&](const TrainingProgress& p) {
-        require(std::isfinite(p.loss), "Supervised ADC-IGS produced non-finite loss");
+        require(std::isfinite(p.loss), "Supervised Densify Photara produced non-finite loss");
         saw_depth = saw_depth || p.depth_loss > 0;
         saw_alpha = saw_alpha || p.alpha_loss > 0;
         ++reports;
@@ -451,7 +451,7 @@ void training_test() {
     });
     require(
         supervised.size() && reports >= 8 && saw_depth && saw_alpha,
-        "Supervised ADC-IGS did not consume MVS targets/masks");
+        "Supervised Densify Photara did not consume MVS targets/masks");
     o.use_mvs_depth = o.use_mvs_normals = false;
     o.use_depth_normal_loss = o.use_normal_field = false;
     o.multi_view_geo_weight = o.multi_view_ncc_weight = 0;
@@ -460,13 +460,13 @@ void training_test() {
     o.densify_revised_noise = true;
     reports = 0;
     auto gut = Trainer(o).train(scene, [&](const TrainingProgress& p) {
-        require(std::isfinite(p.loss), "3DGUT ADC-IGS produced non-finite loss");
+        require(std::isfinite(p.loss), "3DGUT Densify Photara produced non-finite loss");
         ++reports;
         return true;
     });
-    require(gut.size() && reports >= 8, "3DGUT ADC-IGS did not complete");
+    require(gut.size() && reports >= 8, "3DGUT Densify Photara did not complete");
     std::filesystem::remove_all(root);
-    std::cout << "ADC-IGS end-to-end: 3DGS, MVS/normal field/multi-view/Mip3D, opacity resets and "
+    std::cout << "Densify Photara end-to-end: 3DGS, MVS/normal field/multi-view/Mip3D, opacity resets and "
                  "3DGUT passed\n";
 }
 int main() {

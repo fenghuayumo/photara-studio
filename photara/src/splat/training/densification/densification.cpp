@@ -106,17 +106,17 @@ SceneGeometry splat_scene_geometry_device(const photara_tensor::Tensor& means, c
 }
 
 StrategySchedule strategy_schedule(const TrainingOptions& options) {
-    const bool igs = options.densification_strategy == DensificationStrategy::densify_photara;
+    const bool densify_photara = options.densification_strategy == DensificationStrategy::densify_photara;
     const bool adc = is_adc_strategy(options.densification_strategy);
     const bool emc = options.densification_strategy == DensificationStrategy::emc;
     const unsigned stop_iter = options.refine_stop_iter != 0 ? options.refine_stop_iter
-                               : (igs || emc)                ? 14'000U
+                               : (densify_photara || emc)    ? 14'000U
                                : adc                         ? options.iterations
                                                              : 5'000U;
     const unsigned stop_from_end = options.iterations > options.refine_stop_num_iter
                                        ? options.iterations - options.refine_stop_num_iter
                                        : 0U;
-    const unsigned stop = (igs || emc)
+    const unsigned stop = (densify_photara || emc)
                               ? std::min(std::max(stop_iter, stop_from_end), options.iterations)
                               : std::min(stop_iter, options.iterations);
     return {

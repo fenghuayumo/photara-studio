@@ -138,7 +138,7 @@ struct TrainingOptions {
     unsigned speedy_every{3'000};
     unsigned speedy_stop{30'000};
     unsigned speedy_score_views{0};
-    // ADC-IGS quality/speed preset; paper ratios 0.8/0.3 remain explicit options.
+    // Densify Photara quality/speed preset; paper ratios 0.8/0.3 remain explicit options.
     float speedy_soft_ratio{0.3F};
     float speedy_hard_ratio{0.2F};
     // Console training stats every N steps. Zero logs only the first and last.
@@ -159,12 +159,12 @@ struct TrainingOptions {
     std::size_t densification_cap{3'000'000};
     // Upper bound on the Gaussians built from the input point cloud. Sparse
     // SfM clouds regularly outnumber the growth ceiling, and an initialization
-    // already sitting on it leaves IGS no room to refine anything: every later
+    // already sitting on it leaves Densify Photara no room to refine anything: every later
     // step just swaps rows. 0 keeps every input point.
     std::size_t initial_point_budget{0};
     unsigned refine_start_iter{0}; // 0 selects the strategy preset
     unsigned refine_stop_iter{0};  // 0 selects the strategy preset
-    // IGS stop is max(refine_stop_iter, iterations - refine_stop_num_iter).
+    // Densify Photara stop is max(refine_stop_iter, iterations - refine_stop_num_iter).
     unsigned refine_stop_num_iter{2'500};
     // Iteration after which densification stops adding parents and only
     // prunes, replaces recovered slots, splits oversized splats and decays.
@@ -541,7 +541,7 @@ enum class SpeedyPruningPhase { none, soft, hard };
 }
 
 // fine-tuning phase, so its strength decays linearly to zero over the run
-// (office, ADC-IGS: +2.2 dB at 1k with the full penalty but -0.2 dB at
+// (office, Densify Photara: +2.2 dB at 1k with the full penalty but -0.2 dB at
 // 30k; the decayed form keeps the early gain, artifacts/office_igs_*).
 [[nodiscard]] inline float oversize_penalty_at(
     const TrainingOptions& options,

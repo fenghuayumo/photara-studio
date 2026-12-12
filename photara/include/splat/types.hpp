@@ -79,7 +79,7 @@ struct ModelGradients {
     // for an explicit precomputed-color render (normal-field training).
     photara_tensor::Tensor colors_precomp;
     // Per-Gaussian image-plane refine weight emitted by the GGGS backward
-    // kernel. This drives default/ADC+/ADC-IGS densification.
+    // kernel. This drives default/ADC+/Densify Photara densification.
     photara_tensor::Tensor refine_weight;
     // Error-map densify score: sum(error * alpha * T) and sum(alpha * T).
     photara_tensor::Tensor densify_weight;
