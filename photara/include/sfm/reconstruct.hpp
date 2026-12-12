@@ -86,6 +86,10 @@ unsigned prune_unsupported_registrations(
 // Registration stays fixed; a rejected/failed solve restores the input geometry.
 bool refine_alignment_geometry(Scene& scene);
 
+// Recompute counts and checked residuals from stored geometry and audit flags.
+// Pair-graph reliability counts remain unset for snapshots such as ASFM.
+ReconstructionSummary summarize_scene_geometry(const Scene& scene);
+
 // Mapping and final audits for an already extracted/verified frontend scene.
 ReconstructionSummary reconstruct_from_frontend(
     Scene& scene, const ReconstructionConfig& config = {});

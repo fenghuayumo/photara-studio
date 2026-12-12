@@ -1011,6 +1011,17 @@ void populate_reprojection_stats(
 }
 
 ReconstructionSummary summarize_scene(const Scene& scene) {
+    auto summary = summarize_scene_geometry(scene);
+    const AlignmentObservability observability =
+        analyze_alignment_observability(scene);
+    summary.alignment_reliable_views = observability.reliable_views;
+    summary.alignment_unreliable_views = observability.unreliable_views;
+    return summary;
+}
+
+}  // namespace
+
+ReconstructionSummary summarize_scene_geometry(const Scene& scene) {
     ReconstructionSummary summary;
     summary.registered_views = scene.registered_count();
     summary.failed_views =
@@ -1020,10 +1031,6 @@ ReconstructionSummary summarize_scene(const Scene& scene) {
         summary.position_audited_views += image.position_audit != PositionAudit::not_audited;
         summary.position_unverified_views += image.position_audit == PositionAudit::unverified;
     }
-    const AlignmentObservability observability =
-        analyze_alignment_observability(scene);
-    summary.alignment_reliable_views = observability.reliable_views;
-    summary.alignment_unreliable_views = observability.unreliable_views;
     for (const Track& track : scene.tracks)
         if (track.is_triangulated()) ++summary.landmarks;
     summary.valid =
@@ -1031,8 +1038,6 @@ ReconstructionSummary summarize_scene(const Scene& scene) {
     populate_reprojection_stats(scene, summary);
     return summary;
 }
-
-}  // namespace
 
 AlignmentObservability analyze_alignment_observability(const Scene& scene) {
     AlignmentObservability result;

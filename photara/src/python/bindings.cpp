@@ -130,14 +130,7 @@ sfm::ReconstructionSummary run_sfm_mapping(
     const sfm::AsfmOptions& options) {
     auto result = std::make_shared<SfmSceneHandle>();
     result->scene = sfm::load_asfm(path, options);
-    for (const auto& image : result->scene.images) {
-        if (!image.registered)
-            continue;
-        result->summary.position_audited_views +=
-            image.position_audit != sfm::PositionAudit::not_audited;
-        result->summary.position_unverified_views +=
-            image.position_audit == sfm::PositionAudit::unverified;
-    }
+    result->summary = sfm::summarize_scene_geometry(result->scene);
     return result;
 }
 

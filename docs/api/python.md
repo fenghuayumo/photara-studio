@@ -39,8 +39,26 @@ $env:PHOTARA_NATIVE_DIR = "D:\sdk-build\photara\Release"
 
 On Windows, the loader adds the native directory and `$env:CUDA_PATH\bin` to
 DLL search paths. Other dependent DLLs must also be discoverable. Import failure
-raises `ImportError` with the paths attempted. This checkout uses a local native
-build; it does not contain a wheel installation workflow.
+raises `ImportError` with the paths attempted.
+
+### Local Windows x64 wheel
+
+After building `photara_python` in Release, package it with the same CPython
+version. For example, with CPython 3.12 on Windows x64, run from the repository root:
+
+```powershell
+py -3.12 -m pip install wheel delvewheel
+py -3.12 scripts/build_windows_wheel.py
+py -3.12 -m venv .venv-wheel
+$wheel = Get-Item "dist/photara-$(Get-Content VERSION)-cp312-cp312-win_amd64.whl"
+.\.venv-wheel\Scripts\python.exe -m pip install --no-index $wheel.FullName
+.\.venv-wheel\Scripts\python.exe -I -c "import photara as p; print(p.__version__, p.__file__)"
+```
+
+The script checks the extension ABI and version, then packages its linked
+runtime DLLs. It leaves the Vulkan loader and GPU drivers on the host.
+The installed wheel does not need the source loader or `PHOTARA_NATIVE_DIR`.
+Use `--native` for a different Release directory and `--out` to change the destination.
 
 ## Conventions
 
@@ -81,9 +99,10 @@ scene.save_sparse_ply(output / "sparse.ply")
 
 `summary.valid` indicates usability, not a precision guarantee or convergence.
 Inspect registration counts, reprojection errors, alignment reliability and
-`position_unverified_views` for the capture. A freshly loaded ASFM does not
-recompute a complete reconstruction summary; use handle counts and stored audit
-counts rather than treating `summary.valid` as a load-success flag.
+`position_unverified_views` for the capture. Loading ASFM recomputes registration,
+landmark and reprojection statistics from stored geometry and reads the saved
+position audit flags. ASFM omits the pair graph, so both alignment reliability
+counts remain zero after loading.
 
 ## Discovery and backend functions
 
