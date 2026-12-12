@@ -194,6 +194,13 @@ photara_tensor::Tensor densify_avg_scores(
     const photara_tensor::Tensor& numerator,
     const photara_tensor::Tensor& denominator);
 
+void accumulate_detail_pairs(
+    DensificationStats& stats,
+    const photara_tensor::Tensor& means,
+    const std::array<float, 3>& camera_position,
+    const photara_tensor::Tensor& numerator,
+    const photara_tensor::Tensor& denominator);
+
 photara_tensor::Tensor densify_oversize_weights(
     const photara_tensor::Tensor& scores,
     const photara_tensor::Tensor& screens,

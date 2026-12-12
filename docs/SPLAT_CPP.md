@@ -273,6 +273,21 @@ sampling also weights by the square root of opacity, so a translucent feature
 can still grow. The union is never truncated in storage-index order. Logs
 distinguish `oversized_candidates` from the actual `oversized_selected` count.
 
+The experimental C++ and Python option `TrainingOptions.cross_view_detail`
+defaults to false. When enabled for Photara on CUDA, it samples local SSIM
+contrast-structure error every fourth step during the last quarter of growth. The backward
+render assigns error to each Gaussian by its pixel blending contributions.
+For each Gaussian the strongest sampled observation stores its camera center.
+A second observation supports the smaller of the two scores if the rays from
+the current Gaussian center subtend at least 12 and less than 90 degrees.
+The score divides accumulated error by at least one pixel of blending mass,
+attenuating very weak contributions. Scores above 0.03 qualify for weighted
+sampling before ordinary growth, including from reserved replacement slots
+at the cap. One eighth of the available growth budget (rounded down, minimum
+one when capacity permits) is available for these picks. The log counter
+`detail_selected` is included in `growth_selected`. The test operates per
+Gaussian and does not establish pixel-level correspondence.
+
 For equirectangular views, both ADC-Plus and Densify Photara use
 `atan(3 * tangent_sigma / distance)` from the world-space Gaussian covariance,
 with an internal 30-degree oversize gate. This angular footprint estimate avoids

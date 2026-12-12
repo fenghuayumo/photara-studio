@@ -9,6 +9,7 @@ namespace photara::splat::densification {
 struct IgsSelection {
     photara_tensor::Tensor parents;
     std::size_t replacement{}, oversized{}, growth{};
+    std::size_t detail{}; // Subset of growth, including recycled slots.
 };
 
 // Optional per-stage wall time for select_igs_parents, filled only when the
@@ -36,7 +37,8 @@ IgsSelection select_igs_parents(
     std::size_t capacity,
     std::mt19937* random = nullptr,
     IgsSelectionProfile* profile = nullptr,
-    std::size_t reserved_growth_slots = 0);
+    std::size_t reserved_growth_slots = 0,
+    const photara_tensor::Tensor& detail_scores = {});
 
 // Densify Photara refinement. Every decision - prune masks, candidate scores and
 // weights, replacement and growth sampling, which parents split - is shared

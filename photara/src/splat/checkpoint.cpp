@@ -392,6 +392,8 @@ std::uint64_t training_fingerprint(const mvs::MvsScene& scene, const TrainingOpt
     hash.append(options.refine_stop_iter);
     hash.append(options.refine_stop_num_iter);
     hash.append(options.grow_stop_iter);
+    if (options.cross_view_detail)
+        hash.append(options.cross_view_detail);
     hash.append(options.refine_every);
     hash.append(options.opacity_reset_every);
     hash.append(options.densify_gradient_threshold);

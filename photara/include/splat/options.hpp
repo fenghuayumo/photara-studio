@@ -171,6 +171,7 @@ struct TrainingOptions {
     // 0 selects the Brush proportion (half of `iterations`, resolved by
     // apply_strategy_defaults); an explicit value always wins.
     unsigned grow_stop_iter{0};
+    bool cross_view_detail{false};
     unsigned refine_every{0}; // 0 selects the strategy preset
     unsigned opacity_reset_every{3'000};
     // Shared split/growth controls. Strategies may differ in how they build

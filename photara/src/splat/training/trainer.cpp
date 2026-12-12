@@ -1750,12 +1750,16 @@ GaussianModel Trainer::train_impl(
             cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_loss);
             cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_sample_backward);
         }
-        if (needs_emc_map && !densify_map.is_valid()) {
+        const auto growth_end = grow_stop_iteration(options_);
+        const bool sample_detail = densification_enabled && options_.cross_view_detail &&
+            !vulkan_backend && options_.densification_strategy == DensificationStrategy::densify_photara &&
+            iteration >= growth_end - growth_end / 4 && iteration < growth_end && iteration % 4 == 0;
+        if ((needs_emc_map || sample_detail) && !densify_map.is_valid()) {
             const bool mask_enabled =
                 target.has_mask && (options_.use_mask || target.mask_is_validity);
             densify_map = detail::compute_ssim_cs_error_map(
                 loss_render.color, target.rgb, target.mask, mask_enabled,
-                options_.densify_loss_map_power);
+                sample_detail ? 1.F : options_.densify_loss_map_power);
         }
         photara_tensor::Tensor* photo_grad = &loss.color;
         if (ppisp_enabled && !ppisp_before_bilagrid) {
@@ -1931,8 +1935,10 @@ GaussianModel Trainer::train_impl(
                     options_.scale_modifier);
             }
             const bool emc = options_.densification_strategy == DensificationStrategy::emc;
-            // EMC consumes the error map as its primary score; every other
-            // strategy ranks growth by the refine weight alone.
+            if (sample_detail && gradients.densify_weight.is_valid())
+                detail::accumulate_detail_pairs(
+                    densification_stats, model.means, target.camera.position,
+                    gradients.densify_weight, gradients.densify_weight_den);
             if (emc && gradients.densify_weight.is_valid())
                 image_error = detail::densify_avg_scores(
                     gradients.densify_weight, gradients.densify_weight_den);
@@ -2147,8 +2153,10 @@ GaussianModel Trainer::train_impl(
                          {&densification_stats.gradient, &densification_stats.count,
                           &densification_stats.max_screen_radius, &densification_stats.priority,
                           &densification_stats.geometry_gradient, &densification_stats.first_view,
-                          &densification_stats.view_support, &densification_stats.image_error})
-                        *stat = stat->index_select(0, keep_indices);
+                          &densification_stats.view_support, &densification_stats.image_error,
+                          &densification_stats.detail_peak, &densification_stats.detail_pair})
+                        if (stat->is_valid())
+                            *stat = stat->index_select(0, keep_indices);
                 }
                 latest_refinement.pruned += remove;
                 refinement_happened = true;

@@ -917,6 +917,7 @@ NB_NOINLINE void bind_splat_options(nb::module_& module) {
         .def_rw("densification_cap", &splat::TrainingOptions::densification_cap)
         .def_rw("refine_start_iter", &splat::TrainingOptions::refine_start_iter)
         .def_rw("refine_stop_iter", &splat::TrainingOptions::refine_stop_iter)
+        .def_rw("cross_view_detail", &splat::TrainingOptions::cross_view_detail)
         .def_rw("grow_stop_iter", &splat::TrainingOptions::grow_stop_iter)
         .def_rw("refine_every", &splat::TrainingOptions::refine_every)
         .def_rw("opacity_reset_every", &splat::TrainingOptions::opacity_reset_every)

@@ -215,7 +215,49 @@ void capped_growth_reserve_correctness() {
             "Capped refinement must give detail a slot and recycle unused reservations");
 }
 
+void cross_view_detail_observation_correctness() {
+    using namespace photara::splat::detail;
+    DensificationStats stats;
+    const auto means = Tensor::zeros({3, 3}, cuda);
+    const auto mass = Tensor::from_vector({2.F, 0.F, .01F}, {3}, cuda);
+    const auto scores = Tensor::from_vector({.8F, 0.F, .01F}, {3}, cuda);
+    accumulate_detail_pairs(stats, means, {0.F, 0.F, 1.F}, scores, mass);
+    accumulate_detail_pairs(stats, means, {.01F, 0.F, 1.F}, scores, mass);
+    accumulate_detail_pairs(stats, means, {0.F, 0.F, -1.F}, scores, mass);
+    require(stats.detail_pair.count_nonzero() == 0, "Near-duplicate or opposing rays matched");
+    accumulate_detail_pairs(stats, means, {.5F, 0.F, 1.F}, scores.mul(.5F), mass);
+    const auto paired = stats.detail_pair.to_vector();
+    require(std::abs(paired[0] - .2F) < 1e-6F && paired[1] == 0.F && paired[2] == 0.F,
+            "Expected the weaker supported residual and no occluded or tiny contributions");
+}
+
+void cross_view_detail_budget_correctness() {
+    using photara::splat::densification::select_igs_parents;
+    const auto ids = Tensor::arange(0.F, 10.F, 1.F, cuda);
+    const auto growth = ids.lt(8.F).to(photara_tensor::DataType::Float32);
+    const auto detail = ids.eq(9.F).to(photara_tensor::DataType::Float32);
+    const auto selected = select_igs_parents(growth, {}, growth, 0, 8, 8, nullptr, nullptr, 0, detail);
+    const auto rows = selected.parents.to_vector_int();
+    require(selected.growth == 8 && std::count(rows.begin(), rows.end(), 9) == 1,
+            "A corroborated detail below the gradient threshold must share the existing budget");
+    const auto capped = select_igs_parents(growth, {}, growth, 4, 2, 4, nullptr, nullptr, 1, detail);
+    require(capped.detail == 1 && capped.replacement == 3 && capped.parents.numel() == 4,
+            "Detail should spend a recycled slot even at capacity");
+    const auto low = select_igs_parents(growth, {}, {}, 0, 0, 1, nullptr, nullptr, 0, detail);
+    require(low.detail == 1 && low.parents.to_vector_int() == std::vector<int>{9},
+            "Corroborated detail should grow even without positional gradients");
+    const auto full = select_igs_parents(growth, {}, {}, 2, 0, 2, nullptr, nullptr, 0, detail);
+    require(full.detail == 0 && full.replacement == 2 && full.parents.numel() == 2,
+            "Detail must respect protected replacement slots");
+    const auto fallback = select_igs_parents(
+        growth, {}, growth, 0, 8, 8, nullptr, nullptr, 0, Tensor::zeros_like(detail));
+    require(fallback.parents.to_vector_int() == std::vector<int>({0,1,2,3,4,5,6,7}),
+            "Unused detail slots must return to gradient sampling");
+}
+
 void correctness() {
+    cross_view_detail_observation_correctness();
+    cross_view_detail_budget_correctness();
     capped_growth_reserve_correctness();
     tensor_selection_correctness();
     cuda_fill_and_remap_correctness();

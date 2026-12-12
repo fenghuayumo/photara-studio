@@ -252,7 +252,8 @@ IgsSelection select_igs_parents(
     const std::size_t capacity,
     std::mt19937* random,
     IgsSelectionProfile* profile,
-    const std::size_t reserved_growth_slots) {
+    const std::size_t reserved_growth_slots,
+    const photara_tensor::Tensor& detail_scores) {
     IgsSelection result;
     const auto device = replacement_weights.device();
     std::mt19937 fallback_random(0);
@@ -261,21 +262,36 @@ IgsSelection select_igs_parents(
     PhaseClock clock;
     clock.start();
     const std::size_t replacement_capacity = std::min(replacement_slots, capacity);
-    const std::size_t reserve = std::min({replacement_capacity, desired_growth, reserved_growth_slots});
-    if (reserve && growth_weights.is_valid()) {
+    // Use free growth and at most the reserved part of recycling. At the cap
+    // a detail pick consumes one reservation, never an extra model row.
+    const auto reserve = std::min(replacement_capacity, reserved_growth_slots);
+    const auto free_slots = capacity - replacement_capacity;
+    const auto growth_budget = std::min(desired_growth, free_slots + reserve);
+    if (detail_scores.is_valid() && (free_slots || reserve)) {
+        const auto requested = std::max<std::size_t>(1, growth_budget / 8);
         const auto detail = weighted_gumbel_sample(
-            growth_weights, reserve, selection_random,
+            detail_scores, requested, selection_random);
+        result.detail = detail.numel();
+        result.growth = result.detail;
+        if (result.detail)
+            chosen.index_fill_(0, detail, 1.F);
+    }
+    const auto reserved_budget = std::min(reserve, desired_growth);
+    if (reserved_budget > result.growth && growth_weights.is_valid()) {
+        const auto growth = weighted_gumbel_sample(
+            result.detail ? growth_weights.masked_fill(chosen, 0.F) : growth_weights,
+            reserved_budget - result.growth, selection_random,
             profile ? &profile->growth_count_ms : nullptr,
             profile ? &profile->growth_sort_ms : nullptr);
-        result.growth = detail.numel();
-        if (result.growth)
-            chosen.index_fill_(0, detail, 1.F);
+        result.growth += growth.numel();
+        if (growth.numel())
+            chosen.index_fill_(0, growth, 1.F);
     }
     if (profile)
         profile->growth_gumbel_ms = clock.split();
     const auto replacement = weighted_gumbel_sample(
         result.growth ? replacement_weights.masked_fill(chosen, 0.F) : replacement_weights,
-        replacement_capacity - result.growth, selection_random,
+        replacement_capacity - std::min(reserve, result.growth), selection_random,
         profile ? &profile->replacement_count_ms : nullptr,
         profile ? &profile->replacement_sort_ms : nullptr);
     if (profile)
@@ -519,6 +535,7 @@ RefinementCounts IgsStrategy::refine(
         retained_opacity.mul(supported_edge).masked_fill(candidate.logical_not(), 0.F);
 
     photara_tensor::Tensor growth_weights;
+    photara_tensor::Tensor detail_scores;
     std::size_t desired_growth = 0;
     if (allow_growth) {
         // On-screen oversize rows are sampled twice as often as the rest.
@@ -530,6 +547,12 @@ RefinementCounts IgsStrategy::refine(
                              .mul(retained_opacity.sqrt())
                              .mul(screen_factor)
                              .masked_fill(growth_mask.logical_not(), 0.F);
+        if (stats.detail_pair.is_valid()) {
+            // The pair already carries visibility and contribution support.
+            // Avoid penalizing thin edges a second time by opacity.
+            const auto pair = retain(stats.detail_pair);
+            detail_scores = pair.square().masked_fill(candidate.logical_not(), 0.F);
+        }
         desired_growth = static_cast<std::size_t>(std::llround(
             static_cast<double>(growth_candidates) *
             static_cast<double>(options.densify_select_fraction)));
@@ -542,11 +565,13 @@ RefinementCounts IgsStrategy::refine(
     const double edge_gpu = phase_gpu();
     // At the cap, replacements would otherwise consume every available slot.
     // Use a quarter of that capacity for gradient-qualified detail during growth.
-    const std::size_t reserved_growth = allow_growth && capacity <= pruned ? capacity / 4 : 0;
+    const std::size_t reserved_growth = allow_growth && capacity <= pruned
+        ? std::max<std::size_t>(detail_scores.is_valid() ? 1 : 0, capacity / 4)
+        : 0;
     IgsSelectionProfile selection_profile;
     const auto selection = select_igs_parents(
         replacement_weights, oversize_scores, growth_weights, pruned, desired_growth, capacity,
-        &random, profile_refine ? &selection_profile : nullptr, reserved_growth);
+        &random, profile_refine ? &selection_profile : nullptr, reserved_growth, detail_scores);
     const auto& split_parents = selection.parents;
     const std::size_t grown = split_parents.numel();
     const double selection_ms = profile_refine ? phase_ms() : 0.0;
@@ -598,7 +623,8 @@ RefinementCounts IgsStrategy::refine(
         " oversized_candidates=", oversized_count, " oversized_selected=", selection.oversized,
         " growth_candidates=", growth_candidates,
         " gradient_threshold=", options.densify_gradient_threshold,
-        " growth_selected=", selection.growth, " grown=", grown, " capacity=", capacity,
+        " growth_selected=", selection.growth, " detail_selected=", selection.detail,
+        " grown=", grown, " capacity=", capacity,
         " growth_cap=", growth_cap, " growing=", allow_growth);
     return {grown, pruned};
 }

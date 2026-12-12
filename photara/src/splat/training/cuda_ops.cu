@@ -1475,6 +1475,38 @@ __global__ void scatter_error_map_kernel(
     scores[index] = best;
 }
 
+// Store the camera center so both rays use the current mean. An optimizer
+// update between observations cannot turn a repeated camera into a new view.
+__global__ void detail_pair_kernel(
+    const float* means, float3 camera, const float* numerator, const float* denominator,
+    float4* peaks, float* pairs, std::size_t count) {
+    const std::size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count)
+        return;
+    const float mass = denominator[i];
+    if (!(mass > 0.F) || !isfinite(mass) || !isfinite(numerator[i]))
+        return;
+    // A sub-pixel contribution gets less influence, even at high contrast.
+    const float score = fminf(numerator[i] / fmaxf(mass, 1.F), 1.F);
+    if (score <= 0.03F)
+        return;
+    const float4 peak = peaks[i];
+    if (peak.w > 0.F && (peak.x != camera.x || peak.y != camera.y || peak.z != camera.z)) {
+        const float* p = means + 3 * i;
+        const float ax = peak.x - p[0], ay = peak.y - p[1], az = peak.z - p[2];
+        const float bx = camera.x - p[0], by = camera.y - p[1], bz = camera.z - p[2];
+        const float aa = ax * ax + ay * ay + az * az;
+        const float bb = bx * bx + by * by + bz * bz;
+        const float ab = ax * bx + ay * by + az * bz;
+        // Exclude both near-duplicate views and rays separated by 90 degrees or more.
+        constexpr float cos_min_angle = 0.9781476F; // 12 degrees
+        if (ab > 0.F && ab <= cos_min_angle * sqrtf(aa * bb))
+            pairs[i] = fmaxf(pairs[i], fminf(score, peak.w));
+    }
+    if (score > peak.w)
+        peaks[i] = make_float4(camera.x, camera.y, camera.z, score);
+}
+
 __global__ void densify_avg_scores_kernel(
     const float* numerator,
     const float* denominator,
@@ -2530,6 +2562,31 @@ photara_tensor::Tensor cuda_backend::scatter_error_map_to_gaussians(
         scores.ptr<float>(), width, height, count);
     check_cuda(cudaGetLastError(), "scatter densify error map");
     return scores;
+}
+
+void cuda_backend::accumulate_detail_pairs(
+    DensificationStats& stats,
+    const photara_tensor::Tensor& means,
+    const std::array<float, 3>& camera_position,
+    const photara_tensor::Tensor& numerator,
+    const photara_tensor::Tensor& denominator) {
+    const auto count = means.numel() / 3;
+    if (!count)
+        return;
+    if (means.numel() != 3 * count || numerator.numel() != count || denominator.numel() != count)
+        throw std::invalid_argument("Cross-view detail requires one score per Gaussian");
+    if (!stats.detail_peak.is_valid()) {
+        stats.detail_peak = photara_tensor::Tensor::zeros({count, std::size_t{4}}, means.device());
+        stats.detail_pair = photara_tensor::Tensor::zeros({count}, means.device());
+    }
+    if (stats.detail_peak.numel() != 4 * count || stats.detail_pair.numel() != count)
+        throw std::invalid_argument("Cross-view observations do not match the current model");
+    detail_pair_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
+        means.ptr<float>(), make_float3(camera_position[0], camera_position[1], camera_position[2]),
+        numerator.ptr<float>(), denominator.ptr<float>(),
+        reinterpret_cast<float4*>(stats.detail_peak.ptr<float>()), stats.detail_pair.ptr<float>(),
+        count);
+    check_cuda(cudaGetLastError(), "accumulate cross-view detail");
 }
 
 photara_tensor::Tensor cuda_backend::densify_avg_scores(

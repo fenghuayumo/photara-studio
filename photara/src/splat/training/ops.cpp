@@ -528,6 +528,20 @@ photara_tensor::Tensor densify_avg_scores(
     throw std::runtime_error("densify_avg_scores: this operation requires the CUDA backend");
 }
 
+void accumulate_detail_pairs(
+    DensificationStats& stats,
+    const photara_tensor::Tensor& means,
+    const std::array<float, 3>& camera_position,
+    const photara_tensor::Tensor& numerator,
+    const photara_tensor::Tensor& denominator) {
+#if defined(PHOTARA_HAS_CUDA_SPLAT)
+    if (means.device() == photara_tensor::Device::CUDA)
+        return cuda_backend::accumulate_detail_pairs(
+            stats, means, camera_position, numerator, denominator);
+#endif
+    throw std::runtime_error("Cross-view detail requires CUDA");
+}
+
 photara_tensor::Tensor densify_oversize_weights(
     const photara_tensor::Tensor& scores,
     const photara_tensor::Tensor& screens,

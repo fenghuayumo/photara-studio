@@ -49,6 +49,9 @@ struct DensificationStats {
     photara_tensor::Tensor image_error;
     // Optional temporary growth ceiling; never used to prune existing rows.
     std::size_t growth_cap{};
+    // Optional per-window strongest observation (camera xyz, score) and best supported pair.
+    photara_tensor::Tensor detail_peak;
+    photara_tensor::Tensor detail_pair;
 };
 
 struct AdcPlusPruneResult {
@@ -267,6 +270,13 @@ photara_tensor::Tensor scatter_error_map_to_gaussians(
     const float* mean2d,
     const photara_tensor::Tensor& radii,
     const photara_tensor::Tensor& visibility);
+
+void accumulate_detail_pairs(
+    DensificationStats& stats,
+    const photara_tensor::Tensor& means,
+    const std::array<float, 3>& camera_position,
+    const photara_tensor::Tensor& numerator,
+    const photara_tensor::Tensor& denominator);
 
 photara_tensor::Tensor densify_oversize_weights(
     const photara_tensor::Tensor& scores,
