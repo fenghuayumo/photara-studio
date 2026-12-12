@@ -262,12 +262,13 @@ IgsSelection select_igs_parents(
     PhaseClock clock;
     clock.start();
     const std::size_t replacement_capacity = std::min(replacement_slots, capacity);
-    // Use free growth and at most the reserved part of recycling. At the cap
-    // a detail pick consumes one reservation, never an extra model row.
+    // Share the growth quota only when it would already fill the model.
+    // At the cap a detail pick consumes a reservation, never an extra row.
     const auto reserve = std::min(replacement_capacity, reserved_growth_slots);
     const auto free_slots = capacity - replacement_capacity;
     const auto growth_budget = std::min(desired_growth, free_slots + reserve);
-    if (detail_scores.is_valid() && (free_slots || reserve)) {
+    const bool extra_detail = detail_scores.is_valid() && free_slots > desired_growth;
+    if (detail_scores.is_valid() && !extra_detail && (free_slots || reserve)) {
         const auto requested = std::max<std::size_t>(1, growth_budget / 8);
         const auto detail = weighted_gumbel_sample(
             detail_scores, requested, selection_random);
@@ -324,6 +325,21 @@ IgsSelection select_igs_parents(
         if (growth.numel()) {
             chosen.index_fill_(0, growth, 1.F);
             result.growth += growth.numel();
+            remaining -= growth.numel();
+        }
+    }
+    if (extra_detail && remaining) {
+        // Allocate up to 0.5% of retained rows per refinement independently of
+        // the gradient count. Keep the regular sampler's RNG stream intact.
+        const auto limit = std::max<std::size_t>(1, replacement_weights.numel() / 200);
+        auto seed_source = selection_random;
+        std::mt19937 detail_random(seed_source());
+        const auto detail = weighted_gumbel_sample(
+            detail_scores.masked_fill(chosen, 0.F), std::min(remaining, limit), detail_random);
+        result.detail = detail.numel();
+        if (result.detail) {
+            chosen.index_fill_(0, detail, 1.F);
+            result.growth += result.detail;
         }
     }
     if (profile)

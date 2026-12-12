@@ -236,6 +236,37 @@ void cross_view_detail_budget_correctness() {
     const auto ids = Tensor::arange(0.F, 10.F, 1.F, cuda);
     const auto growth = ids.lt(8.F).to(photara_tensor::DataType::Float32);
     const auto detail = ids.eq(9.F).to(photara_tensor::DataType::Float32);
+    const auto extra = select_igs_parents(growth, {}, growth, 0, 8, 9, nullptr, nullptr, 0, detail);
+    require(extra.detail == 1 && extra.growth == 9 &&
+                extra.parents.to_vector_int() == std::vector<int>({0, 1, 2, 3, 4, 5, 6, 7, 9}),
+            "Spare capacity should add detail without displacing gradient picks");
+    const auto over = select_igs_parents(
+        growth, ids.eq(8.F).to(photara_tensor::DataType::Float32), growth, 0, 8, 9,
+        nullptr, nullptr, 0, detail);
+    require(over.detail == 0 && over.oversized == 1 && over.growth == 8 && over.parents.numel() == 9,
+            "Oversize splits must be counted before allocating spare capacity");
+    const auto duplicate = select_igs_parents(
+        growth, {}, growth, 0, 8, 10, nullptr, nullptr, 0, growth);
+    require(duplicate.detail == 0 && duplicate.parents.numel() == 8,
+            "Extra detail cannot split the same parent twice");
+    std::mt19937 ordinary_rng(42), detail_rng(42);
+    const auto ordinary = select_igs_parents(growth, {}, growth, 1, 3, 9, &ordinary_rng);
+    const auto enriched = select_igs_parents(
+        growth, {}, growth, 1, 3, 9, &detail_rng, nullptr, 0, detail);
+    auto expected = ordinary.parents.to_vector_int();
+    expected.push_back(9);
+    require(enriched.parents.to_vector_int() == expected && ordinary_rng == detail_rng,
+            "Extra detail must preserve ordinary parent selection and its random stream");
+    const auto many = Tensor::full({800}, 1.F, cuda);
+    const auto independent = select_igs_parents(
+        many, {}, {}, 0, 0, 800, nullptr, nullptr, 0, many);
+    require(independent.detail == 4 && independent.parents.numel() == 4,
+            "A zero-gradient round must bound extra detail by the retained population");
+    const auto limited = select_igs_parents(
+        many, {}, many, 2, 3, 7, nullptr, nullptr, 0, many);
+    require(limited.detail == 2 && limited.replacement == 2 && limited.growth == 5 &&
+                limited.parents.numel() == 7,
+            "Only capacity left after replacement and ordinary growth is available for detail");
     const auto selected = select_igs_parents(growth, {}, growth, 0, 8, 8, nullptr, nullptr, 0, detail);
     const auto rows = selected.parents.to_vector_int();
     require(selected.growth == 8 && std::count(rows.begin(), rows.end(), 9) == 1,
