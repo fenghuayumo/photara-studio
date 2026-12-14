@@ -1447,6 +1447,42 @@ __global__ void mae_error_map_kernel(
     error[pix] = mae * valid;
 }
 
+// Project the residual difference onto the actual RGB edge. A constant exposure
+// offset, a flat target or an already reproduced edge contributes nothing.
+__global__ void edge_error_map_kernel(
+    const float* prediction, const float* target, const float* mask,
+    float* error, int width, int height) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int n = width * height;
+    if (i >= n)
+        return;
+    const int x = i % width;
+    float best = 0.F;
+    const int offsets[4]{-1, 1, -width, width};
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        const int j = i + offsets[k];
+        if (j < 0 || j >= n || (k == 0 && x == 0) || (k == 1 && x == width - 1))
+            continue;
+        const float valid = mask ? fminf(mask[i], mask[j]) : 1.F;
+        if (!(valid > 0.F))
+            continue;
+        float energy = 0.F, missing = 0.F;
+#pragma unroll
+        for (int c = 0; c < 3; ++c) {
+            const float gt = target[i + c * n] - target[j + c * n];
+            const float pred = prediction[i + c * n] - prediction[j + c * n];
+            energy += gt * gt;
+            missing += gt * (gt - pred);
+        }
+        // Soft knee at two percent contrast. Avoid dividing by a weak edge.
+        const float score = missing / (sqrtf(3.F * energy) + 3.F * 0.02F);
+        if (isfinite(score))
+            best = fmaxf(best, valid * fminf(1.F, 4.F * score));
+    }
+    error[i] = best;
+}
+
 __global__ void scatter_error_map_kernel(
     const float* error,
     const float* mean2d,
@@ -1581,11 +1617,15 @@ __device__ bool detail_anchor(
 __global__ void detail_pair_kernel(
     const float* means, float3 camera, const float* numerator, const float* denominator,
     float4* peaks, float* pairs, std::size_t count, DetailProjection view,
-    float4* anchors, float* axes) {
+    float4* anchors, float* axes, float* max_mass) {
     const std::size_t i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count)
         return;
     const float mass = denominator[i];
+    // Independent of edge strength. A faint, broad surface can carry
+    // substantial total image weight, even in a perfectly fitted region.
+    if (max_mass && mass > max_mass[i])
+        max_mass[i] = mass;
     if (!(mass > 0.F) || !isfinite(mass) || !isfinite(numerator[i]))
         return;
     float score = fminf(numerator[i] / fmaxf(mass, 1.F), 1.F);
@@ -2694,23 +2734,54 @@ photara_tensor::Tensor cuda_backend::scatter_error_map_to_gaussians(
     return scores;
 }
 
+photara_tensor::Tensor cuda_backend::compute_edge_error_map(
+    const photara_tensor::Tensor& prediction, const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask, const bool mask_enabled) {
+    const auto valid = [](const photara_tensor::Tensor& t) {
+        return t.is_valid() && t.device() == photara_tensor::Device::CUDA &&
+               t.dtype() == photara_tensor::DataType::Float32 && t.is_contiguous();
+    };
+    if (!valid(prediction) || !valid(target) || prediction.ndim() != 3 ||
+        prediction.shape()[0] != 3 || prediction.shape() != target.shape() ||
+        prediction.numel() > INT_MAX ||
+        (mask_enabled && (!valid(mask) || mask.numel() != prediction.numel() / 3)))
+        throw std::invalid_argument("Edge scoring requires matching CUDA RGB images and a valid mask");
+    const auto height = prediction.shape()[1], width = prediction.shape()[2];
+    auto map = photara_tensor::Tensor::empty({height, width}, prediction.device());
+    if (map.numel()) {
+        edge_error_map_kernel<<<(map.numel() + k_threads - 1) / k_threads, k_threads>>>(
+            prediction.ptr<float>(), target.ptr<float>(), mask_enabled ? mask.ptr<float>() : nullptr,
+            map.ptr<float>(), static_cast<int>(width), static_cast<int>(height));
+        check_cuda(cudaGetLastError(), "compute active exchange edge error");
+    }
+    return map;
+}
+
 void cuda_backend::accumulate_detail_pairs(
     DensificationStats& stats,
     const photara_tensor::Tensor& means,
     const std::array<float, 3>& camera_position,
     const photara_tensor::Tensor& numerator,
     const photara_tensor::Tensor& denominator,
-    const DetailFootprint* footprint) {
+    const DetailFootprint* footprint,
+    const bool for_exchange) {
     const auto count = means.numel() / 3;
     if (!count)
         return;
     if (means.numel() != 3 * count || numerator.numel() != count || denominator.numel() != count)
         throw std::invalid_argument("Cross-view detail requires one score per Gaussian");
-    if (!stats.detail_peak.is_valid()) {
-        stats.detail_peak = photara_tensor::Tensor::zeros({count, std::size_t{4}}, means.device());
-        stats.detail_pair = photara_tensor::Tensor::zeros({count}, means.device());
+    auto& peak = for_exchange ? stats.exchange_peak : stats.detail_peak;
+    auto& pair = for_exchange ? stats.exchange_pair : stats.detail_pair;
+    if (for_exchange && footprint)
+        throw std::invalid_argument("Exchange observations do not change split axes");
+    if (!peak.is_valid()) {
+        peak = photara_tensor::Tensor::zeros({count, std::size_t{4}}, means.device());
+        pair = photara_tensor::Tensor::zeros({count}, means.device());
+        if (for_exchange)
+            stats.exchange_mass = photara_tensor::Tensor::zeros({count}, means.device());
     }
-    if (stats.detail_peak.numel() != 4 * count || stats.detail_pair.numel() != count ||
+    if (peak.numel() != 4 * count || pair.numel() != count ||
+        (for_exchange && stats.exchange_mass.numel() != count) ||
         stats.detail_anchor.is_valid() != stats.detail_axis.is_valid() ||
         (stats.detail_anchor.is_valid() &&
          (stats.detail_anchor.numel() != 4 * count || stats.detail_axis.numel() != count)))
@@ -2752,10 +2823,11 @@ void cuda_backend::accumulate_detail_pairs(
     detail_pair_kernel<<<(count + k_threads - 1) / k_threads, k_threads>>>(
         means.ptr<float>(), make_float3(camera_position[0], camera_position[1], camera_position[2]),
         numerator.ptr<float>(), denominator.ptr<float>(),
-        reinterpret_cast<float4*>(stats.detail_peak.ptr<float>()), stats.detail_pair.ptr<float>(),
-        count, view, stats.detail_anchor.is_valid()
+        reinterpret_cast<float4*>(peak.ptr<float>()), pair.ptr<float>(),
+        count, view, !for_exchange && stats.detail_anchor.is_valid()
                          ? reinterpret_cast<float4*>(stats.detail_anchor.ptr<float>()) : nullptr,
-        stats.detail_axis.is_valid() ? stats.detail_axis.ptr<float>() : nullptr);
+        !for_exchange && stats.detail_axis.is_valid() ? stats.detail_axis.ptr<float>() : nullptr,
+        for_exchange ? stats.exchange_mass.ptr<float>() : nullptr);
     check_cuda(cudaGetLastError(), "accumulate cross-view detail");
 }
 

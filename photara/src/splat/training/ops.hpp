@@ -56,6 +56,15 @@ struct DensificationStats {
     photara_tensor::Tensor detail_anchor;
     // One-based axis for the best pair. Zero keeps the longest-axis split.
     photara_tensor::Tensor detail_axis;
+    // Photara at capacity: visible contribution in this window and the
+    // number of consecutive weak windows for each surviving Gaussian.
+    photara_tensor::Tensor contribution_peak;
+    photara_tensor::Tensor weak_windows;
+    // Separate edge evidence for active exchange. Never used by ordinary splits.
+    photara_tensor::Tensor exchange_peak;
+    photara_tensor::Tensor exchange_pair;
+    // Maximum sum of alpha*T over an entire sampled image, in pixel units.
+    photara_tensor::Tensor exchange_mass;
 };
 
 struct AdcPlusPruneResult {
@@ -263,6 +272,13 @@ photara_tensor::Tensor compute_ssim_cs_error_map(
     bool mask_enabled,
     float power = 1.F);
 
+// Target edge strength weighted by the unresolved local contrast, shape [H,W].
+photara_tensor::Tensor compute_edge_error_map(
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
+    bool mask_enabled);
+
 // Per-view Avg reduction: sum(error*alpha*T) / sum(alpha*T).
 photara_tensor::Tensor densify_avg_scores(
     const photara_tensor::Tensor& numerator,
@@ -290,7 +306,8 @@ void accumulate_detail_pairs(
     const std::array<float, 3>& camera_position,
     const photara_tensor::Tensor& numerator,
     const photara_tensor::Tensor& denominator,
-    const DetailFootprint* footprint = nullptr);
+    const DetailFootprint* footprint = nullptr,
+    bool for_exchange = false);
 
 photara_tensor::Tensor densify_oversize_weights(
     const photara_tensor::Tensor& scores,

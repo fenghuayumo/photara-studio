@@ -55,6 +55,9 @@ struct RasterizeOptions {
     bool record_detail_pixels{false};
     // CUDA backward can omit the screen-gradient reduction after refinement stops.
     bool record_refine_weight{true};
+    // Optional CUDA 3DGS [N] accumulator. Backward takes max(alpha * T)
+    // in place across views until the caller starts a new window.
+    photara_tensor::Tensor contribution_peak;
 };
 
 template <typename RenderOptions>

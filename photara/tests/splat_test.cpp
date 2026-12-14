@@ -3528,8 +3528,20 @@ void test_compact_pixel_snapshots() {
             const auto b = rasterizer.backward(model, compact, gc, ga, gd, gn);
             options.record_backward_state = true;
             options.record_refine_weight = false;
+            options.contribution_peak = photara_tensor::Tensor::zeros(
+                {count}, photara_tensor::Device::CUDA);
             const auto fine_tune = rasterizer.forward(model, camera, options);
             const auto c = rasterizer.backward(model, fine_tune, gc, ga, gd, gn);
+            const auto peaks = options.contribution_peak.to_vector();
+            if (opacity == 12.F)
+                require(peaks.front() > 0.8F && peaks.back() == 0.F,
+                        "Contribution must exclude the occluded tail");
+            if (opacity == -2.F)
+                require(peaks[0] > 0.1F && peaks[0] < 0.12F && peaks[1] < peaks[0] && peaks[1] > 0.F,
+                        "Contribution must include front-to-back transmittance");
+            if (opacity == -20.F)
+                require(std::all_of(peaks.begin(), peaks.end(), [](float p) { return p == 0.F; }),
+                        "An empty render recorded contribution");
             require(b.refine_weight.is_valid() && !c.refine_weight.is_valid(),
                     "CUDA backward must omit refinement weights when requested");
             float max_relative_delta = 0.F;
@@ -6699,6 +6711,98 @@ void test_densify_photara_refinement_decisions() {
     options.refine_stop_iter = 200;
     options.refine_every = 100;
 
+    if (gpu == photara_tensor::Device::CUDA) {
+        auto active = options;
+        active.refine_stop_iter = 1200;
+        active.grow_stop_iter = 1000;
+        active.densification_cap = 8;
+        active.densify_select_fraction = 1.F;
+        active.opacity_decay = active.scale_decay = 0.F;
+        auto harness = make_refine_harness(build_model(
+            {-4.F, -4.F, -4.F, -4.F, -4.F, -4.F, 1.F, 2.F}, indexed_means(8)));
+        harness.means.first = Tensor::full({8, 3}, 1.F, gpu);
+        auto stats = detail::make_densification_stats(8, gpu);
+        std::mt19937 random(42);
+        const auto window = [&](unsigned step, float donor_support) {
+            stats.count = Tensor::full({8}, 10.F, gpu);
+            stats.max_screen_radius = Tensor::full({8}, 0.01F, gpu);
+            stats.contribution_peak = Tensor::from_vector(
+                std::vector<float>{0.008F, 0.004F, 0.F, 0.05F, 0.009F, 0.01F, 0.5F, 0.6F}, {8}, gpu);
+            stats.view_support = Tensor::from_vector(
+                std::vector<float>{2.F, 1.F, 2.F, 2.F, 2.F, 2.F, 2.F, donor_support}, {8}, gpu);
+            // Row 6 has much higher gradient, but only a faint paired edge.
+            stats.gradient = Tensor::from_vector(
+                std::vector<float>{0.F, 0.F, 0.F, 0.F, 0.01F, 0.F, 1.F, 0.02F}, {8}, gpu);
+            stats.exchange_pair = Tensor::from_vector(
+                std::vector<float>{0, 0, 0, 0, 0, 0, 0.05F, step == 300 ? 0.F : 0.2F}, {8}, gpu);
+            stats.exchange_mass = Tensor::from_vector(
+                std::vector<float>{0.04F, 0.01F, 0.F, 1.F, 0.5F, 0.2F, 2.F, 4.F}, {8}, gpu);
+            return densification::refine_gaussians(harness.model, stats, step, 1.F,
+                photara::mvs::Vec3f::Zero(), active, random, harness.states());
+        };
+        require(window(100, 2.F).pruned == 0 && window(200, 2.F).pruned == 0,
+                "An immature contribution history triggered exchange");
+        require(window(300, 2.F).pruned == 0 && harness.model.size() == 8,
+                "Exchange fell back to gradients without a matching target edge");
+        require(stats.weak_windows.to_vector() == std::vector<float>{3, 0, 0, 0, 0, 3, 0, 0},
+                "Exchange failed to protect single-view, unseen, strong or high-gradient rows");
+        require(window(400, 1.F).pruned == 0, "Exchange pruned without a supported parent");
+        const auto counts = window(500, 2.F);
+        const auto means = harness.model.means.to_vector();
+        require(counts.pruned == 1 && counts.grown == 1 && harness.model.size() == 8 &&
+                    means[0] == 1.F && means[15] == 6.F && means[18] > 6.9F && means[21] > 6.9F,
+                "Full-cap exchange did not match the weakest row to its eligible parent");
+        require(stats.weak_windows.to_vector() == std::vector<float>{0, 0, 0, 0, 5, 0, 0, 0} &&
+                    !stats.contribution_peak.is_valid() && !stats.exchange_pair.is_valid() &&
+                    !stats.exchange_mass.is_valid(),
+                "Exchange lost survivor history or inherited evidence across a split");
+        const auto moments = harness.means.first.to_vector();
+        require(moments[15] == 1.F && moments[18] == 0.F && moments[21] == 0.F,
+                "Exchange did not preserve unrelated Adam rows or clear both split halves");
+        active.dense_recycle_fraction = 0.F;
+        require(window(600, 2.F).pruned == 0 && !stats.weak_windows.is_valid(),
+                "An empty recycling budget retained stale exchange evidence");
+        active.dense_recycle_fraction = options.dense_recycle_fraction;
+        stats.weak_windows = Tensor::full({8}, 3.F, gpu);
+        require(window(1000, 2.F).pruned == 0 && !stats.weak_windows.is_valid(),
+                "Exchange continued past growth stop");
+
+        // Ordinary recycling frees row 0. A cross-view reservation uses row 7.
+        // Only a second slot may trade weak row 1 for a split of row 6.
+        // Even weaker row 3 carries a supported edge. Row 2 is faint but
+        // covers more than one pixel. Both must survive.
+        for (const bool spare : {false, true}) {
+            active.dense_recycle_fraction = spare ? 0.25F : 0.125F;
+            auto combined = make_refine_harness(build_model(
+                {-10.F, -4.F, -4.F, -4.F, 1.F, 1.F, 1.F, 2.F}, indexed_means(8)));
+            auto history = detail::make_densification_stats(8, gpu);
+            history.count = Tensor::full({8}, 10.F, gpu);
+            history.view_support = Tensor::full({8}, 2.F, gpu);
+            history.weak_windows = Tensor::full({8}, 2.F, gpu);
+            history.contribution_peak = Tensor::from_vector(
+                std::vector<float>{0.F, 0.006F, 0.005F, 0.005F, 0.2F, 0.3F, 0.4F, 0.5F}, {8}, gpu);
+            history.exchange_mass = Tensor::from_vector(
+                std::vector<float>{0.F, 0.04F, 1.5F, 0.02F, 1.F, 1.F, 2.F, 2.F}, {8}, gpu);
+            history.gradient = Tensor::from_vector(
+                std::vector<float>{0.F, 0.F, 0.F, 0.F, 0.F, 0.F, 0.02F, 0.02F}, {8}, gpu);
+            history.detail_pair = Tensor::from_vector(
+                std::vector<float>{0.F, 0.F, 0.F, 0.F, 0.F, 0.F, 0.F, 1.F}, {8}, gpu);
+            history.exchange_pair = Tensor::from_vector(
+                std::vector<float>{0, 0, 0, 0.05F, 0, 0, 0.2F, 1.F}, {8}, gpu);
+            const auto result = densification::refine_gaussians(combined.model, history, 300, 1.F,
+                photara::mvs::Vec3f::Zero(), active, random, combined.states());
+            const auto positions = combined.model.means.to_vector();
+            require(result.grown == (spare ? 2 : 1) && result.pruned == result.grown &&
+                        combined.model.size() == 8 && positions[0] == (spare ? 2.F : 1.F) &&
+                        std::abs(positions[18] - (spare ? 6.F : 7.F)) < 0.1F &&
+                        std::abs(positions[21] - 7.F) < 0.1F,
+                    "Exchange overspent the recycling budget or reused a detail parent");
+            require(history.weak_windows.to_vector() ==
+                        (spare ? std::vector<float>{0, 0, 0, 0, 0, 0, 0, 0}
+                               : std::vector<float>{3, 0, 0, 0, 0, 0, 0, 0}),
+                    "Ordinary pruning and exchange remapped the contribution history incorrectly");
+        }
+    }
     {
         // Row 5 sits outside the 100x scene bound, rows 0..2 are below the
         // opacity floor. The recycle budget is ceil(8 * 0.25) = 2 slots, one

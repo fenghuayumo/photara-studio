@@ -185,6 +185,12 @@ photara_tensor::Tensor compute_ssim_cs_error_map(
     const bool mask_enabled,
     const float power);
 
+photara_tensor::Tensor compute_edge_error_map(
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
+    bool mask_enabled);
+
 photara_tensor::Tensor scatter_error_map_to_gaussians(
     const photara_tensor::Tensor& error_hw,
     const float* mean2d,
@@ -201,7 +207,8 @@ void accumulate_detail_pairs(
     const std::array<float, 3>& camera_position,
     const photara_tensor::Tensor& numerator,
     const photara_tensor::Tensor& denominator,
-    const DetailFootprint* footprint);
+    const DetailFootprint* footprint,
+    bool for_exchange);
 
 photara_tensor::Tensor densify_oversize_weights(
     const photara_tensor::Tensor& scores,

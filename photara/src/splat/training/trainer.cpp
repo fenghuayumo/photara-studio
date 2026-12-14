@@ -1463,6 +1463,20 @@ GaussianModel Trainer::train_impl(
         // Keep Brush's per-pixel gradient evidence throughout replacement.
         // Only the final fixed-topology phase can omit this reduction.
         raster_options.record_refine_weight = !refinement_finished;
+        // At capacity, Photara can trade a persistently weak row for a
+        // cross-view edge split. Only CUDA 3DGS collects the pixel evidence.
+        if (collect_stats && photara_strategy && !vulkan_backend &&
+            model.render_method == RenderMethod::gaussian_3dgs && iteration < growth_end &&
+            model.size() == options_.densification_cap && options_.dense_recycle_fraction > 0.F &&
+            options_.densify_select_fraction > 0.F && options_.densify_gradient_threshold > 0.F) {
+            auto& peak = densification_stats.contribution_peak;
+            if (!peak.is_valid())
+                peak = photara_tensor::Tensor::zeros({model.size()}, model.means.device());
+            raster_options.contribution_peak = peak;
+        }
+        // Keep exchange samples disjoint from the optional footprint pass.
+        // Both reuse the rasterizer's alpha*T scatter, with different maps.
+        const bool sample_exchange = raster_options.contribution_peak.is_valid() && iteration % 4 == 2;
         const bool sample_detail = collect_stats && options_.cross_view_detail &&
             !vulkan_backend && photara_strategy &&
             iteration >= growth_end - growth_end / 4 && iteration < growth_end && iteration % 4 == 0;
@@ -1768,7 +1782,11 @@ GaussianModel Trainer::train_impl(
             cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_loss);
             cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_sample_backward);
         }
-        if ((needs_emc_map || sample_detail) && !densify_map.is_valid()) {
+        if (sample_exchange) {
+            densify_map = detail::compute_edge_error_map(
+                loss_render.color, target.rgb, target.mask,
+                target.has_mask && (options_.use_mask || target.mask_is_validity));
+        } else if ((needs_emc_map || sample_detail) && !densify_map.is_valid()) {
             const bool mask_enabled =
                 target.has_mask && (options_.use_mask || target.mask_is_validity);
             densify_map = detail::compute_ssim_cs_error_map(
@@ -1810,6 +1828,7 @@ GaussianModel Trainer::train_impl(
         photara_tensor::Tensor reference_combined_gradient;
         if (reference && options_.popspa_reference_weight > 0.F) {
             auto reference_options = raster_options;
+            reference_options.contribution_peak = {};
             reference_options.active_sh_degree = reference->sh_degree;
             reference_options.record_backward_state = false;
             reference_options.require_depth = false;
@@ -1906,6 +1925,7 @@ GaussianModel Trainer::train_impl(
             // Geometry is unchanged: CUDA consumes the primary context and
             // refreshes color snapshots; Vulkan reuses its backend draw list.
             RasterizeOptions normal_options = raster_options;
+            normal_options.contribution_peak = {};
             normal_options.colors_precomp =
                 detail::normal_features_to_normals(model.normal_features);
             normal_options.require_depth = true;
@@ -1950,7 +1970,11 @@ GaussianModel Trainer::train_impl(
                     options_.scale_modifier);
             }
             const bool emc = options_.densification_strategy == DensificationStrategy::emc;
-            if (sample_detail && gradients.densify_weight.is_valid()) {
+            if (sample_exchange && gradients.densify_weight.is_valid()) {
+                detail::accumulate_detail_pairs(
+                    densification_stats, model.means, target.camera.position,
+                    gradients.densify_weight, gradients.densify_weight_den, nullptr, true);
+            } else if (sample_detail && gradients.densify_weight.is_valid()) {
                 const detail::DetailFootprint footprint{
                     model, target, loss_render.color, gradients.detail_pixels,
                     raster_options.rasterization.pixel_center_offset, raster_options.scale_modifier};
@@ -2129,6 +2153,7 @@ GaussianModel Trainer::train_impl(
                         ? view_indices.size()
                         : std::min(view_indices.size(), std::size_t(options_.speedy_score_views));
                 auto score_options = raster_options;
+                score_options.contribution_peak = {};
                 score_options.background = {0.F, 0.F, 0.F};
                 for (std::size_t v = 0; v < views; ++v) {
                     // Evenly spaced deterministic training-only cameras. A
@@ -2174,7 +2199,10 @@ GaussianModel Trainer::train_impl(
                           &densification_stats.geometry_gradient, &densification_stats.first_view,
                           &densification_stats.view_support, &densification_stats.image_error,
                           &densification_stats.detail_peak, &densification_stats.detail_pair,
-                          &densification_stats.detail_anchor, &densification_stats.detail_axis})
+                          &densification_stats.detail_anchor, &densification_stats.detail_axis,
+                          &densification_stats.contribution_peak, &densification_stats.weak_windows,
+                          &densification_stats.exchange_peak, &densification_stats.exchange_pair,
+                          &densification_stats.exchange_mass})
                         if (stat->is_valid())
                             *stat = stat->index_select(0, keep_indices);
                 }

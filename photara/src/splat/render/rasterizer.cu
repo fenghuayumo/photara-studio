@@ -518,6 +518,12 @@ ModelGradients CudaRasterizer::backward(
     if (densify_map.is_valid() && densify_map.numel() != 0)
         require_cuda_float_contiguous(densify_map, "densify_map");
     const auto count = model.size();
+    auto contribution_peak = context.options.contribution_peak;
+    if (contribution_peak.is_valid()) {
+        require_cuda_float_contiguous(contribution_peak, "contribution_peak");
+        if (contribution_peak.numel() != count || model.render_method != RenderMethod::gaussian_3dgs)
+            throw std::invalid_argument("contribution_peak requires one value per 3DGS Gaussian");
+    }
 
     ModelGradients gradients;
     if (sh_adam && (context.colors_precomp.is_valid() || context.forward.instance_count <= 0 ||
@@ -679,6 +685,8 @@ ModelGradients CudaRasterizer::backward(
         grads.scales = fuse_structure ? nullptr : grad_scales.ptr<float>();
         grads.rotations = fuse_structure ? nullptr : grad_quaternions.ptr<float>();
         grads.refine_weight = refine_weight.is_valid() ? refine_weight.ptr<float>() : nullptr;
+        if (contribution_peak.is_valid())
+            grads.contribution_peak = contribution_peak.ptr<float>();
         grads.densify_weight = scatter_densify ? densify_weight.ptr<float>() : nullptr;
         grads.densify_weight_den = scatter_densify ? densify_weight_den.ptr<float>() : nullptr;
         if (gradients.detail_pixels.is_valid())

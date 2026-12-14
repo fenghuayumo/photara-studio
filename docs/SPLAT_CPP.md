@@ -277,6 +277,23 @@ sampling also weights by the square root of opacity, so a translucent feature
 can still grow. The union is never truncated in storage-index order. Logs
 distinguish `oversized_candidates` from the actual `oversized_selected` count.
 
+At the point cap, CUDA 3DGS also uses the remaining recycling and growth
+budgets to exchange persistently weak Gaussians for missing edges. This runs
+automatically during Photara growth. Each of three consecutive refinement
+windows must show support from two views, low opacity, weak screen gradients
+and low peak pixel contribution. Every fourth step, the trainer also sums
+`alpha * transmittance` over each Gaussian's visible pixels. A total of one
+fully covered pixel or more in any sampled view protects that Gaussian
+from exchange. Missing observations break the streak.
+
+An extra split requires a gradient-qualified parent with unresolved RGB
+contrast on a target edge in two views separated by 12 to under 90 degrees.
+The weaker observation weights the parent's growth score. The trainer pairs
+each extra split with one removal, keeping the model at its cap. Each window
+can exchange up to 0.1% of the model (at least one if the budgets allow)
+and at most 2% of eligible parents rounded up. The refinement log records
+`edge_candidates` and `exchanged`. Ordinary pruning keeps its existing rules.
+
 Photara collects Brush-style `refine_weight` throughout growth and
 replacement. The 3DGS backward pass accumulates the magnitude of each
 pixel's resolution-scaled screen gradient before different directions

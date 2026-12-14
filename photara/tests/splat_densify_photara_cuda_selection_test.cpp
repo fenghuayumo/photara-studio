@@ -240,6 +240,45 @@ void cross_view_detail_observation_correctness() {
             "Expected the weaker supported residual and no occluded or tiny contributions");
 }
 
+void exchange_edge_evidence_correctness() {
+    using namespace photara::splat::detail;
+    // A missing red step. The end of one row must never wrap to the next.
+    std::vector<float> pixels(3 * 8, 0.F);
+    pixels[2] = pixels[3] = pixels[6] = pixels[7] = 0.5F;
+    const auto target = Tensor::from_vector(pixels, {3, 2, 4}, cuda);
+    const auto flat = Tensor::zeros_like(target);
+    const auto edge = compute_edge_error_map(flat, target, {}, false);
+    const auto scores = edge.to_vector();
+    require(scores[0] == 0 && scores[1] > 0 && scores[2] == scores[1] &&
+                scores[3] == 0 && scores[4] == 0 && scores[7] == 0,
+            "Missing target edge was lost or wrapped across the image boundary");
+    const auto mask = Tensor::from_vector(std::vector<float>{1, 1, 0, 0, 1, 1, 0, 0}, {2, 4}, cuda);
+    require(!compute_edge_error_map(target, flat, {}, false).count_nonzero() &&
+                !compute_edge_error_map(target.add(.25F), target, {}, false).count_nonzero() &&
+                !compute_edge_error_map(flat, target, mask, true).count_nonzero(),
+            "Predicted edges, exposure offsets or invalid neighbors created exchange demand");
+
+    DensificationStats stats;
+    const auto means = Tensor::zeros({1, 3}, cuda);
+    const auto mass = Tensor::full({1}, 2.F, cuda);
+    const auto error = Tensor::full({1}, scores[1], cuda);
+    const auto observe = [&](float x, float scale) {
+        accumulate_detail_pairs(stats, means, {x, 0.F, 1.F}, error.mul(scale), mass, nullptr, true);
+    };
+    observe(0.F, 1.F);
+    observe(.01F, 1.F);
+    require(!stats.exchange_pair.count_nonzero(), "Nearby views confirmed an exchange edge");
+    observe(.5F, .5F);
+    accumulate_detail_pairs(stats, means, {1.F, 0.F, 1.F}, Tensor::zeros_like(error),
+                            mass.mul(3.F), nullptr, true);
+    observe(.01F, .25F);
+    require(stats.exchange_mass.to_vector()[0] == 6.F,
+            "A broad surface with zero edge error lost its maximum visible weight");
+    require(std::abs(stats.exchange_pair.to_vector()[0] - .25F * scores[1]) < 1e-6F &&
+                !stats.detail_peak.is_valid() && !stats.detail_pair.is_valid(),
+            "Exchange must use the weaker supported observation without changing ordinary splits");
+}
+
 void cross_view_footprint_correctness() {
     using namespace photara::splat;
     using namespace photara::splat::detail;
@@ -361,6 +400,7 @@ void cross_view_detail_budget_correctness() {
 
 void correctness() {
     cross_view_detail_observation_correctness();
+    exchange_edge_evidence_correctness();
     cross_view_footprint_correctness();
     cross_view_detail_budget_correctness();
     capped_growth_reserve_correctness();

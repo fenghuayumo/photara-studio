@@ -78,7 +78,8 @@ void blend_bucket_backward(bool need_depth, const uint2* tile_range, const unsig
                            const ws::PixelState pst, const float* dL_color, const float* dL_median,
                            const float* dL_alpha, const float* dL_normal, ws::GradState gs,
                            float* dL_colors, float* refine_weight, const float* densify_map,
-                           float* densify_weight, float* densify_weight_den, unsigned long long* detail_pixels, int buckets);
+                           float* densify_weight, float* densify_weight_den, unsigned long long* detail_pixels,
+                           float* contribution_peak, int buckets);
 
 void gaussian_backward(bool has_sh, bool has_cov, int count, int sh_degree, int sh_bases,
                        const float* means, const float* sh, const float* opacities,

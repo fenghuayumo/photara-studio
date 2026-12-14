@@ -241,6 +241,104 @@ photara_tensor::Tensor weighted_gumbel_sample(
     return photara_tensor::Tensor::from_vector(indices, {count}, weights.device());
 }
 
+struct ExchangeEvidence {
+    photara_tensor::Tensor peak, views, opacity, gradient, growth_weights, detail_scores, edge_pair;
+    photara_tensor::Tensor max_mass;
+};
+
+// All inputs are in the order left by ordinary pruning. Keep the selected
+// parents out of both pools, then compact once more only if a swap is possible.
+std::size_t exchange_weak_rows(
+    const ExchangeEvidence& evidence,
+    float gradient_threshold,
+    std::size_t budget,
+    std::mt19937 random,
+    photara_tensor::Tensor& weak_windows,
+    photara_tensor::Tensor& keep_indices,
+    photara_tensor::Tensor& screen,
+    std::size_t& edge_candidates,
+    DensifyPhotaraSelection& selection) {
+    using photara_tensor::Tensor;
+    constexpr float weak_peak = 0.02F;
+    constexpr float surface_opacity = 0.1F;
+    constexpr float required_windows = 3.F;
+    const auto& [peak, views, opacity, gradient, growth_weights, detail_scores, edge_pair, max_mass] = evidence;
+    if (!max_mass.is_valid() || !edge_pair.is_valid()) {
+        // A short window with no sampled frame cannot establish low contribution.
+        weak_windows = {};
+        return 0;
+    }
+    const auto count = peak.numel();
+    const auto supported = views.ge(2.F);
+    // Missing observations break the streak. A thin but important edge can
+    // veto removal with a single strong pixel, gradient or cross-view pair.
+    auto weak = supported.logical_and(peak.gt(0.F)).logical_and(peak.lt(weak_peak))
+                    .logical_and(opacity.lt(surface_opacity)).logical_and(gradient.le(gradient_threshold));
+    if (detail_scores.is_valid())
+        weak = weak.logical_and(detail_scores.le(0.F));
+    // Require actual sampled support, below one fully covered pixel in
+    // every sampled image. Low peak opacity alone misses broad surfaces.
+    weak = weak.logical_and(max_mass.gt(0.F)).logical_and(max_mass.lt(1.F))
+               .logical_and(edge_pair.le(0.F));
+    const bool has_history = weak_windows.is_valid();
+    weak_windows = (has_history ? weak_windows.add(1.F) : Tensor::full({count}, 1.F, peak.device()))
+                       .masked_fill(weak.logical_not(), 0.F);
+    if (!has_history || !budget)
+        return 0;
+    if (selection.parents.numel())
+        weak_windows.index_fill_(0, selection.parents, 0.F);
+    const auto eligible = weak_windows.ge(required_windows);
+    const auto available = eligible.count_nonzero();
+    if (!available)
+        return 0;
+
+    // The weaker of two angularly separated observations must independently
+    // support a missing target edge. No gradient-only fallback for extra slots.
+    // Protect even faint pairs above, but only pay for clearly unresolved
+    // edges. The score is four times the contrast deficit before saturation.
+    constexpr float min_edge_score = 0.125F;
+    auto demand = supported.logical_and(peak.ge(weak_peak))
+                      .logical_and(opacity.ge(surface_opacity))
+                      .logical_and(edge_pair.ge(min_edge_score))
+                      .logical_and(growth_weights.gt(0.F))
+                      .logical_and(growth_weights.isfinite());
+    if (selection.parents.numel())
+        demand.index_fill_(0, selection.parents, 0.F);
+    edge_candidates = demand.count_nonzero();
+    if (!edge_candidates)
+        return 0;
+    // Let demand limit turnover as well as the fixed cap. Sample only the
+    // compact candidate set and map it back to ordinary survivor indices.
+    const auto candidates = compact_rows(demand, edge_candidates);
+    const auto weights = growth_weights.index_select(0, candidates).mul(edge_pair.index_select(0, candidates));
+    const auto requested = std::min({budget, available, (edge_candidates + 49) / 50});
+    const auto sampled = weighted_gumbel_sample(weights, requested, random);
+    if (!sampled.numel())
+        return 0;
+    const auto parents = candidates.index_select(0, sampled);
+    const auto swaps = parents.numel();
+
+    // Sort only confirmed weak rows, and only when some of them will stay.
+    auto victims = compact_rows(eligible, available);
+    if (available > swaps) {
+        const auto rank = max_mass.index_select(0, victims).sort(0, false).second;
+        victims = victims.index_select(0, rank.slice(0, 0, swaps));
+    }
+    auto survive = Tensor::ones_bool({count}, peak.device());
+    survive.index_fill_(0, victims, 0.F);
+    const auto rows = compact_rows(survive, count - swaps);
+    auto chosen = Tensor::zeros_bool({count}, peak.device());
+    if (selection.parents.numel())
+        chosen.index_fill_(0, selection.parents, 1.F);
+    chosen.index_fill_(0, parents, 1.F);
+    selection.parents = compact_rows(chosen.index_select(0, rows), selection.parents.numel() + swaps);
+    selection.growth += swaps;
+    keep_indices = keep_indices.is_valid() ? keep_indices.index_select(0, rows) : rows;
+    screen = screen.index_select(0, rows);
+    weak_windows = weak_windows.index_select(0, rows);
+    return swaps;
+}
+
 } // namespace
 
 DensifyPhotaraSelection select_densify_photara_parents(
@@ -457,11 +555,11 @@ RefinementCounts DensifyPhotaraStrategy::refine(
     photara_tensor::Tensor keep_indices;
     if (retained != old_count)
         keep_indices = compact_rows(keep, retained);
-    const std::size_t pruned = old_count - retained;
+    std::size_t pruned = old_count - retained;
     const auto retain = [&](const photara_tensor::Tensor& tensor) {
         return keep_indices.is_valid() ? tensor.index_select(0, keep_indices) : tensor;
     };
-    const auto retained_screen = retain(stats.max_screen_radius);
+    auto retained_screen = retain(stats.max_screen_radius);
     const double prune_ms = profile_refine ? phase_ms() : 0.0;
     const double prune_gpu = phase_gpu();
     // Deferred model/Adam copies are accounted for in growth_ms below.
@@ -472,7 +570,10 @@ RefinementCounts DensifyPhotaraStrategy::refine(
         stats.growth_cap == 0
             ? options.densification_cap
             : std::min(options.densification_cap, std::max(old_count, stats.growth_cap));
-    const std::size_t capacity = growth_cap > retained ? growth_cap - retained : 0;
+    std::size_t capacity = growth_cap > retained ? growth_cap - retained : 0;
+    const bool allow_growth = iteration < grow_stop_iteration(options);
+    const bool track_contribution = allow_growth && old_count == options.densification_cap &&
+        stats.contribution_peak.is_valid() && recycle_limit > 0;
     const float remaining_progress =
         1.F - static_cast<float>(iteration) / std::max(1.F, static_cast<float>(options.iterations));
     const auto decay_adc = [&]() {
@@ -480,7 +581,7 @@ RefinementCounts DensifyPhotaraStrategy::refine(
             model, options.opacity_decay * std::max(remaining_progress, 0.F),
             options.scale_decay * std::max(remaining_progress, 0.F));
     };
-    if (capacity == 0) {
+    if (capacity == 0 && !track_contribution) {
         if (keep_indices.is_valid())
             gpu_detail::select_training_rows_gpu(model, keep_indices, states);
         decay_adc();
@@ -496,7 +597,6 @@ RefinementCounts DensifyPhotaraStrategy::refine(
     // Persistent oversize evidence per contributing observation.
     const auto priority = retained_priority.div(retained_count.clamp_min(1.F));
     const auto positive = candidate.logical_and(priority.gt(0.F));
-    const bool allow_growth = iteration < grow_stop_iteration(options);
     photara_tensor::Tensor oversized, growth_mask;
     if (allow_growth) {
         oversized = candidate.logical_and(retained_screen.gt(options.densify_screen_threshold));
@@ -586,9 +686,32 @@ RefinementCounts DensifyPhotaraStrategy::refine(
         ? std::max<std::size_t>(detail_scores.is_valid() ? 1 : 0, capacity / 4)
         : 0;
     DensifyPhotaraSelectionProfile selection_profile;
-    const auto selection = select_densify_photara_parents(
+    auto selection = select_densify_photara_parents(
         replacement_weights, oversize_scores, growth_weights, pruned, desired_growth, capacity,
         &random, profile_refine ? &selection_profile : nullptr, reserved_growth, detail_scores);
+    photara_tensor::Tensor weak_windows;
+    std::size_t exchanged = 0, edge_candidates = 0;
+    if (track_contribution) {
+        if (stats.weak_windows.is_valid())
+            weak_windows = retain(stats.weak_windows);
+        // Only supplement full ordinary allocations. Both pruning and growth
+        // spend their original quotas, with at most 0.1% extra swaps per window.
+        const auto budget = std::min({
+            std::max<std::size_t>(1, old_count / 1000),
+            recycle_limit > pruned ? recycle_limit - pruned : 0,
+            desired_growth > selection.growth ? desired_growth - selection.growth : 0});
+        exchanged = exchange_weak_rows(
+            {retain(stats.contribution_peak), retain(stats.view_support), retained_opacity,
+             retained_gradient, growth_weights, detail_scores,
+             stats.exchange_pair.is_valid() ? retain(stats.exchange_pair) : photara_tensor::Tensor{},
+             stats.exchange_mass.is_valid() ? retain(stats.exchange_mass) : photara_tensor::Tensor{}},
+            options.densify_gradient_threshold,
+            selection.parents.numel() == capacity ? budget : 0, random, weak_windows,
+            keep_indices, retained_screen, edge_candidates, selection);
+        retained -= exchanged;
+        pruned += exchanged;
+        capacity += exchanged;
+    }
     const auto& split_parents = selection.parents;
     const std::size_t grown = split_parents.numel();
     const double selection_ms = profile_refine ? phase_ms() : 0.0;
@@ -597,7 +720,14 @@ RefinementCounts DensifyPhotaraStrategy::refine(
         model, split_parents, retained_screen, options, states, keep_indices,
         allow_growth ? stats.detail_axis : photara_tensor::Tensor{});
     decay_adc();
+    if (weak_windows.is_valid() && grown) {
+        // Both halves of every split must earn a new history.
+        weak_windows.index_fill_(0, split_parents, 0.F);
+        weak_windows = photara_tensor::Tensor::cat(
+            {weak_windows, photara_tensor::Tensor::zeros({grown}, model.means.device())}, 0);
+    }
     stats = detail::make_densification_stats(model.size(), model.means.device());
+    stats.weak_windows = std::move(weak_windows);
     const double growth_ms = profile_refine ? phase_ms() : 0.0;
     const double growth_gpu = phase_gpu();
 
@@ -642,6 +772,7 @@ RefinementCounts DensifyPhotaraStrategy::refine(
         " growth_candidates=", growth_candidates,
         " gradient_threshold=", options.densify_gradient_threshold,
         " growth_selected=", selection.growth, " detail_selected=", selection.detail,
+        " edge_candidates=", edge_candidates, " exchanged=", exchanged,
         " grown=", grown, " capacity=", capacity,
         " growth_cap=", growth_cap, " growing=", allow_growth);
     return {grown, pruned};

@@ -504,6 +504,18 @@ photara_tensor::Tensor compute_ssim_cs_error_map(
     throw std::runtime_error("compute_ssim_cs_error_map: this operation requires the CUDA backend");
 }
 
+photara_tensor::Tensor compute_edge_error_map(
+    const photara_tensor::Tensor& prediction,
+    const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask,
+    const bool mask_enabled) {
+#if defined(PHOTARA_HAS_CUDA_SPLAT)
+    if (prediction.device() == photara_tensor::Device::CUDA)
+        return cuda_backend::compute_edge_error_map(prediction, target, mask, mask_enabled);
+#endif
+    throw std::runtime_error("Active exchange edge scoring requires CUDA");
+}
+
 photara_tensor::Tensor scatter_error_map_to_gaussians(
     const photara_tensor::Tensor& error_hw,
     const float* mean2d,
@@ -535,11 +547,12 @@ void accumulate_detail_pairs(
     const std::array<float, 3>& camera_position,
     const photara_tensor::Tensor& numerator,
     const photara_tensor::Tensor& denominator,
-    const DetailFootprint* footprint) {
+    const DetailFootprint* footprint,
+    const bool for_exchange) {
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     if (means.device() == photara_tensor::Device::CUDA)
         return cuda_backend::accumulate_detail_pairs(
-            stats, means, camera_position, numerator, denominator, footprint);
+            stats, means, camera_position, numerator, denominator, footprint, for_exchange);
 #endif
     throw std::runtime_error("Cross-view detail requires CUDA");
 }
