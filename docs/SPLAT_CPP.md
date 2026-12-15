@@ -294,6 +294,17 @@ can exchange up to 0.1% of the model (at least one if the budgets allow)
 and at most 2% of eligible parents rounded up. The refinement log records
 `edge_candidates` and `exchanged`. Ordinary pruning keeps its existing rules.
 
+The edge map also checks for narrow bright or dark strokes along both image
+axes. It measures missing contrast two pixels from the center on both sides
+and uses the weaker deficit. All five pixels must be valid. For a Gaussian
+with less than one pixel of accumulated weight `m`, the edge score divides
+the weighted residual by `(1 + m) / 2`. This preserves evidence from partially
+covered strokes while the score still approaches zero as coverage vanishes.
+During capped growth, the paired score `s` gives gradient-qualified parents
+a weight multiplier of `1 + min(4s, 2)`. Extra exchanges use the original
+gradient weight times `s` once. Replacement weights, budgets and eligibility
+tests stay the same.
+
 Photara collects Brush-style `refine_weight` throughout growth and
 replacement. The 3DGS backward pass accumulates the magnitude of each
 pixel's resolution-scaled screen gradient before different directions

@@ -295,7 +295,7 @@ std::size_t exchange_weak_rows(
     // The weaker of two angularly separated observations must independently
     // support a missing target edge. No gradient-only fallback for extra slots.
     // Protect even faint pairs above, but only pay for clearly unresolved
-    // edges. The score is four times the contrast deficit before saturation.
+    // edges or strokes with a clear contrast deficit.
     constexpr float min_edge_score = 0.125F;
     auto demand = supported.logical_and(peak.ge(weak_peak))
                       .logical_and(opacity.ge(surface_opacity))
@@ -685,9 +685,18 @@ RefinementCounts DensifyPhotaraStrategy::refine(
     const std::size_t reserved_growth = allow_growth && capacity <= pruned
         ? std::max<std::size_t>(detail_scores.is_valid() ? 1 : 0, capacity / 4)
         : 0;
+    // Paired residuals rerank only gradient-qualified growth at capacity.
+    // Leave the opacity-based replacement pool and extra swap scores intact.
+    photara_tensor::Tensor edge_pair;
+    auto ordinary_growth = growth_weights;
+    if (track_contribution && stats.exchange_pair.is_valid()) {
+        edge_pair = retain(stats.exchange_pair);
+        const auto boost = edge_pair.mul(4.F).clamp_max(2.F).add(1.F);
+        ordinary_growth = growth_weights.mul(boost);
+    }
     DensifyPhotaraSelectionProfile selection_profile;
     auto selection = select_densify_photara_parents(
-        replacement_weights, oversize_scores, growth_weights, pruned, desired_growth, capacity,
+        replacement_weights, oversize_scores, ordinary_growth, pruned, desired_growth, capacity,
         &random, profile_refine ? &selection_profile : nullptr, reserved_growth, detail_scores);
     photara_tensor::Tensor weak_windows;
     std::size_t exchanged = 0, edge_candidates = 0;
@@ -703,7 +712,7 @@ RefinementCounts DensifyPhotaraStrategy::refine(
         exchanged = exchange_weak_rows(
             {retain(stats.contribution_peak), retain(stats.view_support), retained_opacity,
              retained_gradient, growth_weights, detail_scores,
-             stats.exchange_pair.is_valid() ? retain(stats.exchange_pair) : photara_tensor::Tensor{},
+             edge_pair,
              stats.exchange_mass.is_valid() ? retain(stats.exchange_mass) : photara_tensor::Tensor{}},
             options.densify_gradient_threshold,
             selection.parents.numel() == capacity ? budget : 0, random, weak_windows,

@@ -6802,6 +6802,48 @@ void test_densify_photara_refinement_decisions() {
                                : std::vector<float>{3, 0, 0, 0, 0, 0, 0, 0}),
                     "Ordinary pruning and exchange remapped the contribution history incorrectly");
         }
+
+        // Only the gradient-qualified quarter of the budget should respond
+        // to paired edges. Keep the same draws across all comparisons.
+        constexpr std::size_t group = 2048, slots = 512, n = 2 * group + slots;
+        const auto rank_parents = [&](float gradient, float score) {
+            std::vector<float> opacity(n, 0.F), pair(n, 0.F);
+            std::fill(opacity.begin() + 2 * group, opacity.end(), -12.F);
+            std::fill(pair.begin() + group, pair.end(), score);
+            auto ranked = make_refine_harness(build_model(opacity, indexed_means(n)));
+            auto window_stats = detail::make_densification_stats(n, gpu);
+            window_stats.count = Tensor::full({n}, 10.F, gpu);
+            window_stats.gradient = Tensor::full({n}, gradient, gpu);
+            window_stats.exchange_pair = Tensor::from_vector(pair, {n}, gpu);
+            window_stats.contribution_peak = Tensor::full({n}, .5F, gpu);
+            window_stats.exchange_mass = Tensor::full({n}, 2.F, gpu);
+            active.densification_cap = n;
+            active.dense_recycle_fraction = 0.25F;
+            active.densify_select_fraction = 0.125F;
+            std::mt19937 seed(42);
+            const auto picked = densification::refine_gaussians(
+                ranked.model, window_stats, 500, 100.F,
+                photara::mvs::Vec3f::Zero(), active, seed, ranked.states());
+            require(picked.grown == slots && picked.pruned == slots && ranked.model.size() == n,
+                    "Parent ranking changed the split or recycling budget");
+            const auto positions = ranked.model.means.to_vector();
+            std::vector<std::size_t> parents;
+            for (std::size_t i = ranked.model.size() - slots; i < ranked.model.size(); ++i) {
+                const auto parent = static_cast<std::size_t>(std::lround(positions[3 * i]));
+                require(parent < 2 * group, "Ineligible parent gained a split");
+                parents.push_back(parent);
+            }
+            return parents;
+        };
+        const auto count_paired = [](const auto& parents) {
+            return std::count_if(parents.begin(), parents.end(), [](auto row) { return row >= group; });
+        };
+        const auto uniform = rank_parents(.01F, 0.F);
+        const auto paired = rank_parents(.01F, .5F);
+        require(count_paired(paired) > count_paired(uniform) && paired == rank_parents(.01F, 1.F),
+                "Paired growth evidence should favor detail and saturate at half contrast score");
+        require(rank_parents(0.F, 0.F) == rank_parents(0.F, 1.F),
+                "Edge ranking changed opacity replacements without eligible growth");
     }
     {
         // Row 5 sits outside the 100x scene bound, rows 0..2 are below the

@@ -258,6 +258,28 @@ void exchange_edge_evidence_correctness() {
                 !compute_edge_error_map(flat, target, mask, true).count_nonzero(),
             "Predicted edges, exposure offsets or invalid neighbors created exchange demand");
 
+    // A narrow bright/dark stripe has two opposing boundaries, whereas
+    // the one-pixel differences at its center can both be zero.
+    const auto stripe = Tensor::from_vector(
+        std::vector<float>{0, .125F, .125F, .125F, 0, 0, .125F, .125F, .125F, 0,
+                           0, .125F, .125F, .125F, 0}, {3, 1, 5}, cuda);
+    const auto blank = Tensor::zeros_like(stripe);
+    const auto bright = compute_edge_error_map(blank, stripe, {}, false).to_vector();
+    const auto dark = compute_edge_error_map(blank, stripe.mul(-1.F).add(1.F), {}, false).to_vector();
+    const auto gap = Tensor::from_vector(std::vector<float>{1, 0, 1, 1, 1}, {1, 5}, cuda);
+    const auto one_side = Tensor::from_vector(
+        std::vector<float>{0, .125F, .125F, .125F, .125F, 0, .125F, .125F, .125F, .125F,
+                           0, .125F, .125F, .125F, .125F}, {3, 1, 5}, cuda);
+    require(bright[2] > bright[0] && std::abs(bright[2] - dark[2]) < 1e-5F &&
+                compute_edge_error_map(blank, stripe, gap, true).to_vector()[2] == 0.F &&
+                compute_edge_error_map(one_side, stripe, {}, false).to_vector()[2] == 0.F &&
+                !compute_edge_error_map(stripe, stripe, {}, false).count_nonzero(),
+            "Stroke evidence missed a flank, crossed a mask gap or boosted an intact stripe");
+    const auto column = stripe.reshape({3, 5, 1});
+    require(std::abs(compute_edge_error_map(Tensor::zeros_like(column), column, {}, false)
+                         .to_vector()[2] - bright[2]) < 1e-5F,
+            "Stroke scoring changed under transposition");
+
     DensificationStats stats;
     const auto means = Tensor::zeros({1, 3}, cuda);
     const auto mass = Tensor::full({1}, 2.F, cuda);
@@ -276,7 +298,17 @@ void exchange_edge_evidence_correctness() {
             "A broad surface with zero edge error lost its maximum visible weight");
     require(std::abs(stats.exchange_pair.to_vector()[0] - .25F * scores[1]) < 1e-6F &&
                 !stats.detail_peak.is_valid() && !stats.detail_pair.is_valid(),
-            "Exchange must use the weaker supported observation without changing ordinary splits");
+            "Exchange observations must retain the weaker score independently of split axes");
+
+    DensificationStats thin;
+    const auto centers = Tensor::zeros({2, 3}, cuda);
+    const auto weights = Tensor::from_vector({.1F, .01F}, {2}, cuda);
+    const auto residuals = Tensor::from_vector({.02F, .01F}, {2}, cuda);
+    for (float x : {0.F, .5F})
+        accumulate_detail_pairs(thin, centers, {x, 0.F, 1.F}, residuals, weights, nullptr, true);
+    const auto pairs = thin.exchange_pair.to_vector();
+    require(pairs[0] > .03F && pairs[0] < .125F && pairs[1] == 0.F,
+            "Protect a supported faint stroke without promoting a vanishing contribution");
 }
 
 void cross_view_footprint_correctness() {

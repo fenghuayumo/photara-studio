@@ -1447,6 +1447,10 @@ __global__ void mae_error_map_kernel(
     error[pix] = mae * valid;
 }
 
+__device__ float edge_luma(const float* rgb, int i, int n) {
+    return 0.299F * rgb[i] + 0.587F * rgb[i + n] + 0.114F * rgb[i + 2 * n];
+}
+
 // Project the residual difference onto the actual RGB edge. A constant exposure
 // offset, a flat target or an already reproduced edge contributes nothing.
 __global__ void edge_error_map_kernel(
@@ -1479,6 +1483,34 @@ __global__ void edge_error_map_kernel(
         const float score = missing / (sqrtf(3.F * energy) + 3.F * 0.02F);
         if (isfinite(score))
             best = fmaxf(best, valid * fminf(1.F, 4.F * score));
+    }
+    // A blurred stroke can lose both flanks without a large one-pixel
+    // residual. Require a local extremum of the same polarity in the target
+    // and missing contrast on BOTH sides. A step or a ramp cannot qualify.
+#pragma unroll
+    for (int axis = 0; axis < 2; ++axis) {
+        const int d = axis == 0 ? 1 : width;
+        if (axis == 0 ? (x < 2 || x + 2 >= width) : (i < 2 * d || i + 2 * d >= n))
+            continue;
+        float valid = 1.F;
+        if (mask) {
+            valid = fminf(mask[i], fminf(mask[i - d], mask[i + d]));
+            valid = fminf(valid, fminf(mask[i - 2 * d], mask[i + 2 * d]));
+        }
+        const float center = edge_luma(target, i, n);
+        const float a = center - edge_luma(target, i - 2 * d, n);
+        const float b = center - edge_luma(target, i + 2 * d, n);
+        if (!(valid > 0.F && a * b > 0.F))
+            continue;
+        const float sign = copysignf(1.F, a);
+        const float contrast = fminf(fabsf(a), fabsf(b));
+        const float pred = edge_luma(prediction, i, n);
+        const float left = a - (pred - edge_luma(prediction, i - 2 * d, n));
+        const float right = b - (pred - edge_luma(prediction, i + 2 * d, n));
+        const float deficit = fminf(contrast, fminf(sign * left, sign * right));
+        const float line = 8.F * deficit * contrast / (contrast + 0.02F);
+        if (isfinite(line))
+            best = fmaxf(best, valid * fminf(1.F, line));
     }
     error[i] = best;
 }
@@ -1628,7 +1660,10 @@ __global__ void detail_pair_kernel(
         max_mass[i] = mass;
     if (!(mass > 0.F) || !isfinite(mass) || !isfinite(numerator[i]))
         return;
-    float score = fminf(numerator[i] / fmaxf(mass, 1.F), 1.F);
+    // A thin, partly covered stroke gets less than one pixel of weight.
+    // Soften the floor for edge pairs, but keep vanishing evidence small.
+    const float floor = max_mass ? 0.5F * (1.F + mass) : 1.F;
+    float score = fminf(numerator[i] / fmaxf(mass, floor), 1.F);
     float4 anchor{};
     float2 a{}, b{};
     int u{}, v{};
