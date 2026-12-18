@@ -25,16 +25,41 @@ void test_vulkan_rings_preview() {
     const auto center=48*96+48;
     require(std::abs(depth_image[center]-.5F)<.01F && depth_image[0]==0,
             "Live depth must map actual median depth and keep empty pixels black");
-    diagnostic.automatic_depth=true; diagnostic.grayscale_depth=false;
+    diagnostic.automatic_depth=true;
+    const auto automatic_gray=visualize(model,camera,diagnostic).to_vector();
+    require(automatic_gray[center]>.99F && automatic_gray[0]==0,
+            "Vulkan automatic depth must map near pixels to white and empty pixels to black");
+    diagnostic.grayscale_depth=false;
     const auto automatic_depth=visualize(model,camera,diagnostic).to_vector();
-    require(automatic_depth[center]>.85F && automatic_depth[center+2*96*96]>.5F,
-            "Automatic depth must handle a constant-depth surface");
+    // This Gaussian has thickness. Its median depth varies across the footprint.
+    const auto pixels=camera.width*camera.height;
+    for(unsigned p=0;p<pixels;++p) {
+        for(unsigned channel=0;channel<3;++channel) {
+            const float jet=std::clamp(1.5F-std::abs(4.F*automatic_gray[p]-(3.F-channel)),0.F,1.F);
+            // The manual [0,6] range covers this entire Gaussian, so zero means empty.
+            const float expected=depth_image[p]>0 ? jet : 0.F;
+            require(std::abs(automatic_depth[p+channel*pixels]-expected)<1e-5F,
+                    "Automatic depth must apply Jet to valid pixels and keep empty pixels black");
+        }
+    }
+    // Four samples equidistant from the optical axis give a zero-width depth range.
+    const auto check_constant_depth=[camera,diagnostic](const GaussianModel& input) {
+        Camera square=camera;
+        square.width=square.height=2;
+        square.cx=square.cy=.5F;
+        const auto color=visualize(input,square,diagnostic).to_vector();
+        require(color.size()==12,"Constant-depth preview shape");
+        for(unsigned p=0;p<4;++p)
+            require(std::abs(color[p]-.5F)<1e-5F && color[p+4]==0 && color[p+8]==0,
+                    "Constant depth must map to the near endpoint of Jet");
+    };
+    check_constant_depth(model);
     diagnostic.channel=VisualizationChannel::normal;
     const auto normals=visualize(model,camera,diagnostic).to_vector();
     require(std::abs(normals[center]-.5F)<.01F && std::abs(normals[center+96*96]-.5F)<.01F &&
             (normals[center+2*96*96]<.01F || normals[center+2*96*96]>.99F),
             "Live normal must encode the Gaussian footprint direction");
-    for(const auto& frame : {depth_image,automatic_depth,normals})
+    for(const auto& frame : {depth_image,automatic_gray,automatic_depth,normals})
         for(float value : frame) require(std::isfinite(value)&&value>=0&&value<=1,"Diagnostic range");
     Camera tilted=camera;
     const float c=std::sqrt(.5F),s=c;
@@ -66,6 +91,7 @@ void test_vulkan_rings_preview() {
         diagnostic.automatic_depth=true;
         const auto cuda_auto=visualize(cuda_model,camera,diagnostic).to_vector();
         require(cuda_auto[center]>.99F && cuda_auto[0]==0,"CUDA automatic depth conversion");
+        check_constant_depth(cuda_model);
     }
     VisualizeOptions vis; vis.mode = VisualizationMode::rings;
     vis.ring_scale = 1;

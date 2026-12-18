@@ -120,6 +120,45 @@ void test_pam_vulkan() {
                 require(std::abs(q[j] - result[3 * i + j]) < 5e-5F, "PAM Vulkan projection parity");
         }
     }
+    // At x=1 the tiny z product rounds away when added to y. The signed
+    // dot is exactly zero, so only the point one float above 1 is rejected.
+    {
+        constexpr float h = 0x1p-12F;
+        GaussianModel pair;
+        pair.means = Tensor::from_vector({0.F, 0.F, 0.F, 1.F, h - 1.F, h}, {2, 3}, reference_device);
+        pair.log_scales = Tensor::zeros({2, 3}, reference_device);
+        pair.quaternions = Tensor::from_vector(
+            {1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F}, {2, 4}, reference_device);
+        pair.normal_features = Tensor::from_vector(
+            {-1.F, 1.F, 1.F, 2.F, 1.F, 1.F, 1.F, 2.F}, {2, 4}, reference_device);
+        pair.opacity_logits = Tensor::zeros({2, 1}, reference_device);
+        pair.sh = Tensor::zeros({2, 1, 3}, reference_device);
+        const std::vector<float> boundary{
+            std::nextafter(1.F, 0.F), 1.F, -0x1p-26F,
+            1.F, 1.F, -0x1p-26F,
+            std::nextafter(1.F, 2.F), 1.F, -0x1p-26F,
+            // Distances squared are 1 + (h² + h²) and 1. Adding each
+            // h² to 1 separately would round twice and create a false tie.
+            1.F, h, h};
+        const auto check = [](const std::vector<float>& gradient) {
+            const float alpha = .5F * std::exp(-1.F);
+            const float weight = alpha / (1.F - alpha + 1e-8F);
+            require(std::abs(gradient[0] - weight) < 1e-6F &&
+                        std::abs(gradient[3] - weight) < 1e-6F && gradient[6] == 0.F,
+                    "PAM must include the half-space boundary and exclude the negative side");
+            const float near_alpha = .5F * std::exp(-.5F);
+            require(std::abs(gradient[10] - near_alpha / (1.F - near_alpha + 1e-8F)) < 1e-6F,
+                    "PAM must select the closer Gaussian when distances differ by one ULP");
+        };
+        check(detail::pam_field_gradients_reference(pair, boundary, 1));
+        const auto check_device = [&](const GaussianModel& model) {
+            const auto q = Tensor::from_vector(boundary, {4, 3}, model.means.device());
+            check(detail::pam_field_gradients(detail::make_pam_gpu_field(model), q, 1).to_vector());
+        };
+        check_device(copy_to_vulkan(pair));
+        if (has_cuda)
+            check_device(pair);
+    }
     // More Gaussians than the largest query heap: exercise exact tree pruning,
     // anisotropic rotated covariance, signed normals and filtered opacity.
     {

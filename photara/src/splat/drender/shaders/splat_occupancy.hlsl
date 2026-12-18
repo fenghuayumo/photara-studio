@@ -13,7 +13,8 @@ void main(uint3 id : SV_DispatchThreadID) {
         return;
     occupancy[i] = 0.0f;
     inside[i] = 0u;
-    float3 world = float3(points[3u * i], points[3u * i + 1u], points[3u * i + 2u]);
+    uint base = pc.u5 + 3u * i;
+    float3 world = float3(points[base], points[base + 1u], points[base + 2u]);
     float3 t = xform_point(world, camera[0], camera[1], camera[2], camera[4], camera[5], camera[6],
                            camera[8], camera[9], camera[10], camera[12], camera[13], camera[14]);
     uint mode = pc.u4;

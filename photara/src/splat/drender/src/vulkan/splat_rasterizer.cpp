@@ -266,6 +266,7 @@ class SplatRasterizer::Impl {
             environment_interval("SPLAT_DRENDER_EMIT_MAX_GROUPS",
                                  properties.limits.maxComputeWorkGroupCount[0])));
         storage_alignment_ = std::max<VkDeviceSize>(4, properties.limits.minStorageBufferOffsetAlignment);
+        max_storage_range_ = properties.limits.maxStorageBufferRange;
         phase_alignment_ = std::max<VkDeviceSize>(256, storage_alignment_);
     }
 
@@ -1777,6 +1778,14 @@ class SplatRasterizer::Impl {
                     occupancy.buffer != VK_NULL_HANDLE && occupancy.bytes >= count * 4ull &&
                     inside.buffer != VK_NULL_HANDLE && inside.bytes >= count * 4ull,
                 "invalid device occupancy buffers");
+        // A chunk can start at any 12-byte XYZ row. Bind from the preceding
+        // aligned address and skip the prefix in the shader.
+        const auto prefix = points.offset % storage_alignment_;
+        const auto point_bytes = prefix + count * 12ull;
+        require(prefix % sizeof(float) == 0 && point_bytes <= max_storage_range_ &&
+                    occupancy.offset % storage_alignment_ == 0 &&
+                    inside.offset % storage_alignment_ == 0,
+                "invalid device occupancy buffer alignment or range");
         settings.need_depth = true;
         settings.pixel_snapshots = false;
         // Subsequent point chunks use the same projection and sorted tile lists.
@@ -1794,6 +1803,7 @@ class SplatRasterizer::Impl {
         push.u[2] = last_height_;
         push.u[3] = last_grid_x_;
         push.u[4] = last_mode_;
+        push.u[5] = static_cast<std::uint32_t>(prefix / sizeof(float));
         set_float(push, 6, last_fx_);
         set_float(push, 7, last_fy_);
         set_float(push, 8, last_cx_);
@@ -1806,7 +1816,8 @@ class SplatRasterizer::Impl {
         dispatch_infos(occupancy_,
                        {descriptor(tile_ranges_), descriptor(*last_instance_values_),
                         descriptor(gauss_f_), descriptor(*frame_camera_),
-                        descriptor(points, count * 12ull), descriptor(occupancy, count * 4ull),
+                        {points.buffer, points.offset - prefix, point_bytes},
+                        descriptor(occupancy, count * 4ull),
                         descriptor(inside, count * 4ull)},
                        push, std::min(groups, 65535u), div_up(groups, 65535u));
         sample_live_ = false;
@@ -3228,6 +3239,7 @@ class SplatRasterizer::Impl {
     std::vector<std::pair<Buffer, std::uint32_t>> retired_arenas_;
     VkDeviceSize phase_offset_{};
     VkDeviceSize storage_alignment_{4};
+    VkDeviceSize max_storage_range_{};
     VkDeviceSize phase_alignment_{256};
 
     VkDeviceSize phase_aligned(const VkDeviceSize bytes) const {

@@ -50,6 +50,7 @@
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -9082,7 +9083,7 @@ void benchmark_speedy_scores(const char* ply, const char* colmap, const char* im
 
 #include "splat_panorama_backward.hpp"
 
-int main(int argc, char** argv) {
+static int run_splat_tests(int argc, char** argv) {
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (argc > 1 && std::string(argv[1]) == "--vulkan-photara-refinement-only") {
         if (!photara_tensor::vulkan::available())
@@ -9669,4 +9670,19 @@ int main(int argc, char** argv) {
         std::cerr << "splat test failed: " << error.what() << '\n';
         return 1;
     }
+}
+
+int main(int argc, char** argv) {
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (argc > 1 && std::string_view(argv[1]).find("vulkan") != std::string_view::npos) {
+        // Retire thread-local rasterizers before the shared device, and the
+        // device before the validation layer destroys its process-wide state.
+        int status = 1;
+        std::thread worker([&] { status = run_splat_tests(argc, argv); });
+        worker.join();
+        photara_tensor::vulkan::shutdown();
+        return status;
+    }
+#endif
+    return run_splat_tests(argc, argv);
 }

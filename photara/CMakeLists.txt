@@ -1863,6 +1863,12 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
                 COMMAND photara_splat_test --vulkan-rings-only)
             add_test(NAME photara.splat.vulkan_live_near
                 COMMAND photara_splat_test --vulkan-live-near-only)
+            set_tests_properties(
+                photara.splat.vulkan_pam
+                photara.splat.vulkan_rings_preview
+                photara.splat.vulkan_live_near
+                photara.splat.vulkan_photara_refinement
+                PROPERTIES FAIL_REGULAR_EXPRESSION "Validation Error:|SYNC-HAZARD")
         endif()
         if(PHOTARA_ENABLE_CUDA AND TARGET splat_drender::vulkan)
             # Vulkan backend of splat_drender against the CUDA backend it mirrors.

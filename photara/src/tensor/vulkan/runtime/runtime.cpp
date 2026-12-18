@@ -1358,10 +1358,14 @@ void Context::upload(Buffer& dst, std::size_t dst_offset, const void* data, std:
     region.dstOffset = dst_offset;
     region.size = bytes;
     vkCmdCopyBuffer(command, slot.staging->handle(), dst.handle(), 1, &region);
+    // A new tensor may be cloned or read back in this same batch, without
+    // an intervening compute dispatch or submission barrier.
     barrier_buffer(
         command, dst.handle(), VK_ACCESS_TRANSFER_WRITE_BIT,
-        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT |
+            VK_ACCESS_TRANSFER_WRITE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT);
     slot.staging_cursor += aligned;
     if (++batch_commands_ >= kMaxCommandsPerBatch) {
         flush_locked();
@@ -1410,8 +1414,10 @@ void Context::upload_async(
     vkCmdCopyBuffer(slot.command, slot.staging->handle(), dst.handle(), 1, &region);
     barrier_buffer(
         slot.command, dst.handle(), VK_ACCESS_TRANSFER_WRITE_BIT,
-        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT |
+            VK_ACCESS_TRANSFER_WRITE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT);
     check(vkEndCommandBuffer(slot.command), "vkEndCommandBuffer(upload)");
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submit.commandBufferCount = 1;
