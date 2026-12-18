@@ -4,8 +4,11 @@
 #include "splat/trainer.hpp"
 #include "core/camera_projection.hpp"
 #include "io/image.hpp"
+#include "../src/splat/training/appearance/bilateral_grid.hpp"
+#include "../src/splat/training/appearance/ppisp.hpp"
 #include "../src/splat/training/densification/adc_backends.hpp"
 #include "../src/splat/training/densification/densify_photara.hpp"
+#include "../src/splat/training/training_dispatch.hpp"
 #include "../src/splat/render/geometry_vulkan.hpp"
 #include "photara_tensor/vulkan/backend.hpp"
 #include <algorithm>
@@ -16,6 +19,7 @@
 #include <filesystem>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <thread>
@@ -134,6 +138,98 @@ void resolution_sort_lifetime_test() {
     for (std::size_t i = 0; i < actual.size(); ++i)
         require(std::abs(actual[i] - expected[i]) <= 1e-7F + 1e-4F * std::abs(expected[i]),
                 "Resolution transition corrupted the sorted instances used by backward");
+}
+
+void corrected_densification_test() {
+    // An exact colour match must not create exchange or detail demand after
+    // the photometric loss exports its gradient for colour correction.
+    TrainingOptions options;
+    options.backend = TrainingBackend::vulkan;
+    options.use_ppisp = options.use_bilateral_grid = true;
+    auto ppisp = detail::make_ppisp_state(1, options);
+    auto grid = detail::make_bilateral_grid_state(1, options);
+    TrainingView target;
+    target.camera = camera();
+    target.rgb = Tensor::empty({3, target.camera.height, target.camera.width}, gpu);
+    const auto m = model(257);
+    Rasterizer raster;
+    RasterizeOptions settings;
+    settings.require_depth = false;
+    settings.contribution_peak = Tensor::zeros({m.size()}, gpu);
+    detail::configure_training_raster(settings, options, target, true);
+    for (bool ppisp_first : {false, true}) {
+        auto frame = raster.forward(m, target.camera, settings);
+        auto corrected = frame;
+        if (ppisp_first) {
+            detail::apply_ppisp(frame.color, ppisp, target.camera, 0);
+            detail::apply_bilateral_grid(ppisp.output, grid, 0);
+            corrected.color = grid.output;
+        } else {
+            detail::apply_bilateral_grid(frame.color, grid, 0);
+            detail::apply_ppisp(grid.output, ppisp, target.camera, 0);
+            corrected.color = ppisp.output;
+        }
+        target.rgb.copy_from(corrected.color);
+        const auto loss = detail::compute_step_loss(
+            raster, frame, corrected, target, target, options, false, false, false, false, true);
+        require(loss.color.is_valid() && loss.color.shape() == target.rgb.shape(),
+                "Colour correction requires an owned RGB gradient");
+        const auto edges = detail::compute_edge_error_map(corrected.color, target.rgb, {}, false);
+        const auto cs = detail::compute_ssim_cs_error_map(corrected.color, target.rgb, {}, false, 1.F);
+        const auto expected = target.rgb.to_vector();
+        require(*std::max_element(expected.begin(), expected.end()) > .01F &&
+                    corrected.color.to_vector() == expected,
+                "Photometric loss overwrote corrected RGB needed by cross-view splits");
+        const auto near_zero = [](const Tensor& map) {
+            const auto values = map.to_vector();
+            return std::all_of(values.begin(), values.end(),
+                               [](float x) { return std::abs(x) < 1e-5F; });
+        };
+        require(near_zero(edges) && near_zero(cs),
+                "Matched colours generated spurious densification evidence");
+    }
+}
+
+void densification_storage_test() {
+    // Submit more than one generation before synchronizing. The pool can
+    // reuse temporary inputs, but the final output must still be readable.
+    std::vector<std::weak_ptr<void>> released;
+    Tensor last_child;
+    for (int step = 0; step < 4; ++step) {
+        const auto pred = Tensor::zeros({3, 24, 32}, gpu);
+        const auto target = Tensor::ones_like(pred);
+        const auto map = detail::compute_edge_error_map(pred, target, {}, false);
+        auto parents = model(8);
+        const auto indices = Tensor::from_vector(std::vector<int>{1}, {1}, gpu);
+        auto child = densification::gpu_detail::select_model_rows(parents, indices);
+        detail::split_gaussians(
+            parents, child, indices, {}, {}, detail::SplitMode::photara_axis, .005F, 0.F);
+        last_child = child.log_scales;
+        for (const auto* tensor : {&pred, &target, &map, &indices})
+            released.push_back(tensor->storage_lifetime());
+        released.push_back(parents.means.storage_lifetime());
+    }
+    photara_tensor::vulkan::synchronize();
+    require(std::all_of(released.begin(), released.end(), [](const auto& p) { return p.expired(); }),
+            "Completed densification commands retained frames or pre-split models");
+    require(std::abs(last_child.to_vector()[0] - (-2.F + std::log(.5F))) < 1e-6F,
+            "A recycled allocation corrupted the queued split");
+}
+
+void split_opacity_limits_test() {
+    const auto indices = Tensor::from_vector(std::vector<int>{1}, {1}, gpu);
+    for (float minimum : {0.F, .65F}) {
+        auto parents = model(2);
+        parents.opacity_logits = Tensor::full({2, 1}, -30.F, gpu);
+        auto child = densification::gpu_detail::select_model_rows(parents, indices);
+        detail::split_gaussians(
+            parents, child, indices, {}, {}, detail::SplitMode::photara_axis, minimum, 0.F);
+        const float alpha = minimum == 0.F ? 1e-8F : .49F;
+        const float expected = std::log(alpha / (1.F - alpha));
+        require(std::abs(child.opacity_logits.to_vector()[0] - expected) < 1e-5F &&
+                    std::abs(parents.opacity_logits.to_vector()[1] - expected) < 1e-5F,
+                "Axis split diverged from CUDA's minimum opacity bounds");
+    }
 }
 
 void densification_evidence_test() {
@@ -514,9 +610,11 @@ void training_test() {
     capped.densification_cap = 4;
     capped.densify_gradient_threshold = .001F;
     capped.cross_view_detail = true;
-    capped.use_ppisp = capped.use_bilateral_grid = false;
-    auto capped_result = Trainer(capped).train(scene);
-    require(capped_result.size() == 4, "Capped Photara training changed the row budget");
+    for (bool correct_color : {false, true}) {
+        capped.use_ppisp = capped.use_bilateral_grid = correct_color;
+        auto capped_result = Trainer(capped).train(scene);
+        require(capped_result.size() == 4, "Capped Photara training changed the row budget");
+    }
     for (float x : result.means.to_vector())
         require(std::isfinite(x), "Densify Photara produced invalid positions");
     // Busy transports must skip rasterization, and a rejected submission must
@@ -604,6 +702,9 @@ int main() {
             test::cross_view_detail_observation_correctness(gpu);
             test::exchange_edge_evidence_correctness(gpu);
             test::cross_view_footprint_correctness(gpu);
+            corrected_densification_test();
+            densification_storage_test();
+            split_opacity_limits_test();
             densification_evidence_test();
             masked_depth_query_test();
             compact_rgb_snapshots_test();

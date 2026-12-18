@@ -7,13 +7,11 @@
 #include "photara_gumbel.hlsl.embedded.hpp"
 #include "adc_noise.hlsl.embedded.hpp"
 #include "adc_revised_noise.hlsl.embedded.hpp"
-#include "photara_vk/photara_vk.hpp"
-#include "photara_tensor/vulkan/backend.hpp"
+#include "photara_tensor/vulkan/runtime/runtime.hpp"
 
 #include <algorithm>
 #include <array>
 #include <limits>
-#include <memory>
 #include <span>
 #include <stdexcept>
 
@@ -34,57 +32,32 @@ struct NoisePush {
 };
 static_assert(sizeof(StatsPush) == 80 && sizeof(NoisePush) == 28);
 
-template <std::size_t N> struct Backend {
-    photara::vk::Device device;
-    photara::vk::ComputePipeline pipeline;
-    photara::vk::EncoderRing ring;
-    std::array<std::unique_ptr<std::array<Tensor, N>>, 4> retained;
-    Backend(std::span<const std::byte> shader, std::uint32_t push_bytes) {
-        const auto handles = photara_tensor::vulkan::device_handles();
-        const auto info = photara_tensor::vulkan::device_info();
-        photara::vk::ExternalDevice external;
-        external.instance = handles.instance;
-        external.physical = handles.physical_device;
-        external.device = handles.device;
-        external.queue = handles.queue;
-        external.queue_family = handles.queue_family;
-        external.enabled.push_descriptors = info.push_descriptors;
-        external.enabled.buffer_atomic_f32 = info.buffer_atomic_f32;
-        device = photara::vk::Device::adopt(external);
-        pipeline = device.create_compute(shader, N, push_bytes);
-        ring = photara::vk::EncoderRing(device, 4, photara::vk::BarrierPolicy::after_compute);
+// Keep dispatch and buffer reuse in the same tensor batch so old frames and
+// pre-split models can return to the pool as soon as their callers release them.
+template <std::size_t N, class Push>
+void launch(
+    std::span<const unsigned char> shader,
+    Push push,
+    const std::array<Tensor, N>& tensors,
+    std::uint64_t groups = 0) {
+    std::array<photara::vk::BufferBinding, N> bindings;
+    for (std::size_t i = 0; i < N; ++i) {
+        const auto view =
+            photara_tensor::vulkan::buffer_view(tensors[i].is_valid() ? tensors[i] : tensors[0]);
+        // Tensor slices need not satisfy descriptor-offset alignment.
+        // Bind from zero and carry their element offsets in push constants.
+        if (view.offset / 4 > std::numeric_limits<std::uint32_t>::max())
+            throw std::invalid_argument("Vulkan ADC tensor offset exceeds shader range");
+        push.offsets[i] = static_cast<std::uint32_t>(view.offset / 4);
+        bindings[i] = {view.buffer, 0, view.offset + view.bytes};
     }
-    ~Backend() {
-        for (std::uint32_t i = 0; i < ring.size(); ++i)
-            ring.at(i).wait();
-    }
-    template <class Push> void launch(const Push& push, const std::array<Tensor, N>& tensors, std::uint64_t groups = 0) {
-        photara_tensor::vulkan::submit_async();
-        std::array<photara::vk::BufferBinding, N> bindings;
-        auto adjusted = push;
-        for (std::size_t i = 0; i < N; ++i) {
-            const auto view =
-                photara_tensor::vulkan::buffer_view(tensors[i].is_valid() ? tensors[i] : tensors[0]);
-            // Tensor slices need not satisfy descriptor-offset alignment.
-            // Bind from zero and carry their element offsets in push constants.
-            if (view.offset / 4 > std::numeric_limits<std::uint32_t>::max())
-                throw std::invalid_argument("Vulkan ADC tensor offset exceeds shader range");
-            adjusted.offsets[i] = static_cast<std::uint32_t>(view.offset / 4);
-            bindings[i] = {view.buffer, 0, view.offset + view.bytes};
-        }
-        auto& encoder = ring.acquire();
-        // Acquire retires this slot's fence before releasing previous owners.
-        // Retain fresh handles, avoiding assignment into an existing Tensor view.
-        retained[ring.index()] = std::make_unique<std::array<Tensor, N>>(tensors);
-        if (!groups)
-            groups = (static_cast<std::uint64_t>(push.count) + 255u) / 256u;
-        encoder.dispatch(
-            pipeline, bindings, &adjusted, sizeof(adjusted),
-            static_cast<std::uint32_t>(std::min<std::uint64_t>(groups, 65535u)),
-            static_cast<std::uint32_t>((groups + 65534u) / 65535u));
-        ring.submit();
-    }
-};
+    if (!groups)
+        groups = (static_cast<std::uint64_t>(push.count) + 255u) / 256u;
+    photara_tensor::vulkan::runtime::Context::get().dispatch_embedded(
+        std::as_bytes(shader), bindings, &push, sizeof(push),
+        static_cast<std::uint32_t>(std::min<std::uint64_t>(groups, 65535u)),
+        static_cast<std::uint32_t>((groups + 65534u) / 65535u));
+}
 
 void validate(const Tensor& t, std::size_t size, photara_tensor::DataType dtype) {
     if (!t.is_valid() || t.device() != device || t.dtype() != dtype || !t.is_contiguous() ||
@@ -109,9 +82,10 @@ Tensor vulkan_backend::photara_gumbel_scores(const Tensor& weights, std::uint64_
             std::uint32_t count, seed_lo, seed_hi;
             std::array<std::uint32_t, 2> offsets{};
         };
-        static thread_local Backend<2> vk(
-            std::as_bytes(std::span{photara_gumbel_hlsl_spv}), sizeof(Push));
-        vk.launch(Push{checked_count(n), std::uint32_t(seed), std::uint32_t(seed >> 32)}, {weights, scores});
+        launch<2>(
+            photara_gumbel_hlsl_spv,
+            Push{checked_count(n), std::uint32_t(seed), std::uint32_t(seed >> 32)},
+            {weights, scores});
     }
     return scores;
 }
@@ -140,10 +114,9 @@ Tensor vulkan_backend::photara_error_map(
         float power;
         std::array<std::uint32_t, 4> offsets{};
     };
-    static thread_local Backend<4> vk(
-        std::as_bytes(std::span{photara_error_map_hlsl_spv}), sizeof(Push));
     const auto tiles = ((w + 15) / 16) * ((h + 15) / 16);
-    vk.launch(
+    launch<4>(
+        photara_error_map_hlsl_spv,
         Push{checked_count(h * w), checked_count(w), checked_count(h), mask_enabled, edge, power},
         {prediction, target, mask_enabled ? mask : Tensor{}, map}, tiles);
     return map;
@@ -213,10 +186,8 @@ void vulkan_backend::accumulate_detail_pairs(
         std::array<std::uint32_t, 14> offsets{};
     };
     const unsigned flags = (exchange ? 1u : 0u) | (footprint ? 2u : 0u) | (has_anchor ? 4u : 0u);
-    static thread_local Backend<14> vk(
-        std::as_bytes(std::span{photara_detail_pair_hlsl_spv}), sizeof(Push));
-    vk.launch(
-        Push{checked_count(n), width, height, flags, camera_position},
+    launch<14>(
+        photara_detail_pair_hlsl_spv, Push{checked_count(n), width, height, flags, camera_position},
         {means, numerator, denominator, peak, pair, has_anchor ? stats.detail_anchor : Tensor{},
          has_anchor ? stats.detail_axis : Tensor{}, exchange ? stats.exchange_mass : Tensor{},
          footprint ? footprint->pixels : Tensor{},
@@ -260,10 +231,9 @@ void vulkan_backend::split_gaussians(
         float min_opacity;
         std::array<std::uint32_t, 9> offsets{};
     };
-    static thread_local Backend<9> vk(
-        std::as_bytes(std::span{photara_axis_split_hlsl_spv}), sizeof(Push));
-    vk.launch(
-        Push{checked_count(n), split_axes.is_valid(), minimum_opacity},
+    launch<9>(
+        photara_axis_split_hlsl_spv,
+        Push{checked_count(n), split_axes.is_valid(), std::clamp(minimum_opacity, 1e-8F, 0.49F)},
         {indices, split_axes, parents.quaternions, parents.means, parents.log_scales,
          parents.opacity_logits, children.means, children.log_scales, children.opacity_logits});
 }
@@ -299,12 +269,11 @@ void accumulate_densification_stats_vulkan(
     const StatsPush push{
         checked_count(n), flags, options.inverse_resolution, options.step_score_power,
         options.oversize_screen_threshold, options.view_index};
-    static thread_local Backend<14> vk(
-        std::as_bytes(std::span{adc_stats_hlsl_spv}), sizeof(StatsPush));
-    vk.launch(
-        push, {refine_weight, visibility, radii, geometry_gradient, image_error, normalized_size,
-               stats.gradient, stats.count, stats.max_screen_radius, stats.priority,
-               stats.geometry_gradient, stats.image_error, stats.first_view, stats.view_support});
+    launch<14>(
+        adc_stats_hlsl_spv, push,
+        {refine_weight, visibility, radii, geometry_gradient, image_error, normalized_size,
+         stats.gradient, stats.count, stats.max_screen_radius, stats.priority,
+         stats.geometry_gradient, stats.image_error, stats.first_view, stats.view_support});
 }
 
 void inject_adc_revised_noise_vulkan(
@@ -331,11 +300,9 @@ void inject_adc_revised_noise_vulkan(
     };
     const Push push{
         checked_count(n), options.seed, options.standard_deviation, radii.is_valid() ? 1u : 0u};
-    static thread_local Backend<6> vk(
-        std::as_bytes(std::span{adc_revised_noise_hlsl_spv}), sizeof(Push));
-    vk.launch(
-        push, {model.means, model.log_scales, model.quaternions, model.opacity_logits, visibility,
-               radii});
+    launch<6>(
+        adc_revised_noise_hlsl_spv, push,
+        {model.means, model.log_scales, model.quaternions, model.opacity_logits, visibility, radii});
 }
 
 void inject_adc_noise_vulkan(
@@ -349,8 +316,6 @@ void inject_adc_noise_vulkan(
     checked_count(n * 3);
     const NoisePush push{
         checked_count(n), options.seed, options.standard_deviation, options.maximum_noise};
-    static thread_local Backend<3> vk(
-        std::as_bytes(std::span{adc_noise_hlsl_spv}), sizeof(NoisePush));
-    vk.launch(push, {model.means, model.opacity_logits, visibility});
+    launch<3>(adc_noise_hlsl_spv, push, {model.means, model.opacity_logits, visibility});
 }
 } // namespace photara::splat::detail

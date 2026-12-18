@@ -18,6 +18,10 @@ struct PushConstants
 [[vk::binding(2, 0)]] RWByteAddressBuffer row_partials;
 [[vk::binding(3, 0)]] RWByteAddressBuffer col_partials;
 [[vk::push_constant]] ConstantBuffer<PushConstants> pc;
+// SPIR-V BuiltIn SubgroupId and NumSubgroups. Vulkan does not specify a
+// mapping between the local thread index and the subgroup that owns it.
+[[vk::ext_builtin_input(40)]] static const uint subgroup_id;
+[[vk::ext_builtin_input(38)]] static const uint subgroup_count;
 
 groupshared uint train_tile[32][32];
 
@@ -40,14 +44,28 @@ void store_partial(RWByteAddressBuffer buffer, uint index, int3 value)
     buffer.Store3(index * 12u, uint3(asuint(value.x), asuint(value.y), asuint(value.z)));
 }
 
+// A workgroup with partially populated subgroups cannot shuffle all 32
+// descriptor words. Let each thread reduce one row and one column directly.
+int3 reduce_partial(uint query_base, uint train_base, uint local, bool column)
+{
+    int3 best = int3(0, -1, 0);
+    for (uint i = 0u; i < 32u; ++i)
+    {
+        const uint row = query_base + (column ? i : local);
+        const uint col = column ? local : i;
+        uint dot = 0u;
+        for (uint k = 0u; k < 32u; ++k)
+            dot = dot4add_u8packed(query.Load((row * 32u + k) * 4u), train_tile[col][k], dot);
+        insert(int(dot), int(column ? row : train_base + col), best);
+    }
+    return best;
+}
+
 [numthreads(512, 1, 1)]
 void main(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
 {
     const uint tid = gtid.x;
-    const uint lane = WaveGetLaneIndex();
-    const uint wave = tid >> 5u;
     const uint train_base = gid.x * 32u;
-    const uint query_base = gid.y * 512u + wave * 32u;
 
     if (tid < 256u)
     {
@@ -56,6 +74,24 @@ void main(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
             train_tile[tid / 8u][(tid % 8u) * 4u + k] = words[k];
     }
     GroupMemoryBarrierWithGroupSync();
+
+    // At the fixed subgroup size of 32, exactly 16 subgroups are needed
+    // to cover 512 invocations without any inactive lanes.
+    if (subgroup_count != 16u)
+    {
+        const uint base = gid.y * 512u + (tid & ~31u);
+        const uint local = tid & 31u;
+        if (base + local < pc.query_count)
+            store_partial(row_partials, gid.x * pc.query_count + base + local,
+                          reduce_partial(base, train_base, local, false));
+        if (pc.mutual != 0u && base < pc.query_count && train_base + local < pc.train_count)
+            store_partial(col_partials, (base / 32u) * pc.train_count + train_base + local,
+                          reduce_partial(base, train_base, local, true));
+        return;
+    }
+
+    const uint lane = WaveGetLaneIndex();
+    const uint query_base = gid.y * 512u + subgroup_id * 32u;
     // The final 512-row group can contain wholly absent 32-row waves.
     if (query_base >= pc.query_count) return;
 

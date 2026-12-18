@@ -1715,20 +1715,9 @@ GaussianModel Trainer::train_impl(
         // buckets, which hid their cost.
         cuda_profiler.mark(diagnostics::CudaTrainingStage::colour_forward);
         loss_render.color = *photo_color;
-        photara_tensor::Tensor densify_map;
-        const bool needs_emc_map =
-            densification_enabled && options_.densification_strategy == DensificationStrategy::emc;
-        if (vulkan_backend && (ppisp_enabled || bilagrid_enabled) && needs_emc_map) {
-            const bool mask_enabled =
-                target.has_mask && (options_.use_mask || target.mask_is_validity);
-            densify_map = detail::compute_ssim_cs_error_map(
-                loss_render.color, target.rgb, target.mask, mask_enabled,
-                options_.densify_loss_map_power);
-        }
         auto geometry_target = target;
         geometry_target.camera = raster_sample_camera(target.camera, raster_options);
-        detail::LossGradients loss;
-        loss = detail::compute_step_loss(
+        auto loss = detail::compute_step_loss(
             rasterizer, rendered, loss_render, target, geometry_target, options_,
             report_progress, depth_normal_active, allocate_geometry_gradients,
             ai_prior_active, ppisp_enabled || bilagrid_enabled || reference);
@@ -1783,11 +1772,14 @@ GaussianModel Trainer::train_impl(
             cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_loss);
             cuda_profiler.mark(diagnostics::CudaTrainingStage::multi_view_sample_backward);
         }
+        photara_tensor::Tensor densify_map;
+        const bool needs_emc_map =
+            densification_enabled && options_.densification_strategy == DensificationStrategy::emc;
         if (sample_exchange) {
             densify_map = detail::compute_edge_error_map(
                 loss_render.color, target.rgb, target.mask,
                 target.has_mask && (options_.use_mask || target.mask_is_validity));
-        } else if ((needs_emc_map || sample_detail) && !densify_map.is_valid()) {
+        } else if (needs_emc_map || sample_detail) {
             const bool mask_enabled =
                 target.has_mask && (options_.use_mask || target.mask_is_validity);
             densify_map = detail::compute_ssim_cs_error_map(

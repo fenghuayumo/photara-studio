@@ -925,6 +925,7 @@ void Context::destroy() {
         slot.encoder = {};
     for (photara::vk::ComputePipeline& pipeline : pipelines_)
         pipeline = {};
+    embedded_pipelines_.clear();
     runtime_ = {};
     if (upload_command_pool_ != VK_NULL_HANDLE) {
         vkDestroyCommandPool(device_, upload_command_pool_, nullptr);
@@ -1507,7 +1508,6 @@ void Context::dispatch(
     active_compute().encoder.dispatch(
         pipeline, std::span<const photara::vk::BufferBinding>{converted.data(), bindings.size()},
         push_constants, push_bytes, groups_x, groups_y, groups_z);
-    ++op_profile_.dispatches;
     if (profile) {
         vkCmdWriteTimestamp(
             command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, op_profile_.pool,
@@ -1524,6 +1524,32 @@ void Context::dispatch(
             static_cast<std::uint32_t>(shader) * OpProfile::kElementBuckets + bucket);
         ++op_profile_.recorded;
     }
+    finish_dispatch_locked();
+}
+
+void Context::dispatch_embedded(
+    std::span<const std::byte> spirv,
+    std::span<const photara::vk::BufferBinding> bindings,
+    const void* push_constants,
+    std::uint32_t push_bytes,
+    std::uint32_t groups_x,
+    std::uint32_t groups_y,
+    std::uint32_t groups_z) {
+    if (!groups_x || !groups_y || !groups_z)
+        return;
+    std::scoped_lock lock(mutex_);
+    auto& pipeline = embedded_pipelines_[spirv.data()];
+    if (!pipeline.valid())
+        pipeline = runtime_.create_compute(spirv, static_cast<std::uint32_t>(bindings.size()), push_bytes);
+
+    begin_batch_locked();
+    active_compute().encoder.dispatch(
+        pipeline, bindings, push_constants, push_bytes, groups_x, groups_y, groups_z);
+    finish_dispatch_locked();
+}
+
+void Context::finish_dispatch_locked() {
+    ++op_profile_.dispatches;
     // The next dispatch in this batch reads what this one wrote.
     record_barrier_locked();
     if (++batch_commands_ >= kMaxCommandsPerBatch) {

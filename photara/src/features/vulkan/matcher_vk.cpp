@@ -89,6 +89,7 @@ public:
         std::size_t offset;
         std::size_t bytes;
         std::uint64_t generation;
+        DescriptorStorage storage;
     };
 
     // Grows the host-visible descriptor mirror so that `bytes` more descriptors
@@ -135,10 +136,12 @@ public:
     // Reserves (or reuses) a padded device range for one FeatureSet and stages
     // new descriptors for a transfer into the device-local cache.
     Reservation reserve(const FeatureSet& features) {
+        const std::size_t payload = features.keypoints.size() * 128;
         const auto found = cache.find(features.descriptor_identity);
         if (found != cache.end() &&
             found->second.generation == features.descriptor_generation &&
-            found->second.bytes == features.descriptors_u8.size())
+            found->second.storage == features.storage &&
+            found->second.bytes == payload)
             return {found->second.offset};
         const std::size_t bytes = padded(features.keypoints.size()) * 128;
         if (!staging.valid() || !descriptors.valid() || used + bytes > capacity)
@@ -146,12 +149,18 @@ public:
         const std::size_t offset = used;
         std::uint8_t* destination =
             static_cast<std::uint8_t*>(staging->mapped_host()) + offset;
-        std::memcpy(destination, features.descriptors_u8.data(),
-                    features.descriptors_u8.size());
-        std::memset(destination + features.descriptors_u8.size(), 0, bytes - features.descriptors_u8.size());
+        if (features.storage == DescriptorStorage::float32) {
+            // Use the CUDA frontend's quantization once per cache miss, keeping
+            // both the original float input and its cache identity intact.
+            FeatureSet quantized = features;
+            quantized.compress_descriptors_u8();
+            std::memcpy(destination, quantized.descriptors_u8.data(), payload);
+        } else {
+            std::memcpy(destination, features.descriptors_u8.data(), payload);
+        }
+        std::memset(destination + payload, 0, bytes - payload);
         cache[features.descriptor_identity] =
-            Entry{offset, features.descriptors_u8.size(),
-                  features.descriptor_generation};
+            Entry{offset, payload, features.descriptor_generation, features.storage};
         used += bytes;
         return {offset};
     }
@@ -265,11 +274,10 @@ std::vector<MatchSet> VulkanMutualRatioMatcher::match_batch(
         for (const auto& [query, train] : batch) {
             for (const auto* features : {query, train}) {
                 features->validate();
-                if (features->storage != DescriptorStorage::uint8 ||
-                    features->descriptor_dimension != 128 ||
+                if (features->descriptor_dimension != 128 ||
                     features->keypoints.size() > impl_->options.maximum_features)
                     throw std::invalid_argument(
-                        "Vulkan matcher expects bounded 128D u8 descriptors");
+                        "Vulkan matcher expects bounded 128D descriptors");
             }
             const auto query_count = query->keypoints.size();
             const auto train_count = train->keypoints.size();

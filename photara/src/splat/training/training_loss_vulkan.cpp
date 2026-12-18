@@ -228,8 +228,8 @@ LossGradients compute_step_loss_vulkan(
     bool owned_color_gradient) {
     LossGradients loss;
     const bool mask_enabled = target.has_mask && (options_.use_mask || target.mask_is_validity);
-    if (owned_color_gradient)
-        loss.color = loss_render.color;
+    // Leave the destination empty so photometric_loss allocates a separate
+    // gradient. Edge scores and split directions still read the corrected RGB.
     loss.total = loss.rgb = rasterizer.photometric_loss(
         loss_render, target.rgb, target.mask, mask_enabled, options_.ssim_weight,
         options_.photometric_weight, report_progress, owned_color_gradient ? &loss.color : nullptr);

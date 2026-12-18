@@ -186,12 +186,19 @@ model.
   Small nodes limit worker fan-out. The inverted index uses document
   frequencies as posting lengths and scatters in image order, keeping
   the previous sorted accumulation order and all-stop-word fallback.
+- Both GPU matchers accept 128-dimensional float and byte descriptors in
+  the same batch. The Vulkan matcher quantizes float inputs on cache misses
+  using the same scale of 512 and byte saturation as CUDA. The original
+  float descriptors stay available to the caller.
 - The CUDA matcher zero-pads uploaded descriptors to whole 32-row tiles.
   Tensor Core kernels read aligned 16-byte slices and independent warps
   reduce rows and columns. The Vulkan tiled matcher also uses aligned
   16-byte loads and independent row/column reductions. Its 32-lane integer
   dot-product variant broadcasts query words within each subgroup. It requires
   a 512-thread workgroup in X and compute subgroup arithmetic and shuffle.
+  Vulkan uses the actual subgroup ID to assign query blocks. A workgroup
+  with fewer than 32 active lanes in any subgroup computes its row and
+  column reductions directly without shuffles.
   Both paths skip absent query blocks and preserve first-index tie handling.
   The Vulkan ratio test looks up the same float-rounded angular distances
   that CUDA computes with double-precision `acos`.

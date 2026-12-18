@@ -2490,6 +2490,7 @@ class SplatRasterizer::Impl {
                                       image_bytes};
             vkCmdCopyBuffer(command_, result.gradient.buffer, gradient_destination.buffer, 1,
                             &region);
+            publish_tensor_copies();
         }
         // The color gradient is consumed by the backward on the same queue, and
         // read_photometric_loss drains through the context's read path before it
@@ -2799,6 +2800,17 @@ class SplatRasterizer::Impl {
     }
 
   private:
+    void publish_tensor_copies() {
+        // A later dispatch on this queue may consume the copied tensors directly.
+        // The encoder's automatic dispatch barriers cover only shader writes.
+        encoder_ring_.acquire().barrier(
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_ACCESS_TRANSFER_WRITE_BIT,
+            VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+    }
+
     void record_buffer_copy(const SplatBufferView& source, const SplatBufferView& destination) {
         require(destination.buffer != VK_NULL_HANDLE && destination.bytes >= source.bytes,
                 "device copy destination is too small");
@@ -2891,6 +2903,8 @@ class SplatRasterizer::Impl {
             region.size = pair.source.bytes;
             vkCmdCopyBuffer(command_, pair.source.buffer, pair.destination.buffer, 1, &region);
         }
+        if (barrier_count != 0)
+            publish_tensor_copies();
     }
 
     void query_subgroup_properties() {

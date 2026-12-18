@@ -175,6 +175,17 @@ class Context {
         std::uint32_t groups_y = 1,
         std::uint32_t groups_z = 1);
 
+    // Record a client kernel using this context's pooled tensor buffers. The
+    // embedded SPIR-V must have static storage and one fixed pipeline layout.
+    void dispatch_embedded(
+        std::span<const std::byte> spirv,
+        std::span<const photara::vk::BufferBinding> bindings,
+        const void* push_constants,
+        std::uint32_t push_bytes,
+        std::uint32_t groups_x,
+        std::uint32_t groups_y = 1,
+        std::uint32_t groups_z = 1);
+
     // Submits every command recorded so far and waits for the queue to drain.
     // Ops record into one command buffer and submit once per flush instead of
     // once per op; a host readback (download) and shutdown flush implicitly.
@@ -277,6 +288,7 @@ class Context {
     void flush_locked();
     void submit_async_locked();
     void retire_async_locked();
+    void finish_dispatch_locked();
     void record_barrier_locked();
     [[nodiscard]] VkCommandBuffer command_buffer();
 
@@ -319,6 +331,7 @@ class Context {
     photara::vk::Device runtime_;
     std::array<photara::vk::ComputePipeline, static_cast<std::size_t>(ShaderId::Count)>
         pipelines_{};
+    std::unordered_map<const std::byte*, photara::vk::ComputePipeline> embedded_pipelines_;
     std::array<ComputeSlot, kComputeSlotCount> compute_slots_{};
     std::size_t compute_slot_index_ = 0;
     std::size_t compute_slot_count_ = kComputeSlotCount;

@@ -235,12 +235,50 @@ void test_matcher_ratio_boundary() {
     check(.8F, 262145, 262143); // Saturates the best angular distance to zero.
 }
 
+void test_matcher_float_tail() {
+    // Put the only two valid matches on opposite sides of both tile boundaries.
+    const auto make = [](std::size_t count) {
+        FeatureSet features;
+        features.image_width = features.image_height = 512;
+        features.descriptor_dimension = 128;
+        features.keypoints.resize(count);
+        features.descriptors.resize(count * 128);
+        std::fill_n(features.descriptors.end() - 192, 128, .125F);
+        return features;
+    };
+    auto query = make(513);
+    auto train = make(33);
+    auto query_u8 = query;
+    auto train_u8 = train;
+    query_u8.compress_descriptors_u8();
+    train_u8.compress_descriptors_u8();
+    VulkanMutualRatioMatcher matcher;
+    const std::vector<FeatureMatcher::Pair> pairs{
+        {&query, &train}, {&query_u8, &train}, {&query, &train_u8}, {&query, &train}};
+    const MatchSet expected{{{511, 31, 1.F}, {512, 32, 1.F}}};
+    for (const auto& result : matcher.match_batch(pairs))
+        require_same_matches(result, expected, "mixed float and byte descriptor tails");
+    if (query.storage != DescriptorStorage::float32 || train.storage != DescriptorStorage::float32 ||
+        query.descriptors != make(513).descriptors || train.descriptors != make(33).descriptors)
+        throw std::runtime_error("Vulkan matcher changed the input descriptors");
+
+    std::fill_n(query.descriptors.end() - 128, 64, 0.F);
+    query.mark_descriptors_modified();
+    require_same_matches(matcher.match(query, train), MatchSet{{{511, 31, 1.F}}},
+                         "float descriptor cache invalidation");
+    query.compress_descriptors_u8();
+    std::fill(query.descriptors_u8.begin(), query.descriptors_u8.end(), 0);
+    query.mark_descriptors_modified();
+    require_same_matches(matcher.match(query, train), {}, "float to byte storage change");
+}
+
 void test_matcher() {
     if (!VulkanMutualRatioMatcher::is_built()) {
         std::cout << "vulkan matcher: backend not built\n";
         return;
     }
     test_matcher_ratio_boundary();
+    test_matcher_float_tail();
     constexpr std::uint32_t width = 512, height = 384;
     std::vector<std::uint8_t> first;
     const auto second =
@@ -494,6 +532,8 @@ void test_extractor() {
                   << '\n';
     }
     const auto matches = matcher.match(q, t);
+    require_same_matches(matcher.match(features0, features1), matches,
+                         "direct Vulkan SIFT float descriptor matching");
     std::cout << "vulkan sift: matches=" << matches.matches.size() << '\n';
     if (matches.matches.size() < 60)
         throw std::runtime_error("vulkan sift shift matching failed");
