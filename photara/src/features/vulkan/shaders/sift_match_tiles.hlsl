@@ -30,15 +30,9 @@ struct PushConstants
 #define TILE_ROWS 32
 #endif
 
-groupshared uint query_tile[TILE_ROWS][32]; // TILE_ROWS x 128 bytes
-groupshared uint train_tile[32][32];
+groupshared uint4 query_tile[TILE_ROWS][8]; // TILE_ROWS x 128 bytes
+groupshared uint4 train_tile[32][8];
 groupshared int dots[TILE_ROWS][32];
-
-uint load_word(RWByteAddressBuffer descriptors, uint row, uint word, uint count)
-{
-    if (row >= count) return 0u;
-    return descriptors.Load((row * 32u + word) * 4u);
-}
 
 uint byte_dot(uint a, uint b)
 {
@@ -80,18 +74,16 @@ void main(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
     const uint query_base = gid.y * TILE_ROWS;
     const uint train_base = gid.x * 32u;
 
-    for (uint e = tid; e < TILE_ROWS * 32u; e += 256u)
+    // The device cache zero-pads descriptors to complete 32-row tiles.
+    // A tall query tile can extend beyond that final padded block.
+    const uint padded_query_count = (pc.query_count + 31u) & ~31u;
+    for (uint e = tid; e < TILE_ROWS * 8u; e += 256u)
     {
-        const uint r = e >> 5u;
-        const uint k = e & 31u;
-        query_tile[r][k] = load_word(query, query_base + r, k, pc.query_count);
+        const uint row = query_base + e / 8u;
+        query_tile[e / 8u][e % 8u] = row < padded_query_count
+            ? query.Load4(row * 128u + (e % 8u) * 16u) : 0u;
     }
-    for (uint e = tid; e < 1024u; e += 256u)
-    {
-        const uint r = e >> 5u;
-        const uint k = e & 31u;
-        train_tile[r][k] = load_word(train, train_base + r, k, pc.train_count);
-    }
+    train_tile[tid / 8u][tid % 8u] = train.Load4(train_base * 128u + tid * 16u);
     GroupMemoryBarrierWithGroupSync();
 
     for (uint e = tid; e < TILE_ROWS * 32u; e += 256u)
@@ -103,13 +95,13 @@ void main(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
         [unroll]
         for (uint k = 0u; k < 32u; ++k)
         {
-            dot = dot4add_u8packed(query_tile[r][k], train_tile[c][k], dot);
+            dot = dot4add_u8packed(query_tile[r][k / 4u][k % 4u], train_tile[c][k / 4u][k % 4u], dot);
         }
 #else
         [unroll]
         for (uint k = 0u; k < 32u; ++k)
         {
-            dot += byte_dot(query_tile[r][k], train_tile[c][k]);
+            dot += byte_dot(query_tile[r][k / 4u][k % 4u], train_tile[c][k / 4u][k % 4u]);
         }
 #endif
         dots[r][c] = int(dot);
@@ -121,7 +113,7 @@ void main(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
     if (tid < TILE_ROWS && query_base + tid < pc.query_count)
     {
         int3 best = int3(0, -1, 0);
-        for (uint c = 0u; c < 32u && train_base + c < pc.train_count; ++c)
+        [unroll] for (uint c = 0u; c < 32u; ++c)
         {
             insert(dots[tid][c], int(train_base + c), best);
         }
@@ -131,20 +123,20 @@ void main(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
 
     // Column partials stay per 32 query rows, so each half of a tall tile
     // reduces its own rows.
-    if (pc.mutual != 0u && tid < TILE_ROWS / 32u * 32u)
+    // Other lanes reduce columns concurrently. A padded row/column scores
+    // zero and cannot displace a valid match or change the first-index tie.
+    if (pc.mutual != 0u && tid >= TILE_ROWS)
     {
-        const uint half = tid >> 5u;
-        const uint c = tid & 31u;
-        const uint row0 = query_base + half * 32u;
-        if (train_base + c < pc.train_count)
+        for (uint column = tid - TILE_ROWS; column < TILE_ROWS; column += 256u - TILE_ROWS)
         {
+            const uint block = column / 32u;
+            const uint c = column % 32u;
+            const uint row0 = query_base + block * 32u;
+            if (row0 >= pc.query_count || train_base + c >= pc.train_count) continue;
             int3 best = int3(0, -1, 0);
-            for (uint r = 0u; r < 32u && row0 + r < pc.query_count; ++r)
-            {
-                insert(dots[half * 32u + r][c], int(row0 + r), best);
-            }
-            store_partial(col_partials,
-                          (row0 / 32u) * pc.train_count + train_base + c, best);
+            [unroll] for (uint r = 0u; r < 32u; ++r)
+                insert(dots[block * 32u + r][c], int(row0 + r), best);
+            store_partial(col_partials, (row0 / 32u) * pc.train_count + train_base + c, best);
         }
     }
 }

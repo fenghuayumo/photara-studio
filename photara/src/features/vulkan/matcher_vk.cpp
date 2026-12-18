@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <stdexcept>
@@ -66,6 +67,24 @@ public:
             budget, std::max<std::uint64_t>(minimum, 4ULL << 20));
     }
 
+    void prepare_angular_distances() {
+        if (angular_distances.valid()) return;
+        // CUDA rounds a double-precision acos to float. Quantized descriptors
+        // have just 512² unsaturated dot products, even on devices without FP64.
+        constexpr std::size_t scale = 512 * 512;
+        constexpr auto bytes = scale * sizeof(float);
+        auto upload = context->allocate(bytes, true);
+        auto* angles = static_cast<float*>(upload->mapped_host());
+        for (std::size_t dot = 0; dot < scale; ++dot)
+            angles[dot] = static_cast<float>(std::acos(static_cast<double>(dot) / scale));
+        upload->flush(0, bytes);
+        auto table = context->allocate(bytes, false);
+        context->begin();
+        context->queue_upload(*upload, 0, bytes, *table, 0);
+        context->submit_and_wait();
+        angular_distances = std::move(table);
+    }
+
     struct Entry {
         std::size_t offset;
         std::size_t bytes;
@@ -127,9 +146,9 @@ public:
         const std::size_t offset = used;
         std::uint8_t* destination =
             static_cast<std::uint8_t*>(staging->mapped_host()) + offset;
-        std::memset(destination, 0, bytes);
         std::memcpy(destination, features.descriptors_u8.data(),
                     features.descriptors_u8.size());
+        std::memset(destination + features.descriptors_u8.size(), 0, bytes - features.descriptors_u8.size());
         cache[features.descriptor_identity] =
             Entry{offset, features.descriptors_u8.size(),
                   features.descriptor_generation};
@@ -139,6 +158,7 @@ public:
 
     VulkanMutualRatioMatcherOptions options;
     Context* context{};
+    BufferRef angular_distances;
     std::uint64_t budget{};
     std::uint64_t initial_capacity{};
     std::size_t capacity{};
@@ -187,6 +207,7 @@ void VulkanMutualRatioMatcher::clear_prepared() {
     impl_->col_partials = {};
     impl_->output = {};
     impl_->readback = {};
+    impl_->angular_distances = {};
     // This is a phase boundary, not just a lookup-table reset. In particular,
     // weak-view extraction and BA must not inherit an unused descriptor mirror.
     impl_->descriptors = {};
@@ -258,6 +279,7 @@ std::vector<MatchSet> VulkanMutualRatioMatcher::match_batch(
         }
 
         std::lock_guard lock(impl_->mutex);
+        if (row_size) impl_->prepare_angular_distances();
         // Grow before recording: the previous batch was synchronized, so no
         // queued work can still reference the old mirror.
         impl_->ensure_capacity(begin == 0 && impl_->used == 0 &&
@@ -344,10 +366,10 @@ std::vector<MatchSet> VulkanMutualRatioMatcher::match_batch(
                     impl_->options.mutual_check ? 1.0F : 0.0F,
                     static_cast<std::uint32_t>(output_offset),
                     0U};
-                const std::array<BufferBinding, 3> finish_bindings{
+                const std::array<BufferBinding, 4> finish_bindings{
                     binding(row_partials),
                     binding(col_partials.valid() ? col_partials : row_partials),
-                    binding(output)};
+                    binding(output), binding(impl_->angular_distances)};
                 context.dispatch(Shader::MatchFinish, finish_bindings, &finish_push,
                                  sizeof(finish_push),
                                  static_cast<std::uint32_t>((query_count + 255) / 256));

@@ -18,6 +18,7 @@ struct PushConstants
 [[vk::binding(0, 0)]] RWByteAddressBuffer row_partials;
 [[vk::binding(1, 0)]] RWByteAddressBuffer col_partials;
 [[vk::binding(2, 0)]] RWByteAddressBuffer output;
+[[vk::binding(3, 0)]] StructuredBuffer<float> angular_distances;
 [[vk::push_constant]] ConstantBuffer<PushConstants> pc;
 
 int3 load_partial(RWByteAddressBuffer buffer, uint index)
@@ -42,8 +43,8 @@ void insert(int value, int index, inout int3 best)
 
 int accepted_match(int3 best, float ratio)
 {
-    const float d = acos(min(float(best.x) * (1.0f / 262144.0f), 1.0f));
-    const float second = acos(min(float(best.z) * (1.0f / 262144.0f), 1.0f));
+    const float d = best.x < 262144 ? angular_distances[best.x] : 0.0f;
+    const float second = best.z < 262144 ? angular_distances[best.z] : 0.0f;
     return d < 0.7f && d < ratio * second ? best.y : -1;
 }
 

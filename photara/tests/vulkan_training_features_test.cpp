@@ -1,15 +1,22 @@
+#include "splat_densify_photara_evidence.hpp"
+#include "splat_densify_photara_sampling.hpp"
 #include "splat/visualize.hpp"
 #include "splat/trainer.hpp"
 #include "core/camera_projection.hpp"
 #include "io/image.hpp"
 #include "../src/splat/training/densification/adc_backends.hpp"
+#include "../src/splat/training/densification/densify_photara.hpp"
 #include "../src/splat/render/geometry_vulkan.hpp"
 #include "photara_tensor/vulkan/backend.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <numeric>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <limits>
+#include <random>
 #include <stdexcept>
 #include <thread>
 using namespace photara::splat;
@@ -18,6 +25,39 @@ constexpr auto gpu = photara_tensor::Device::Vulkan;
 void require(bool b, const char* message) {
     if (!b)
         throw std::runtime_error(message);
+}
+
+void parent_sampling_test() {
+    const auto check = [](const std::vector<float>& weights, std::size_t k, unsigned seed) {
+        std::mt19937 random(seed), reference(seed);
+        const std::uint64_t high = reference();
+        const std::uint64_t low = reference();
+        auto expected = test::gumbel_reference(weights, k, (high << 32) | low);
+        std::sort(expected.begin(), expected.end()); // The public selector compacts in row order.
+        // Exercise a nonzero storage offset, as in candidate subsets.
+        std::vector<float> backing{123.F};
+        backing.insert(backing.end(), weights.begin(), weights.end());
+        const auto input = Tensor::from_vector(backing, {backing.size()}, gpu).slice(0, 1, backing.size());
+        const auto selected = densification::select_densify_photara_parents(
+            input, {}, {}, k, 0, k, &random);
+        require(selected.parents.to_vector_int() == expected, "Vulkan parents differ from CUDA ranking");
+        require(random == reference, "Vulkan parent sampling advanced the host RNG differently");
+    };
+    std::vector<float> varied(513);
+    for (std::size_t i = 0; i < varied.size(); ++i)
+        varied[i] = std::exp(float(int(i % 41) - 20) * .4F);
+    for (unsigned seed : {0U, 42U, 0xFFFFFFFFU}) {
+        check(std::vector<float>(64, 1.F), 8, seed);
+        check(varied, 65, seed);
+        check({1e-12F, 1e-27F}, 1, seed);
+        check({0.F, -1.F, -0.F, NAN, INFINITY, std::numeric_limits<float>::denorm_min(), 1e-38F},
+              7, seed);
+    }
+    // These rows draw the same 23-bit variate with seed 42. CUDA's packed
+    // key selects the higher row when both have the same weight.
+    std::vector<float> tied(2679, 0.F);
+    tied[1453] = tied[2678] = 1.F;
+    check(tied, 1, 42);
 }
 Camera camera() {
     Camera c;
@@ -67,6 +107,84 @@ GaussianModel model(unsigned n) {
     m.log_scales = Tensor::full({n, 3}, -2.F, gpu);
     m.opacity_logits = Tensor::full({n, 1}, -4.F, gpu);
     return m;
+}
+
+void resolution_sort_lifetime_test() {
+    auto m = model(257);
+    auto c = camera();
+    RasterizeOptions options;
+    options.require_depth = false;
+    Rasterizer resized, fresh;
+    // First frame seeds the direct sort. The next uses the other ping-pong
+    // buffer for indirect sorting. Adding a tile then restores the direct sort.
+    (void)resized.forward(m, c, options);
+    (void)resized.forward(m, c, options);
+    ++c.width;
+    const auto target = Tensor::full({3, c.height, c.width}, .3F, gpu);
+    const auto backward_after_loss = [&](Rasterizer& raster) {
+        const auto frame = raster.forward(m, c, options);
+        raster.photometric_loss(frame, target, {}, false, .2F, 1.F);
+        return raster.backward(m, frame, {}, {}, {}, {}).means.to_vector();
+    };
+    const auto expected = backward_after_loss(fresh);
+    const auto actual = backward_after_loss(resized);
+    require(expected.size() == actual.size() &&
+                std::any_of(expected.begin(), expected.end(), [](float x) { return std::abs(x) > 1e-8F; }),
+            "Resolution transition fixture has no position gradients");
+    for (std::size_t i = 0; i < actual.size(); ++i)
+        require(std::abs(actual[i] - expected[i]) <= 1e-7F + 1e-4F * std::abs(expected[i]),
+                "Resolution transition corrupted the sorted instances used by backward");
+}
+
+void densification_evidence_test() {
+    // A single Gaussian's alpha image gives an independent oracle for every
+    // contributing pixel, including empty pixels and tile-boundary ties.
+    const auto c = camera();
+    auto m = model(1);
+    m.means = Tensor::from_vector({0.F, 0.F, 2.F}, {1, 3}, gpu);
+    m.log_scales = Tensor::full({1, 3}, -.8F, gpu);
+    m.opacity_logits = Tensor::full({1, 1}, 1.F, gpu);
+    for (auto method : {RenderMethod::gaussian_3dgs, RenderMethod::gaussian_3dgut}) {
+        m.render_method = method;
+        const bool gs = method == RenderMethod::gaussian_3dgs;
+        Rasterizer raster;
+        RasterizeOptions options;
+        options.require_depth = false;
+        options.record_detail_pixels = gs;
+        options.record_refine_weight = false;
+        if (gs)
+            options.contribution_peak = Tensor::zeros({1}, gpu);
+        auto frame = raster.forward(m, c, options);
+        auto ones = Tensor::ones({c.height, c.width}, gpu);
+        auto gradients = raster.backward(m, frame, Tensor::zeros_like(frame.color), {}, {}, {}, ones);
+        const auto alpha = frame.alpha.to_vector();
+        const float mass = std::accumulate(alpha.begin(), alpha.end(), 0.F);
+        require(mass > 1.F && std::abs(gradients.densify_weight.to_vector()[0] - mass) < 1e-4F * mass &&
+                    std::abs(gradients.densify_weight_den.to_vector()[0] - mass) < 1e-4F * mass,
+                "Vulkan densification mass differs from visible alpha");
+        require(!gradients.refine_weight.is_valid(), "Fixed topology retained refinement weights");
+        if (gs) {
+            const auto peak = *std::max_element(alpha.begin(), alpha.end());
+            const auto key = gradients.detail_pixels.to_vector();
+            const auto pixel = std::bit_cast<std::uint32_t>(key[0]);
+            require(pixel < alpha.size() && std::abs(alpha[pixel] - peak) < 1e-5F &&
+                        std::abs(key[1] - peak) < 1e-5F &&
+                        std::abs(options.contribution_peak.to_vector()[0] - peak) < 1e-5F &&
+                        frame.visibility.to_vector()[0] == 1.F,
+                    "Vulkan peak pixel, contribution or visibility differs from forward");
+        }
+    }
+
+    auto stats = detail::make_densification_stats(2, gpu);
+    auto weights = Tensor::ones({2}, gpu);
+    auto visible = Tensor::from_vector({1.F, 0.F}, {2}, gpu);
+    auto radii = Tensor::from_vector(std::vector<int>{1, 1}, {2}, gpu);
+    for (int view : {0, 0, 3}) {
+        detail::accumulate_densification_stats(weights, visible, radii, stats, c.width, c.height,
+                                               true, true, 1.F, 0.F, {}, view);
+        require(stats.view_support.to_vector() == std::vector<float>{view == 3 ? 2.F : 1.F, 0.F},
+                "Distinct view support counted a duplicate camera or an invisible Gaussian");
+    }
 }
 
 void compact_rgb_snapshots_test() {
@@ -391,6 +509,14 @@ void training_test() {
     require(
         result.size() > 4 && result.size() <= 16 && reports >= 8,
         "Densify Photara training did not refine/report");
+    auto capped = o;
+    capped.iterations = capped.grow_stop_iter = capped.refine_stop_iter = 17;
+    capped.densification_cap = 4;
+    capped.densify_gradient_threshold = .001F;
+    capped.cross_view_detail = true;
+    capped.use_ppisp = capped.use_bilateral_grid = false;
+    auto capped_result = Trainer(capped).train(scene);
+    require(capped_result.size() == 4, "Capped Photara training changed the row budget");
     for (float x : result.means.to_vector())
         require(std::isfinite(x), "Densify Photara produced invalid positions");
     // Busy transports must skip rasterization, and a rejected submission must
@@ -473,6 +599,12 @@ int main() {
     int status = 0;
     std::thread worker([&] {
         try {
+            parent_sampling_test();
+            resolution_sort_lifetime_test();
+            test::cross_view_detail_observation_correctness(gpu);
+            test::exchange_edge_evidence_correctness(gpu);
+            test::cross_view_footprint_correctness(gpu);
+            densification_evidence_test();
             masked_depth_query_test();
             compact_rgb_snapshots_test();
             zero_depth_query_gradient_test();

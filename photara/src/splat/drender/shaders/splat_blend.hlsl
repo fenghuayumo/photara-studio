@@ -156,8 +156,12 @@ void main(uint3 group_id : SV_GroupID, uint3 group_thread : SV_GroupThreadID, ui
                     continue;
                 }
                 float weight = alpha * transmittance;
-                if (stats)
-                    InterlockedOr(out_u[sid[j]], 1u);
+                if (stats) {
+                    if (pc.u3 & 1024u)
+                        InterlockedMax(out_u[sid[j]], asuint(weight));
+                    else
+                        InterlockedOr(out_u[sid[j]], 1u);
+                }
                 color0 += srgb[j].x * weight;
                 color1 += srgb[j].y * weight;
                 color2 += srgb[j].z * weight;

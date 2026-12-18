@@ -160,6 +160,7 @@ class SplatRasterizer::Impl {
           blend_rings_(context.create_pipeline("splat_blend_rings.hlsl.spv", 7, sizeof(Push))),
           blend_training_(
               context.create_pipeline("splat_blend_training.hlsl.spv", 7, sizeof(Push))),
+          densify_evidence_(context.create_pipeline("splat_densify_evidence.hlsl.spv", 9, sizeof(Push))),
           pruning_scores_(
               context.create_pipeline("splat_pruning_scores.hlsl.spv", 6, sizeof(Push))),
           median_backward_(
@@ -250,6 +251,8 @@ class SplatRasterizer::Impl {
             loss_profile_enabled_ = create_timestamp_query_pool(
                 loss_timestamp_pool_, "splat_vulkan_loss_profile");
         if (subgroup_backward_supported_) {
+            densify_evidence_subgroup_ = context.create_pipeline(
+                "splat_densify_evidence_subgroup.hlsl.spv", 9, sizeof(Push));
             pruning_scores_subgroup_ =
                 context.create_pipeline("splat_pruning_scores_subgroup.hlsl.spv", 6, sizeof(Push));
             if (context_.buffer_float32_atomic_add &&
@@ -262,8 +265,8 @@ class SplatRasterizer::Impl {
         emit_group_limit_ = std::max(1u, std::min(properties.limits.maxComputeWorkGroupCount[0],
             environment_interval("SPLAT_DRENDER_EMIT_MAX_GROUPS",
                                  properties.limits.maxComputeWorkGroupCount[0])));
-        phase_alignment_ =
-            std::max<VkDeviceSize>(256, properties.limits.minStorageBufferOffsetAlignment);
+        storage_alignment_ = std::max<VkDeviceSize>(4, properties.limits.minStorageBufferOffsetAlignment);
+        phase_alignment_ = std::max<VkDeviceSize>(256, storage_alignment_);
     }
 
     ~Impl() {
@@ -1102,6 +1105,8 @@ class SplatRasterizer::Impl {
             blend_push.u[3] = (settings.need_depth ? k_flag_geometry : 0u) |
                               (settings.pixel_snapshots ? k_flag_snapshot : 0u) |
                               (!pack_rgba ? k_flag_stats : 0u) | (gut_candidates ? 512u : 0u);
+            if (settings.record_contribution_peak)
+                blend_push.u[3] |= 1024u;
             blend_push.u[4] = camera.mode;
             blend_push.u[5] = static_cast<std::uint32_t>(wrap_width);
             set_float(blend_push, 6, camera.fx);
@@ -1358,6 +1363,50 @@ class SplatRasterizer::Impl {
         begin_batch();
         record_copy_frame_device(source, destination);
         flush_batch();
+    }
+
+    void densify_evidence_device(const SplatBufferView& error, const SplatBufferView& sums,
+                                const SplatBufferView& keys) {
+        const std::scoped_lock lock(context_.dispatch_mutex);
+        require(last_frame_has_snapshots_, "densification evidence requires a training frame");
+        const auto sum_bytes = std::uint64_t(count_) * 2 * sizeof(float);
+        require(error.buffer && error.bytes >= last_pixels_ * sizeof(float) &&
+                    sums.buffer && sums.bytes >= sum_bytes && sums.offset % storage_alignment_ == 0 &&
+                    (!keys.buffer || (keys.bytes >= sum_bytes && keys.offset % storage_alignment_ == 0)),
+                "invalid densification evidence buffers");
+        if (!last_instances_)
+            return;
+        Push push{};
+        push.u[0] = last_width_;
+        push.u[1] = last_height_;
+        push.u[2] = last_grid_x_;
+        push.u[3] = last_mode_;
+        push.u[4] = static_cast<unsigned>(last_wrap_width_);
+        push.u[5] = count_;
+        push.u[6] = last_pixels_;
+        // Error maps can be unaligned tensor slices.
+        require(error.offset % 4 == 0 && (error.offset / 4 + last_pixels_) <= UINT32_MAX,
+                "invalid densification error map offset");
+        push.u[7] = static_cast<unsigned>(error.offset / 4);
+        push.u[14] = last_primitive_ == SplatPrimitive::gaussian_3dgut;
+        push.u[15] = keys.buffer ? 1u : 0u;
+        push.u[19] = last_gauss_slots_;
+        set_float(push, 9, last_fx_);
+        set_float(push, 10, last_fy_);
+        set_float(push, 11, last_cx_);
+        set_float(push, 12, last_cy_);
+        const std::vector<VkDescriptorBufferInfo> infos{
+            descriptor(tile_ranges_), descriptor(*last_instance_values_), descriptor(gauss_f_),
+            descriptor(out_f_), descriptor(out_u_), descriptor(*frame_camera_),
+            {error.buffer, 0, error.offset + last_pixels_ * sizeof(float)},
+            descriptor(sums, sum_bytes), keys.buffer ? descriptor(keys, sum_bytes) : descriptor(dummy_)};
+        const auto& pipeline = densify_evidence_subgroup_.valid() ? densify_evidence_subgroup_ : densify_evidence_;
+        dispatch_infos(pipeline, infos, push, last_grid_x_, div_up(last_height_, k_tile));
+        if (keys.buffer) {
+            push.u[15] = 2;
+            dispatch_infos(pipeline, infos, push, last_grid_x_, div_up(last_height_, k_tile));
+        }
+        submit_batch(false);
     }
 
     void pruning_scores_device(const SplatBufferView& scores, bool gaussian_pop) {
@@ -2633,6 +2682,8 @@ class SplatRasterizer::Impl {
         set_float(blend_push, 11, last_background_[2]);
         blend_push.u[12] = last_frame_has_geometry_ ? 1u : 0u;
         blend_push.u[13] = dL_alpha.buffer != VK_NULL_HANDLE ? 1u : 0u;
+        if (!policy_settings_.record_refine_weight)
+            blend_push.u[13] |= 2u;
         configure_gut_backward(blend_push);
         std::vector<VkDescriptorBufferInfo> blend_infos{
             descriptor(tile_ranges_),
@@ -3131,7 +3182,9 @@ class SplatRasterizer::Impl {
     Buffer& grow(Buffer& buffer, VkDeviceSize bytes,
                  const BufferMemory memory = BufferMemory::device_local,
                  const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) {
-        if (buffer.size < bytes) {
+        // A sort ping-pong buffer can switch from an arena slot to the output
+        // retained through backward, even when its previous slot was larger.
+        if (!buffer.owning || buffer.size < bytes) {
             drain_before_replace(buffer);
             buffer = alloc(bytes, memory, usage);
         }
@@ -3160,6 +3213,7 @@ class SplatRasterizer::Impl {
     // handful of allocations.
     std::vector<std::pair<Buffer, std::uint32_t>> retired_arenas_;
     VkDeviceSize phase_offset_{};
+    VkDeviceSize storage_alignment_{4};
     VkDeviceSize phase_alignment_{256};
 
     VkDeviceSize phase_aligned(const VkDeviceSize bytes) const {
@@ -3623,6 +3677,7 @@ class SplatRasterizer::Impl {
     std::uint32_t last_gauss_slots_{};
     ComputePipeline blend_rings_;
     ComputePipeline blend_training_;
+    ComputePipeline densify_evidence_, densify_evidence_subgroup_;
     ComputePipeline pruning_scores_;
     ComputePipeline pruning_scores_subgroup_;
     ComputePipeline pruning_scores_atomic_;
@@ -3880,6 +3935,11 @@ SplatModelGradients SplatRasterizer::backward(const std::span<const float> dL_co
 SplatDeviceFrame SplatRasterizer::render_device(const SplatCamera& camera,
                                                 const SplatSettings& settings) {
     return impl_->render_device(camera, settings);
+}
+
+void SplatRasterizer::densify_evidence_device(const SplatBufferView& error, const SplatBufferView& sums,
+                                             const SplatBufferView& keys) {
+    impl_->densify_evidence_device(error, sums, keys);
 }
 
 void SplatRasterizer::pruning_scores_device(const SplatBufferView& scores, bool gaussian_pop) {

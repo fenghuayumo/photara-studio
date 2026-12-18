@@ -798,6 +798,10 @@ if(PHOTARA_ENABLE_FEATURES)
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/mesh/pam_field.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/deployment.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/formats/sog/sog_cluster.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/densification/photara_error_map.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/densification/photara_detail_pair.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/densification/photara_axis_split.hlsl"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/densification/photara_gumbel.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/densification/adc_stats.hlsl"
                             "${CMAKE_CURRENT_SOURCE_DIR}/src/splat/training/densification/adc_noise.hlsl"
                     PROFILE cs_6_0
@@ -1825,6 +1829,9 @@ if(PHOTARA_BUILD_TESTS AND BUILD_TESTING)
             add_test(NAME photara.splat.vulkan_runtime_smoke COMMAND photara_vulkan_runtime_smoke)
             # These tests require Vulkan only. CUDA reference comparisons are
             # registered separately, only when the CUDA backend is built.
+            add_test(NAME photara.splat.vulkan_photara_refinement
+                COMMAND photara_splat_test --vulkan-photara-refinement-only)
+            set_tests_properties(photara.splat.vulkan_photara_refinement PROPERTIES SKIP_RETURN_CODE 77)
             add_test(NAME photara.splat.vulkan_geometry
                 COMMAND photara_splat_test --vulkan-geometry-independent-only)
             add_test(NAME photara.splat.vulkan_transparent

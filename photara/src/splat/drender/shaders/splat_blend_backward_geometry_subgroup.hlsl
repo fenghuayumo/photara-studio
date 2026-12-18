@@ -169,7 +169,7 @@ void main(uint3 group_id : SV_GroupID, uint group_thread : SV_GroupIndex) {
             const float3 stage_grad =
                 float3(loss_color[staged_pixel], loss_color[pixel_count + staged_pixel],
                        loss_color[2u * pixel_count + staged_pixel]);
-            const float stage_loss_alpha = pc.u13 != 0u ? loss_alpha[staged_pixel] : 0.0f;
+            const float stage_loss_alpha = (pc.u13 & 1u) != 0u ? loss_alpha[staged_pixel] : 0.0f;
             stage_after0_t = float4(stage_final - stage_snap.xyz, stage_snap.w);
             stage_grad_dfin = float4(stage_grad, dot(background, stage_grad) - stage_loss_alpha);
             if (geometry) {
@@ -268,9 +268,11 @@ void main(uint3 group_id : SV_GroupID, uint group_thread : SV_GroupIndex) {
             const float d_del_x = dG * (-gdx * conic.x - gdy * conic.y) + d_peak * row_plane.x;
             const float d_del_y = dG * (-gdy * conic.z - gdx * conic.y) + d_peak * row_plane.y;
             acc_mean += float3(d_del_x, d_del_y, abs(d_del_x) + abs(d_del_y));
-            const float refine_x = dG_render * (-gdx * conic.x - gdy * conic.y) * float(width);
-            const float refine_y = dG_render * (-gdy * conic.z - gdx * conic.y) * float(height);
-            acc_refine += length(float2(refine_x, refine_y)) / max(alpha_final, 1.0e-5f);
+            if ((pc.u13 & 2u) == 0u) {
+                const float refine_x = dG_render * (-gdx * conic.x - gdy * conic.y) * float(width);
+                const float refine_y = dG_render * (-gdy * conic.z - gdx * conic.y) * float(height);
+                acc_refine += length(float2(refine_x, refine_y)) / max(alpha_final, 1.0e-5f);
+            }
             acc_conic += float4(-0.5f * gdx * qdelta.x * dG, -0.5f * gdx * qdelta.y * dG,
                                 -0.5f * gdy * qdelta.y * dG, qG * d_opacity);
         }

@@ -1,7 +1,7 @@
 #include "common.hlsli"
 
 // Exact float/index radix selection. The device resolves each 16-bit digit;
-// histogram bins never cross to the host. Ties select the lowest row indices.
+// histogram bins never cross to the host.
 
 struct PushConstants
 {
@@ -13,7 +13,7 @@ struct PushConstants
     uint dst_offset;   // Int32 indices, emit mode only
     uint prefix_bits;  // 0, 16, 32 or 48
     uint limit;        // emit: at most this many indices
-    uint descending;   // 1 selects the largest values instead of the smallest
+    uint flags;        // bit 0: largest values first; bit 1: largest indices first on ties
     uint mode;         // 0 histogram, 1 emit, 2 resolve digit
 };
 
@@ -38,7 +38,7 @@ uint order_key(float value)
 uint select_key(float value)
 {
     const uint key = order_key(value);
-    return pc.descending != 0u ? ~key : key;
+    return (pc.flags & 1u) != 0u ? ~key : key;
 }
 
 [numthreads(TT_GROUP_SIZE, 1, 1)]
@@ -87,7 +87,7 @@ void main(uint3 dtid : SV_DispatchThreadID, uint lane : SV_GroupIndex)
         return;
     }
     const uint key_hi = select_key(load_f32(values_buf, pc.src_offset + index * 4u));
-    const uint key_lo = index;
+    const uint key_lo = (pc.flags & 2u) != 0u ? ~index : index;
 
     if (pc.mode == 0u)
     {

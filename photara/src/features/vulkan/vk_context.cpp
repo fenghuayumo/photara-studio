@@ -105,7 +105,7 @@ ShaderInfo shader_info(Shader shader) {
                                sizeof(sift_match_wave_dp4a_hlsl_spv)},
                     4, 16};
         case Shader::MatchFinish:
-            return {SpirVBytes{sift_match_finish_hlsl_spv, sizeof(sift_match_finish_hlsl_spv)}, 3, 32};
+            return {SpirVBytes{sift_match_finish_hlsl_spv, sizeof(sift_match_finish_hlsl_spv)}, 4, 32};
         default: break;
     }
     throw std::logic_error("Unknown feature shader");
@@ -114,7 +114,10 @@ ShaderInfo shader_info(Shader shader) {
 std::int64_t device_score(VkPhysicalDevice device) {
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(device, &properties);
-    if (properties.apiVersion < VK_API_VERSION_1_1) return -1;
+    // The tiled matcher and the SIFT downsampling shader use 256 lanes in X.
+    if (properties.apiVersion < VK_API_VERSION_1_1 ||
+        properties.limits.maxComputeWorkGroupInvocations < 256 ||
+        properties.limits.maxComputeWorkGroupSize[0] < 256) return -1;
     std::uint32_t family_count = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(device, &family_count, nullptr);
     bool has_compute = false;
@@ -330,6 +333,22 @@ Context::Context() {
     VkInstanceCreateInfo create{};
     create.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     create.pApplicationInfo = &application;
+    // Portability drivers (including MoltenVK) are hidden by the loader
+    // unless the instance explicitly opts into their enumeration.
+    std::uint32_t extension_count = 0;
+    check(vkEnumerateInstanceExtensionProperties(nullptr, &extension_count, nullptr),
+          "vkEnumerateInstanceExtensionProperties");
+    std::vector<VkExtensionProperties> extensions(extension_count);
+    check(vkEnumerateInstanceExtensionProperties(nullptr, &extension_count, extensions.data()),
+          "vkEnumerateInstanceExtensionProperties");
+    const char* portability = VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
+    if (std::any_of(extensions.begin(), extensions.end(), [&](const auto& extension) {
+            return std::strcmp(extension.extensionName, portability) == 0;
+        })) {
+        create.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+        create.enabledExtensionCount = 1;
+        create.ppEnabledExtensionNames = &portability;
+    }
     check(vkCreateInstance(&create, nullptr, &instance_), "vkCreateInstance");
 
     std::uint32_t device_count = 0;
@@ -385,12 +404,11 @@ Context::Context() {
                 device_extensions.clear();
         }
     }
-    const bool has_dot_extension = std::any_of(
-        device_extensions.begin(), device_extensions.end(),
-        [](const VkExtensionProperties& extension) {
-            return std::strcmp(extension.extensionName,
-                               VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME) == 0;
-        });
+    const auto has_extension = [&](const char* name) {
+        return std::any_of(device_extensions.begin(), device_extensions.end(),
+            [&](const auto& extension) { return std::strcmp(extension.extensionName, name) == 0; });
+    };
+    const bool has_dot_extension = has_extension(VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME);
     VkPhysicalDeviceShaderIntegerDotProductFeatures dot_features{};
     dot_features.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES;
@@ -408,7 +426,7 @@ Context::Context() {
         properties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
         properties2.pNext = &subgroup;
         vkGetPhysicalDeviceProperties2(physical_, &properties2);
-        subgroup_size_ = subgroup.subgroupSize;
+        match_wave_supported_ = supports_match_wave(properties.limits, subgroup);
     }
     if (has_dot_extension || device_api_version >= VK_API_VERSION_1_3) {
         VkPhysicalDeviceFeatures2 query{};
@@ -429,18 +447,17 @@ Context::Context() {
     device_create.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     device_create.queueCreateInfoCount = 1;
     device_create.pQueueCreateInfos = &queue_create;
-    std::array<const char*, 1> enabled_extensions{};
+    std::vector<const char*> enabled_extensions;
+    if (has_extension("VK_KHR_portability_subset"))
+        enabled_extensions.push_back("VK_KHR_portability_subset");
     if (use_dot_product) {
         dot_features.shaderIntegerDotProduct = VK_TRUE;
         device_create.pNext = &dot_features;
-        if (has_dot_extension) {
-            enabled_extensions[0] =
-                VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME;
-            device_create.enabledExtensionCount =
-                static_cast<std::uint32_t>(enabled_extensions.size());
-            device_create.ppEnabledExtensionNames = enabled_extensions.data();
-        }
+        if (has_dot_extension)
+            enabled_extensions.push_back(VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME);
     }
+    device_create.enabledExtensionCount = static_cast<std::uint32_t>(enabled_extensions.size());
+    device_create.ppEnabledExtensionNames = enabled_extensions.data();
     check(vkCreateDevice(physical_, &device_create, nullptr, &device_),
           "vkCreateDevice");
     integer_dot_product_ = use_dot_product;
@@ -545,7 +562,7 @@ Context::TilePlan Context::descriptor_tile_plan() const noexcept {
         return static_cast<std::uint64_t>(rows) * 256 + 4096 <= max_shared_bytes_;
     };
     if (integer_dot_product_) {
-        if (subgroup_size_ == 32)
+        if (match_wave_supported_)
             return TilePlan{Shader::MatchWaveDp4a, 512};
         if (fits(160)) return TilePlan{Shader::MatchTilesDp4a160, 160};
         if (fits(128)) return TilePlan{Shader::MatchTilesDp4a128, 128};

@@ -1,3 +1,5 @@
+#include "splat_densify_photara_evidence.hpp"
+#include "splat_densify_photara_sampling.hpp"
 #include "../src/splat/training/densification/densify_photara_selection_cuda.hpp"
 #include "../src/splat/training/densification/densify_photara.hpp"
 #include "../src/splat/training/densification/densification_internal.hpp"
@@ -26,28 +28,6 @@ void require(bool ok, const char* message) {
 }
 void sync() {
     require(cudaDeviceSynchronize() == cudaSuccess, "CUDA synchronization failed");
-}
-std::uint64_t mix(std::uint64_t x) {
-    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-    return x ^ (x >> 31);
-}
-// Independent host ranking with the same counter sequence, using double log
-// so the reference does not simply call the production score kernel.
-std::vector<int> oracle(const std::vector<float>& weights, std::size_t k, std::uint64_t seed) {
-    std::vector<std::pair<double, int>> scores;
-    for (std::size_t i = 0; i < weights.size(); ++i) {
-        if (!std::isfinite(weights[i]) || !(weights[i] > 0))
-            continue;
-        const auto random = mix(seed + 0x9e3779b97f4a7c15ULL * (i + 1));
-        const float u = std::clamp((float(random >> 41) + .5F) * 0x1p-23F, 1e-7F, 1.F - 1e-7F);
-        scores.emplace_back(std::log(double(weights[i])) - std::log(-std::log(double(u))), int(i));
-    }
-    std::sort(scores.begin(), scores.end(), std::greater<>());
-    std::vector<int> indices(std::min(k, scores.size()));
-    for (std::size_t i = 0; i < indices.size(); ++i)
-        indices[i] = scores[i].second;
-    return indices;
 }
 std::vector<int> sample(const std::vector<float>& w, std::size_t k, std::uint64_t seed) {
     auto t = Tensor::from_vector(w, {w.size()}, cuda);
@@ -224,157 +204,6 @@ void capped_growth_reserve_correctness() {
             "Capped refinement must give detail a slot and recycle unused reservations");
 }
 
-void cross_view_detail_observation_correctness() {
-    using namespace photara::splat::detail;
-    DensificationStats stats;
-    const auto means = Tensor::zeros({3, 3}, cuda);
-    const auto mass = Tensor::from_vector({2.F, 0.F, .01F}, {3}, cuda);
-    const auto scores = Tensor::from_vector({.8F, 0.F, .01F}, {3}, cuda);
-    accumulate_detail_pairs(stats, means, {0.F, 0.F, 1.F}, scores, mass);
-    accumulate_detail_pairs(stats, means, {.01F, 0.F, 1.F}, scores, mass);
-    accumulate_detail_pairs(stats, means, {0.F, 0.F, -1.F}, scores, mass);
-    require(stats.detail_pair.count_nonzero() == 0, "Near-duplicate or opposing rays matched");
-    accumulate_detail_pairs(stats, means, {.5F, 0.F, 1.F}, scores.mul(.5F), mass);
-    const auto paired = stats.detail_pair.to_vector();
-    require(std::abs(paired[0] - .2F) < 1e-6F && paired[1] == 0.F && paired[2] == 0.F,
-            "Expected the weaker supported residual and no occluded or tiny contributions");
-}
-
-void exchange_edge_evidence_correctness() {
-    using namespace photara::splat::detail;
-    // A missing red step. The end of one row must never wrap to the next.
-    std::vector<float> pixels(3 * 8, 0.F);
-    pixels[2] = pixels[3] = pixels[6] = pixels[7] = 0.5F;
-    const auto target = Tensor::from_vector(pixels, {3, 2, 4}, cuda);
-    const auto flat = Tensor::zeros_like(target);
-    const auto edge = compute_edge_error_map(flat, target, {}, false);
-    const auto scores = edge.to_vector();
-    require(scores[0] == 0 && scores[1] > 0 && scores[2] == scores[1] &&
-                scores[3] == 0 && scores[4] == 0 && scores[7] == 0,
-            "Missing target edge was lost or wrapped across the image boundary");
-    const auto mask = Tensor::from_vector(std::vector<float>{1, 1, 0, 0, 1, 1, 0, 0}, {2, 4}, cuda);
-    require(!compute_edge_error_map(target, flat, {}, false).count_nonzero() &&
-                !compute_edge_error_map(target.add(.25F), target, {}, false).count_nonzero() &&
-                !compute_edge_error_map(flat, target, mask, true).count_nonzero(),
-            "Predicted edges, exposure offsets or invalid neighbors created exchange demand");
-
-    // A narrow bright/dark stripe has two opposing boundaries, whereas
-    // the one-pixel differences at its center can both be zero.
-    const auto stripe = Tensor::from_vector(
-        std::vector<float>{0, .125F, .125F, .125F, 0, 0, .125F, .125F, .125F, 0,
-                           0, .125F, .125F, .125F, 0}, {3, 1, 5}, cuda);
-    const auto blank = Tensor::zeros_like(stripe);
-    const auto bright = compute_edge_error_map(blank, stripe, {}, false).to_vector();
-    const auto dark = compute_edge_error_map(blank, stripe.mul(-1.F).add(1.F), {}, false).to_vector();
-    const auto gap = Tensor::from_vector(std::vector<float>{1, 0, 1, 1, 1}, {1, 5}, cuda);
-    const auto one_side = Tensor::from_vector(
-        std::vector<float>{0, .125F, .125F, .125F, .125F, 0, .125F, .125F, .125F, .125F,
-                           0, .125F, .125F, .125F, .125F}, {3, 1, 5}, cuda);
-    require(bright[2] > bright[0] && std::abs(bright[2] - dark[2]) < 1e-5F &&
-                compute_edge_error_map(blank, stripe, gap, true).to_vector()[2] == 0.F &&
-                compute_edge_error_map(one_side, stripe, {}, false).to_vector()[2] == 0.F &&
-                !compute_edge_error_map(stripe, stripe, {}, false).count_nonzero(),
-            "Stroke evidence missed a flank, crossed a mask gap or boosted an intact stripe");
-    const auto column = stripe.reshape({3, 5, 1});
-    require(std::abs(compute_edge_error_map(Tensor::zeros_like(column), column, {}, false)
-                         .to_vector()[2] - bright[2]) < 1e-5F,
-            "Stroke scoring changed under transposition");
-
-    DensificationStats stats;
-    const auto means = Tensor::zeros({1, 3}, cuda);
-    const auto mass = Tensor::full({1}, 2.F, cuda);
-    const auto error = Tensor::full({1}, scores[1], cuda);
-    const auto observe = [&](float x, float scale) {
-        accumulate_detail_pairs(stats, means, {x, 0.F, 1.F}, error.mul(scale), mass, nullptr, true);
-    };
-    observe(0.F, 1.F);
-    observe(.01F, 1.F);
-    require(!stats.exchange_pair.count_nonzero(), "Nearby views confirmed an exchange edge");
-    observe(.5F, .5F);
-    accumulate_detail_pairs(stats, means, {1.F, 0.F, 1.F}, Tensor::zeros_like(error),
-                            mass.mul(3.F), nullptr, true);
-    observe(.01F, .25F);
-    require(stats.exchange_mass.to_vector()[0] == 6.F,
-            "A broad surface with zero edge error lost its maximum visible weight");
-    require(std::abs(stats.exchange_pair.to_vector()[0] - .25F * scores[1]) < 1e-6F &&
-                !stats.detail_peak.is_valid() && !stats.detail_pair.is_valid(),
-            "Exchange observations must retain the weaker score independently of split axes");
-
-    DensificationStats thin;
-    const auto centers = Tensor::zeros({2, 3}, cuda);
-    const auto weights = Tensor::from_vector({.1F, .01F}, {2}, cuda);
-    const auto residuals = Tensor::from_vector({.02F, .01F}, {2}, cuda);
-    for (float x : {0.F, .5F})
-        accumulate_detail_pairs(thin, centers, {x, 0.F, 1.F}, residuals, weights, nullptr, true);
-    const auto pairs = thin.exchange_pair.to_vector();
-    require(pairs[0] > .03F && pairs[0] < .125F && pairs[1] == 0.F,
-            "Protect a supported faint stroke without promoting a vanishing contribution");
-}
-
-void cross_view_footprint_correctness() {
-    using namespace photara::splat;
-    using namespace photara::splat::detail;
-    GaussianModel model;
-    model.means = Tensor::from_vector({0.F, 0.F, 4.F}, {1, 3}, cuda);
-    model.log_scales = Tensor::from_vector(
-        {std::log(.4F), std::log(.8F), std::log(.04F)}, {1, 3}, cuda);
-    model.quaternions = Tensor::from_vector({1.F, 0.F, 0.F, 0.F}, {1, 4}, cuda);
-    model.opacity_logits = Tensor::full({1, 1}, 2.F, cuda);
-    model.sh = Tensor::zeros({1, 16, 3}, cuda);
-    Rasterizer rasterizer;
-    RasterizeOptions options;
-    options.require_depth = false;
-    options.record_detail_pixels = true;
-    // Vertical splat. Moving the camera by 1.2 shifts its center by 12 px.
-    // A vertical stroke should refine the shorter horizontal axis.
-    auto observe = [&](DensificationStats& stats, bool shifted, int offset, int sign) {
-        TrainingView target;
-        auto& cam = target.camera;
-        const float x = shifted ? 1.2F : 0.F;
-        cam.position = {x, 0, 0};
-        cam.world_to_camera = {1,0,0,0, 0,1,0,0, 0,0,1,0, -x,0,0,1};
-        cam.width = cam.height = 64;
-        cam.fx = cam.fy = 40;
-        cam.cx = cam.cy = 32;
-        const int pixel = 32 * 64 + (shifted ? 20 : 32) + offset;
-        std::vector<float> map(64 * 64), rgb(3 * 64 * 64, .5F);
-        map[pixel] = 1.F;
-        for (int c = 0; c < 3; ++c) {
-            rgb[c * 4096 + pixel - 1] -= .2F * sign;
-            rgb[c * 4096 + pixel + 1] += .2F * sign;
-        }
-        target.rgb = Tensor::from_vector(rgb, {3, 64, 64}, cuda);
-        auto image = rasterizer.forward(model, cam, options);
-        auto grad = rasterizer.backward(model, image, Tensor::zeros_like(image.color),
-            Tensor::zeros_like(image.alpha), {}, {}, Tensor::from_vector(map, {64, 64}, cuda));
-        const DetailFootprint footprint{model, target, image.color, grad.detail_pixels};
-        accumulate_detail_pairs(stats, model.means, cam.position, grad.densify_weight,
-                                grad.densify_weight_den, &footprint);
-    };
-    DensificationStats mismatch, opposite, matched;
-    observe(mismatch, false, -3, 1);
-    observe(mismatch, true, 3, 1);
-    observe(opposite, false, 2, 1);
-    observe(opposite, true, 2, -1);
-    require(!mismatch.detail_pair.count_nonzero() && !opposite.detail_pair.count_nonzero(),
-            "Different stroke locations or opposite residual signs must not agree");
-    observe(matched, false, 2, 1);
-    observe(matched, true, 2, 1);
-    require(matched.detail_pair.count_nonzero() == 1 && matched.detail_axis.to_vector()[0] == 1.F,
-            "The same displaced stroke must vote for the horizontal axis");
-    const auto parent = Tensor::from_vector(std::vector<int>{0}, {1}, cuda);
-    auto child = densification::gpu_detail::select_model_rows(model, parent);
-    split_gaussians(model, child, parent, {}, {}, SplitMode::photara_axis,
-                    .005F, 0.F, .5F, matched.detail_axis);
-    const auto left = model.means.to_vector(), right = child.means.to_vector();
-    const auto scales = child.log_scales.to_vector();
-    require(std::abs(left[0] + right[0]) < 1e-6F && left[1] == 0.F && right[1] == 0.F &&
-                std::abs(std::exp(2 * scales[0]) + left[0] * left[0] - .16F) < 1e-5F &&
-                std::abs(std::exp(scales[0]) - .2F) < 1e-6F &&
-                std::abs(std::exp(scales[1]) - .8F) < 1e-6F,
-            "Guided split must preserve the centroid, variance and orthogonal scale");
-}
-
 void cross_view_detail_budget_correctness() {
     using photara::splat::densification::select_densify_photara_parents;
     const auto ids = Tensor::arange(0.F, 10.F, 1.F, cuda);
@@ -431,9 +260,9 @@ void cross_view_detail_budget_correctness() {
 }
 
 void correctness() {
-    cross_view_detail_observation_correctness();
-    exchange_edge_evidence_correctness();
-    cross_view_footprint_correctness();
+    photara::splat::test::cross_view_detail_observation_correctness(cuda);
+    photara::splat::test::exchange_edge_evidence_correctness(cuda);
+    photara::splat::test::cross_view_footprint_correctness(cuda);
     cross_view_detail_budget_correctness();
     capped_growth_reserve_correctness();
     tensor_selection_correctness();
@@ -446,7 +275,8 @@ void correctness() {
         for (std::size_t i = 0; i < n; ++i)
             w[i] = std::exp(float(int(i % 41) - 20) * .4F);
         for (std::size_t k : {std::size_t(0), std::size_t(1), n / 4, n, n + 1}) {
-            const auto a = sample(w, k, 42), b = sample(w, k, 42), expected = oracle(w, k, 42);
+            const auto a = sample(w, k, 42), b = sample(w, k, 42);
+            const auto expected = photara::splat::test::gumbel_reference(w, k, 42);
             require(a == b, "Same CUDA seed must reproduce the same order");
             require(a == expected, "GPU top-k differs from independent Gumbel ranking");
             require(

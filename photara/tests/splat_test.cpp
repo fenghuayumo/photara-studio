@@ -6633,10 +6633,11 @@ void test_dense_adaptive_still_prunes_nonfinite_geometry() {
 // decisions the host path used to take, asserted directly: the hard prune, the
 // opacity-floor recycle budget, the best-row rescue, the cap clamp and the
 // growth budget.
-void test_densify_photara_refinement_decisions() {
+void test_densify_photara_refinement_decisions(bool vulkan_only = false) {
     using namespace photara::splat;
     using photara_tensor::Tensor;
     for (const auto gpu : {photara_tensor::Device::CUDA, photara_tensor::Device::Vulkan}) {
+    if (vulkan_only && gpu != photara_tensor::Device::Vulkan) continue;
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (gpu == photara_tensor::Device::Vulkan && !photara_tensor::vulkan::available()) continue;
 #else
@@ -6711,7 +6712,7 @@ void test_densify_photara_refinement_decisions() {
     options.refine_stop_iter = 200;
     options.refine_every = 100;
 
-    if (gpu == photara_tensor::Device::CUDA) {
+    {
         auto active = options;
         active.refine_stop_iter = 1200;
         active.grow_stop_iter = 1000;
@@ -9083,6 +9084,17 @@ void benchmark_speedy_scores(const char* ply, const char* colmap, const char* im
 
 int main(int argc, char** argv) {
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
+    if (argc > 1 && std::string(argv[1]) == "--vulkan-photara-refinement-only") {
+        if (!photara_tensor::vulkan::available())
+            return 77;
+        try {
+            test_densify_photara_refinement_decisions(true);
+            return 0;
+        } catch (const std::exception& error) {
+            std::cerr << error.what() << '\n';
+            return 1;
+        }
+    }
     if (argc > 1 && std::string(argv[1]) == "--vulkan-photo-only") {
         try {
             test_vulkan_corrected_photometric_loss();

@@ -265,6 +265,12 @@ Tensor select_topk_indices(
     std::uint32_t count,
     bool descending,
     std::uint32_t* emitted = nullptr);
+// The default tie rule favors lower row indices. CUDA Gumbel sampling uses
+// descending (score, row) keys and needs the opposite tie rule at the cutoff.
+enum class IndexTieBreak { smallest_first, largest_first };
+Tensor select_topk_indices(
+    const Tensor& values, const Tensor& mask, std::uint32_t count, bool descending,
+    IndexTieBreak ties, std::uint32_t* emitted = nullptr);
 
 } // namespace vulkan
 } // namespace photara_tensor

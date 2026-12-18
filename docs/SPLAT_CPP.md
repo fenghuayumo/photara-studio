@@ -274,10 +274,13 @@ by size times persistent oversize evidence, then samples disjoint gradient
 growth parents. All three stages weight evidence by `n / (n + 1)`, where
 `n` counts contributing observations during this refinement window. Gradient
 sampling also weights by the square root of opacity, so a translucent feature
-can still grow. The union is never truncated in storage-index order. Logs
-distinguish `oversized_candidates` from the actual `oversized_selected` count.
+can still grow. CUDA and Vulkan draw the same 64-bit seed and use the same
+per-row SplitMix64 sequence for weighted sampling without replacement. Equal
+Gumbel scores favor the larger row index. The union is never truncated in
+storage-index order. Logs distinguish `oversized_candidates` from the actual
+`oversized_selected` count.
 
-At the point cap, CUDA 3DGS also uses the remaining recycling and growth
+At the point cap, 3DGS on CUDA and Vulkan also uses the remaining recycling and growth
 budgets to exchange persistently weak Gaussians for missing edges. This runs
 automatically during Photara growth. Each of three consecutive refinement
 windows must show support from two views, low opacity, weak screen gradients
@@ -313,10 +316,10 @@ for each Gaussian. Gradient selection uses this score during growth.
 After growth stops, replacement weights use opacity, observation support
 and projected size with the default screen threshold.
 At the end of refinement the trainer releases the window statistics and
-skips the CUDA score reduction. Parameter optimization continues as usual.
+skips the screen-gradient score reduction. Parameter optimization continues as usual.
 
 The experimental C++ and Python option `TrainingOptions.cross_view_detail`
-defaults to false. On CUDA, Densify Photara samples the local SSIM contrast
+defaults to false. On CUDA and Vulkan, Densify Photara samples the local SSIM contrast
 and structure error every fourth step during the last quarter of growth.
 Two views must have a ray separation of at least 12 and less than 90 degrees.
 The weaker score of each supporting pair competes with the best pair so far.

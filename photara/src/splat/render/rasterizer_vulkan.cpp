@@ -160,6 +160,9 @@ struct VulkanForwardContext {
     splat_drender::vulkan::SplatDeviceFrame frame;
     splat_drender::vulkan::SplatDevicePhotometricOutput photometric;
     bool has_photometric{};
+    photara_tensor::Tensor contribution_peak;
+    bool record_detail_pixels{};
+    bool record_refine_weight{};
 };
 
 struct VulkanSampleContext {
@@ -236,6 +239,8 @@ splat_drender::vulkan::SplatSettings raster_settings(
     settings.scale_modifier = requested_options.scale_modifier;
     settings.need_depth = requested_options.require_depth;
     settings.pixel_snapshots = requested_options.record_backward_state;
+    settings.record_contribution_peak = requested_options.contribution_peak.is_valid();
+    settings.record_refine_weight = requested_options.record_refine_weight;
     settings.snapshot_compaction_threshold = requested_options.compact_pixel_snapshots
         ? requested_options.snapshot_compaction_threshold : VK_WHOLE_SIZE;
     settings.preview_rings = requested_options.preview_rings;
@@ -262,6 +267,17 @@ RenderResult vulkan_raster_forward(
     auto context = std::make_shared<VulkanForwardContext>();
     context->backend = backend;
     context->colors_precomp = requested_options.colors_precomp;
+    context->record_detail_pixels = requested_options.record_detail_pixels &&
+                                    model.render_method == RenderMethod::gaussian_3dgs;
+    context->record_refine_weight = requested_options.record_refine_weight;
+    context->contribution_peak = requested_options.contribution_peak;
+    if (context->contribution_peak.is_valid()) {
+        const auto& peak = context->contribution_peak;
+        if (peak.numel() != model.size() || !peak.is_contiguous() ||
+            peak.device() != photara_tensor::Device::Vulkan || peak.dtype() != photara_tensor::DataType::Float32 ||
+            model.render_method != RenderMethod::gaussian_3dgs)
+            throw std::invalid_argument("contribution_peak requires one Vulkan float per 3DGS Gaussian");
+    }
     const auto gaussians = device_gaussians(backend, model, requested_options);
     const auto settings = raster_settings(model, requested_options);
 
@@ -282,9 +298,11 @@ RenderResult vulkan_raster_forward(
     }
     result.radii = photara_tensor::Tensor::empty(
         {model.size()}, photara_tensor::Device::Vulkan, photara_tensor::DataType::Int32);
-    // splat_drender stores contribution visibility as uint32 flags.
+    // During capped growth the same visibility word records the maximum
+    // positive blend weight, using the ordering of its IEEE float bits.
     context->visibility_bits = photara_tensor::Tensor::empty(
-        {model.size()}, photara_tensor::Device::Vulkan, photara_tensor::DataType::Int32);
+        {model.size()}, photara_tensor::Device::Vulkan, settings.record_contribution_peak
+            ? photara_tensor::DataType::Float32 : photara_tensor::DataType::Int32);
     splat_drender::vulkan::SplatDeviceFrame destination;
     destination.color = buffer_view(result.color);
     destination.alpha = buffer_view(result.alpha);
@@ -310,11 +328,6 @@ RenderResult vulkan_raster_forward(
               : backend->rasterizer.render_device_copy(camera_view(camera), settings, destination);
     const double render_ms =
         backend->profile_stages ? elapsed_ms(profile_start) - sync_ms - bind_ms : 0.0;
-    // Keep the per-Gaussian contribution flags device-resident. The 0/1
-    // int32-to-float conversion is a single Photara Tensor compute dispatch and
-    // avoids a full device -> host -> device round trip for every frame.
-    if (!requested_options.defer_visibility)
-        result.visibility = context->visibility_bits.to(photara_tensor::DataType::Float32);
     result.rendered_instances = context->frame.instance_count;
     if (backend->profile_stages) {
         const double total_ms = elapsed_ms(profile_start);
@@ -322,6 +335,8 @@ RenderResult vulkan_raster_forward(
             total_ms, sync_ms, bind_ms, render_ms, total_ms - sync_ms - bind_ms - render_ms);
     }
     result.context.backend_impl = std::move(context);
+    if (!requested_options.defer_visibility)
+        vulkan_materialize_visibility(result);
     return result;
 }
 
@@ -412,8 +427,12 @@ ModelGradients vulkan_raster_backward(
     if (structure_adam && !sh_adam)
         throw std::invalid_argument(
             "Vulkan fused structure Adam requires fused SH");
-    if (densify_map.is_valid() && densify_map.numel() != 0)
-        throw std::invalid_argument("Vulkan EMC densify-map backward is not implemented yet");
+    ModelGradients gradients;
+    const bool has_map = densify_map.is_valid() && densify_map.numel() != 0;
+    if (has_map && (densify_map.device() != photara_tensor::Device::Vulkan ||
+                    densify_map.dtype() != photara_tensor::DataType::Float32 || !densify_map.is_contiguous() ||
+                    densify_map.numel() != std::size_t(context->frame.width) * context->frame.height))
+        throw std::invalid_argument("Vulkan densify_map requires one float per rendered pixel");
     const SplatBufferView color_gradient = grad_color.is_valid() ? buffer_view(grad_color)
                                            : context->has_photometric
                                                ? context->photometric.gradient
@@ -495,6 +514,18 @@ ModelGradients vulkan_raster_backward(
             structure_adam->shape_max_axis_ratio};
         structure_update.capture_opacity_gradient = structure_adam->capture_opacity_gradient;
     }
+    if (context->contribution_peak.is_valid())
+        context->contribution_peak.copy_from(context->contribution_peak.maximum(context->visibility_bits));
+    if (has_map) {
+        auto sums = photara_tensor::Tensor::zeros({2 * count}, photara_tensor::Device::Vulkan);
+        gradients.densify_weight = sums.slice(0, 0, count);
+        gradients.densify_weight_den = sums.slice(0, count, 2 * count);
+        if (context->record_detail_pixels)
+            gradients.detail_pixels = photara_tensor::Tensor::zeros({count, 2}, photara_tensor::Device::Vulkan);
+        photara_tensor::vulkan::submit_async();
+        context->backend->rasterizer.densify_evidence_device(
+            buffer_view(densify_map), buffer_view(sums), buffer_view(gradients.detail_pixels));
+    }
     photara_tensor::vulkan::submit_async();
     context->backend->rasterizer.backward_device(
         color_gradient, buffer_view(grad_alpha), buffer_view(packed), buffer_view(grad_depth),
@@ -502,9 +533,9 @@ ModelGradients vulkan_raster_backward(
         structure_adam ? &structure_update : nullptr);
 
     std::size_t offset = 0;
-    ModelGradients gradients;
     if (structure_adam) {
-        gradients.refine_weight = packed.slice(0, 0, count);
+        if (context->record_refine_weight)
+            gradients.refine_weight = packed.slice(0, 0, count);
         if (structure_adam->capture_opacity_gradient)
             gradients.opacity_logits = packed.slice(0, count, count * 2U)
                                            .reshape(photara_tensor::TensorShape{count, std::size_t{1}});
@@ -533,7 +564,8 @@ ModelGradients vulkan_raster_backward(
     gradients.opacity_logits = packed.slice(0, offset, offset + count)
                                    .reshape(photara_tensor::TensorShape{count, std::size_t{1}});
     offset += count;
-    gradients.refine_weight = packed.slice(0, offset, offset + count);
+    if (context->record_refine_weight)
+        gradients.refine_weight = packed.slice(0, offset, offset + count);
     if (context->backend->profile_stages)
         context->backend->record_backward(elapsed_ms(profile_start));
     return gradients;
@@ -660,7 +692,9 @@ void vulkan_materialize_visibility(RenderResult& rendered) {
     if (rendered.visibility.is_valid())
         return;
     auto context = get_context(rendered);
-    rendered.visibility = context->visibility_bits.to(photara_tensor::DataType::Float32);
+    const auto flags = context->contribution_peak.is_valid()
+        ? context->visibility_bits.gt(0.F) : context->visibility_bits;
+    rendered.visibility = flags.to(photara_tensor::DataType::Float32);
 }
 
 } // namespace photara::splat::detail

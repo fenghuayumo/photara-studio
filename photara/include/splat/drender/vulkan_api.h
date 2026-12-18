@@ -106,6 +106,9 @@ struct SplatSettings {
     // RGB 3DGS sizes large snapshot buffers from actual tile ranges.
     // VK_WHOLE_SIZE keeps the conservative instance-capacity bound.
     VkDeviceSize snapshot_compaction_threshold = 512ULL * 1024 * 1024;
+    // In a capped 3DGS window, visibility words hold float bits of max(alpha*T).
+    bool record_contribution_peak = false;
+    bool record_refine_weight = true;
 };
 
 // Channel-major images: color and normal are [3, H, W], alpha and median depth are [H, W].
@@ -454,6 +457,9 @@ class SplatRasterizer {
     // Uses canonical rendered colour/background and never updates model/Adam
     // state. The caller owns the destination on this Context's device and
     // must keep it alive until the submitted GPU work completes.
+    // Accumulates into zeroed [2,N] numerator/mass and optional [N,2] pixel/score words.
+    void densify_evidence_device(const SplatBufferView& error, const SplatBufferView& sums,
+                                 const SplatBufferView& keys);
     void pruning_scores_device(const SplatBufferView& scores, bool gaussian_pop = false);
     // Consumes the most recent render() made with pixel_snapshots=true.
     // Loss images are channel-major: color/normal [3,H,W], alpha/depth [H,W].

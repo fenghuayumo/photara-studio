@@ -49,15 +49,15 @@ void main(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
     const uint train_base = gid.x * 32u;
     const uint query_base = gid.y * 512u + wave * 32u;
 
-    for (uint e = tid; e < 1024u; e += 512u)
+    if (tid < 256u)
     {
-        const uint row = e >> 5u;
-        const uint word = e & 31u;
-        train_tile[row][word] = train_base + row < pc.train_count
-            ? train.Load(((train_base + row) * 32u + word) * 4u)
-            : 0u;
+        uint4 words = train.Load4(train_base * 128u + tid * 16u);
+        [unroll] for (uint k = 0; k < 4; ++k)
+            train_tile[tid / 8u][(tid % 8u) * 4u + k] = words[k];
     }
     GroupMemoryBarrierWithGroupSync();
+    // The final 512-row group can contain wholly absent 32-row waves.
+    if (query_base >= pc.query_count) return;
 
     const bool valid_train = train_base + lane < pc.train_count;
     // One lane owns one train descriptor. Keep its 128 bytes in registers for
@@ -73,9 +73,7 @@ void main(uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
     {
         const uint query_index = query_base + row;
         const bool valid_query = query_index < pc.query_count;
-        const uint query_word = valid_query
-            ? query.Load((query_index * 32u + lane) * 4u)
-            : 0u;
+        const uint query_word = query.Load((query_index * 32u + lane) * 4u);
         uint dot = 0u;
         [unroll]
         for (uint word = 0u; word < 32u; ++word)

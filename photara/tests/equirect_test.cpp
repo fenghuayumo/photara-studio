@@ -722,12 +722,16 @@ void test_camera_model_selection() {
            "auto selection reports the size-driven reason");
     expect(std::abs(selected.focal_pixels - panorama.fx) < 1e-9,
            "auto selection reports the panorama pixel scale");
+    // The first pair's 0.05 baseline at radii >= 6 cannot reach the
+    // 0.5-degree parallax threshold without noise. Use a translated pair
+    // for the well-supported two-view case on every standard library.
+    const auto& translated_pair = probes.back();
     const auto single_pair = photara::sfm::select_camera_model(
-        uncalibrated, {probes.front()}, 0.0, false, CameraModel::automatic, true, true);
+        uncalibrated, {translated_pair}, 0.0, false, CameraModel::automatic, true, true);
     expect(single_pair.model == CameraModel::equirectangular && !single_pair.confident,
            "one well-supported panorama pair is usable but remains uncertain");
     const auto sparse_group = photara::sfm::select_camera_model(
-        uncalibrated, {probes.front()}, 0.0, false, CameraModel::automatic, true);
+        uncalibrated, {translated_pair}, 0.0, false, CameraModel::automatic, true);
     expect(sparse_group.model == CameraModel::pinhole,
            "one probe in a larger capture retains the original fallback");
 

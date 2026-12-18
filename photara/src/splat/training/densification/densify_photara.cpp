@@ -13,6 +13,7 @@
 #include <vector>
 
 #ifdef PHOTARA_TENSOR_HAS_VULKAN
+#include "../vulkan_backend.hpp"
 #include "photara_tensor/vulkan/backend.hpp"
 #include "photara_tensor/vulkan/ops.hpp"
 #endif
@@ -193,31 +194,33 @@ photara_tensor::Tensor weighted_gumbel_sample(
     double* sort_ms = nullptr) {
     if (requested == 0 || weights.numel() == 0)
         return {};
-    if (weights.device() == photara_tensor::Device::CUDA) {
+    const auto next_seed = [&random] {
         const std::uint64_t high = random();
         const std::uint64_t low = random();
-        const auto seed = (high << 32) | low;
-        return gpu_detail::densify_photara_weighted_sample_cuda(weights, requested, seed, count_ms, sort_ms);
-    }
+        return (high << 32) | low;
+    };
+    if (weights.device() == photara_tensor::Device::CUDA)
+        return gpu_detail::densify_photara_weighted_sample_cuda(weights, requested, next_seed(), count_ms, sort_ms);
+#ifdef PHOTARA_TENSOR_HAS_VULKAN
     if (weights.device() == photara_tensor::Device::Vulkan) {
         // Keep the million-row selection on the GPU. Downloading all weights
         // for a host partial_sort left the queue idle at every Densify Photara refinement.
-        const auto eligible = weights.isfinite().logical_and(weights.gt(0.F));
         PhaseClock clock;
         clock.start();
-        const auto uniform = photara_tensor::Tensor::rand(weights.shape(), weights.device())
-                                 .clamp_min(1e-7F)
-                                 .clamp_max(1.F - 1e-7F);
-        auto scores = weights.log().sub(uniform.log().mul(-1.F).log());
+        const auto scores = detail::vulkan_backend::photara_gumbel_scores(weights, next_seed());
+        const auto eligible = scores.isfinite();
         if (count_ms)
             *count_ms += clock.split();
-        // The mask replaces the -inf fill: only the eligible scores can come
-        // back, and the op already caps the selection at the eligible count.
-        auto picked = select_front(scores, eligible, requested, true);
+        // Callers mark the selected set, so only the cutoff needs to use
+        // CUDA's descending (score, row) ordering.
+        auto picked = photara_tensor::vulkan::select_topk_indices(
+            scores, eligible, static_cast<std::uint32_t>(std::min(requested, weights.numel())), true,
+            photara_tensor::vulkan::IndexTieBreak::largest_first);
         if (sort_ms)
             *sort_ms += clock.split();
         return picked;
     }
+#endif
     const auto values = weights.to_vector();
     std::uniform_real_distribution<float> uniform(1e-7F, 1.F - 1e-7F);
     std::vector<std::pair<float, int>> scores;

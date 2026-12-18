@@ -1464,8 +1464,8 @@ GaussianModel Trainer::train_impl(
         // Only the final fixed-topology phase can omit this reduction.
         raster_options.record_refine_weight = !refinement_finished;
         // At capacity, Photara can trade a persistently weak row for a
-        // cross-view edge split. Only CUDA 3DGS collects the pixel evidence.
-        if (collect_stats && photara_strategy && !vulkan_backend &&
+        // cross-view edge split. The 3DGS rasterizer collects the pixel evidence.
+        if (collect_stats && photara_strategy &&
             model.render_method == RenderMethod::gaussian_3dgs && iteration < growth_end &&
             model.size() == options_.densification_cap && options_.dense_recycle_fraction > 0.F &&
             options_.densify_select_fraction > 0.F && options_.densify_gradient_threshold > 0.F) {
@@ -1478,7 +1478,7 @@ GaussianModel Trainer::train_impl(
         // Both reuse the rasterizer's alpha*T scatter, with different maps.
         const bool sample_exchange = raster_options.contribution_peak.is_valid() && iteration % 4 == 2;
         const bool sample_detail = collect_stats && options_.cross_view_detail &&
-            !vulkan_backend && photara_strategy &&
+            photara_strategy &&
             iteration >= growth_end - growth_end / 4 && iteration < growth_end && iteration % 4 == 0;
         raster_options.record_detail_pixels = sample_detail &&
             model.render_method == RenderMethod::gaussian_3dgs &&
@@ -1539,7 +1539,8 @@ GaussianModel Trainer::train_impl(
         // consume the current training view's copied RGB/alpha tensors. Keep
         // the fused-loss frame backend-resident even when live preview is on.
         detail::configure_training_raster(
-            raster_options, options_, target, ppisp_enabled || bilagrid_enabled || reference);
+            raster_options, options_, target, ppisp_enabled || bilagrid_enabled || reference ||
+                sample_exchange || sample_detail);
 
         // Environment override for measurement (see
         // PHOTARA_SPLAT_FORCE_GEOMETRY_WORKSPACE in the rasterizer): keep

@@ -188,7 +188,13 @@ model.
   the previous sorted accumulation order and all-stop-word fallback.
 - The CUDA matcher zero-pads uploaded descriptors to whole 32-row tiles.
   Tensor Core kernels read aligned 16-byte slices and independent warps
-  reduce rows and columns. Padding has score zero and cannot win a tie.
+  reduce rows and columns. The Vulkan tiled matcher also uses aligned
+  16-byte loads and independent row/column reductions. Its 32-lane integer
+  dot-product variant broadcasts query words within each subgroup. It requires
+  a 512-thread workgroup in X and compute subgroup arithmetic and shuffle.
+  Both paths skip absent query blocks and preserve first-index tie handling.
+  The Vulkan ratio test looks up the same float-rounded angular distances
+  that CUDA computes with double-precision `acos`.
 - In small graphs with underconnected views, isolated cameras retain
   exhaustive rescue. When retrieval is enabled and the scene exceeds
   the per-image rescue budget, weak cameras with enough verified edges

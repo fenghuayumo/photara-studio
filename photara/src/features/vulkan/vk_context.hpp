@@ -52,6 +52,15 @@ enum class Shader : std::uint32_t {
     Count
 };
 
+inline bool supports_match_wave(const VkPhysicalDeviceLimits& limits,
+                                const VkPhysicalDeviceSubgroupProperties& subgroup) noexcept {
+    constexpr auto operations = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT |
+                                VK_SUBGROUP_FEATURE_SHUFFLE_BIT;
+    return limits.maxComputeWorkGroupInvocations >= 512 && limits.maxComputeWorkGroupSize[0] >= 512 &&
+           subgroup.subgroupSize == 32 && (subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) &&
+           (subgroup.supportedOperations & operations) == operations;
+}
+
 struct Buffer {
     VkDevice device_ = VK_NULL_HANDLE;
     VkBuffer handle_ = VK_NULL_HANDLE;
@@ -248,7 +257,7 @@ private:
     bool alive_ = true;
     bool integer_dot_product_ = false;
     std::uint32_t max_shared_bytes_ = 0;
-    std::uint32_t subgroup_size_ = 0;
+    bool match_wave_supported_ = false;
     VkDeviceSize storage_buffer_offset_alignment_ = 1;
 
     std::mutex budget_mutex_;

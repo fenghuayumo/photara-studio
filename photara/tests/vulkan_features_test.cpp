@@ -119,8 +119,8 @@ std::vector<std::uint8_t> make_textured_image(std::uint32_t width,
     return image;
 }
 
-MatchSet oracle(const FeatureSet& query, const FeatureSet& train, bool mutual) {
-    auto direction = [](const FeatureSet& a, const FeatureSet& b) {
+MatchSet oracle(const FeatureSet& query, const FeatureSet& train, bool mutual, float ratio = .8F) {
+    auto direction = [ratio](const FeatureSet& a, const FeatureSet& b) {
         std::vector<int> out(a.keypoints.size(), -1);
         for (std::size_t i = 0; i < a.keypoints.size(); ++i) {
             int best = 0, second = 0, index = -1;
@@ -140,7 +140,7 @@ MatchSet oracle(const FeatureSet& query, const FeatureSet& train, bool mutual) {
             const float d = static_cast<float>(std::acos(std::min(best / 262144.0, 1.0)));
             const float d2 =
                 static_cast<float>(std::acos(std::min(second / 262144.0, 1.0)));
-            if (d < 0.7F && d < 0.8F * d2) out[i] = index;
+            if (d < 0.7F && d < ratio * d2) out[i] = index;
         }
         return out;
     };
@@ -168,11 +168,79 @@ void require_same_matches(const MatchSet& a, const MatchSet& b, const char* what
     }
 }
 
+void test_match_wave_capabilities() {
+    VkPhysicalDeviceLimits limits{};
+    limits.maxComputeWorkGroupInvocations = limits.maxComputeWorkGroupSize[0] = 512;
+    VkPhysicalDeviceSubgroupProperties subgroup{};
+    subgroup.subgroupSize = 32;
+    subgroup.supportedStages = VK_SHADER_STAGE_COMPUTE_BIT;
+    subgroup.supportedOperations = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT |
+                                   VK_SUBGROUP_FEATURE_SHUFFLE_BIT;
+    const auto check = [&](bool expected) {
+        if (vulkan_backend::supports_match_wave(limits, subgroup) != expected)
+            throw std::runtime_error("Incorrect SIFT wave matcher capability check");
+    };
+    check(true);
+    limits.maxComputeWorkGroupInvocations = 256;
+    check(false);
+    limits.maxComputeWorkGroupInvocations = 512;
+    limits.maxComputeWorkGroupSize[0] = 256;
+    check(false);
+    limits.maxComputeWorkGroupSize[0] = 512;
+    subgroup.subgroupSize = 64;
+    check(false);
+    subgroup.subgroupSize = 32;
+    for (const auto op : {VK_SUBGROUP_FEATURE_ARITHMETIC_BIT, VK_SUBGROUP_FEATURE_SHUFFLE_BIT}) {
+        subgroup.supportedOperations ^= op;
+        check(false);
+        subgroup.supportedOperations ^= op;
+    }
+    subgroup.supportedStages = VK_SHADER_STAGE_FRAGMENT_BIT;
+    check(false);
+}
+
+void test_matcher_ratio_boundary() {
+    FeatureSet query;
+    query.image_width = query.image_height = 512;
+    query.descriptor_dimension = 128;
+    query.storage = DescriptorStorage::uint8;
+    query.keypoints.resize(1);
+    query.descriptors_u8.resize(128);
+    std::fill_n(query.descriptors_u8.begin(), 64, 64);
+    query.descriptors_u8[64] = 1;
+    FeatureSet train = query;
+    train.keypoints.resize(2);
+    train.descriptors_u8.resize(256);
+    const auto check = [&](float ratio, int first, int second) {
+        // 64 * sum(descriptor[0..63]) + descriptor[64] gives the exact desired dot product.
+        int offset = 0;
+        for (const int dot : {first, second}) {
+            const int sum = dot / 64;
+            for (int j = 0; j < 64; ++j)
+                train.descriptors_u8[offset + j] = static_cast<std::uint8_t>(sum / 64 + (j < sum % 64));
+            train.descriptors_u8[offset + 64] = static_cast<std::uint8_t>(dot % 64);
+            offset += 128;
+        }
+        train.mark_descriptors_modified();
+        VulkanMutualRatioMatcherOptions options;
+        options.ratio_threshold = ratio;
+        VulkanMutualRatioMatcher matcher(options);
+        require_same_matches(matcher.match(query, train), oracle(query, train, true, ratio),
+                             "CUDA angular threshold parity");
+    };
+    check(.8F, 200763, 168427);
+    check(.8F, 200764, 168427);
+    check(.85F, 200517, 178187);
+    check(.85F, 200516, 178187);
+    check(.8F, 262145, 262143); // Saturates the best angular distance to zero.
+}
+
 void test_matcher() {
     if (!VulkanMutualRatioMatcher::is_built()) {
         std::cout << "vulkan matcher: backend not built\n";
         return;
     }
+    test_matcher_ratio_boundary();
     constexpr std::uint32_t width = 512, height = 384;
     std::vector<std::uint8_t> first;
     const auto second =
@@ -260,6 +328,17 @@ void test_matcher() {
         throw std::runtime_error("Vulkan matcher retained a workspace or descriptor mirror");
     require_same_matches(matcher.match(query, train), expected,
                          "matcher workspace release/rebuild parity");
+    // A partially populated 512-row workgroup must not emit column
+    // partials for absent waves past the allocated per-pair workspace.
+    FeatureSet partial = query;
+    partial.keypoints.resize(513);
+    partial.descriptors_u8.resize(513 * 128);
+    partial.mark_descriptors_modified();
+    const auto expected_partial = oracle(partial, partial, true);
+    const std::vector<FeatureMatcher::Pair> repeated(8, {&partial, &partial});
+    for (const auto& matched : matcher.match_batch(repeated))
+        require_same_matches(matched, expected_partial, "vulkan partial query wave parity");
+
     std::cout << "vulkan matcher parity: ok (query=" << query.keypoints.size()
               << " train=" << train.keypoints.size() << ")\n";
 }
@@ -649,6 +728,7 @@ int main(int argc, char** argv) {
         }
         if (argc != 1) throw std::invalid_argument(
             "Use --snapshot MAX_FEATURES IMAGE... or --benchmark-matcher FEATURES ROUNDS");
+        test_match_wave_capabilities();
         test_buffer_pool();
         test_matcher();
         test_extractor();

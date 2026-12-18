@@ -189,7 +189,7 @@ void main(uint3 group_id : SV_GroupID, uint group_thread : SV_GroupIndex) {
         float3 pixel_grad = float3(loss_color[pixel], loss_color[pixel_count + pixel],
                                    loss_color[2u * pixel_count + pixel]);
         float d_final_t_render =
-            dot(background, pixel_grad) - (pc.u13 != 0u ? loss_alpha[pixel] : 0.0f);
+            dot(background, pixel_grad) - ((pc.u13 & 1u) != 0u ? loss_alpha[pixel] : 0.0f);
         float d_final_t = d_final_t_render;
         float3 normal_grad = 0.0f;
 #if SPLAT_BLEND_BACKWARD_GEOMETRY
@@ -242,9 +242,11 @@ void main(uint3 group_id : SV_GroupID, uint group_thread : SV_GroupIndex) {
         d_del_y += d_peak * ray_plane.y;
 #endif
         acc_mean += float3(d_del_x, d_del_y, abs(d_del_x) + abs(d_del_y));
-        float refine_x = dG_render * (-gdx * conic.x - gdy * conic.y) * float(width);
-        float refine_y = dG_render * (-gdy * conic.z - gdx * conic.y) * float(height);
-        acc_refine += length(float2(refine_x, refine_y)) / max(1.0f - final_t, 1.0e-5f);
+        if ((pc.u13 & 2u) == 0u) {
+            float refine_x = dG_render * (-gdx * conic.x - gdy * conic.y) * float(width);
+            float refine_y = dG_render * (-gdy * conic.z - gdx * conic.y) * float(height);
+            acc_refine += length(float2(refine_x, refine_y)) / max(1.0f - final_t, 1.0e-5f);
+        }
         acc_conic += float4(-0.5f * gdx * delta.x * dG, -0.5f * gdx * delta.y * dG,
                             -0.5f * gdy * delta.y * dG, G * d_opacity);
     }

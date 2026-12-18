@@ -11,10 +11,14 @@ RWStructuredBuffer<float> priority : register(u9);
 RWStructuredBuffer<float> max_geometry : register(u10);
 RWStructuredBuffer<float> accumulated_error : register(u11);
 
+RWStructuredBuffer<int> first_view : register(u12);
+RWStructuredBuffer<float> view_support : register(u13);
+
 struct Push {
     uint size, flags;
     float inverse_resolution, power, screen_threshold;
-    uint o0, o1, o2, o3, o4, o5, o6, o7, o8, o9, o10, o11;
+    int view_index;
+    uint o0, o1, o2, o3, o4, o5, o6, o7, o8, o9, o10, o11, o12, o13;
 };
 [[vk::push_constant]] Push pc;
 
@@ -30,6 +34,15 @@ void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     gradient[pc.o6 + i] =
         (pc.flags & 1u) ? max(gradient[pc.o6 + i], weight) : gradient[pc.o6 + i] + weight;
     count[pc.o7 + i] += 1.0f;
+    if (pc.view_index >= 0) {
+        int first = first_view[pc.o12 + i];
+        if (first == 0) {
+            first_view[pc.o12 + i] = pc.view_index + 1;
+            view_support[pc.o13 + i] = 1.0f;
+        } else if (first != pc.view_index + 1) {
+            view_support[pc.o13 + i] = 2.0f;
+        }
+    }
     float screen = (pc.flags & 16u) ? normalized_size[pc.o5 + i]
                                     : float(radii[pc.o2 + i]) * pc.inverse_resolution;
     max_screen[pc.o8 + i] = max(max_screen[pc.o8 + i], screen);

@@ -56,7 +56,7 @@ void main(uint3 group : SV_GroupID, uint rank : SV_GroupIndex) {
                                              loss_color[2u * pixels + pixel]);
                 staged_gradient.w =
                     asfloat(pc.u4) * staged_gradient.x + asfloat(pc.u18) * staged_gradient.y +
-                    asfloat(pc.u23) * staged_gradient.z - (pc.u13 != 0u ? loss_alpha[pixel] : 0.0f);
+                    asfloat(pc.u23) * staged_gradient.z - ((pc.u13 & 1u) != 0u ? loss_alpha[pixel] : 0.0f);
                 staged_direction =
                     float4(out_f[7u * pixels + pixel], out_f[8u * pixels + pixel],
                            out_f[9u * pixels + pixel], 1.0f - out_f[3u * pixels + pixel]);
@@ -122,15 +122,17 @@ void main(uint3 group : SV_GroupID, uint rank : SV_GroupIndex) {
                     acc_rgb += weight * dl;
                     if (raw < kAlphaClip)
                         acc_opacity += da * G;
-                    float3 gm = -(a.xyz * go.x + b.xyz * go.y + c.xyz * go.z);
-                    if (pc.u3 != kModeEquirect)
-                        gm = gut_camera_direction(gm);
-                    float score = pc.u3 == kModeEquirect
-                                      ? refine.w * length(cross(refine.xyz, gm))
-                                      : length(gm.xy * refine.xy * float2(width, height));
-                    if (pc.u3 == kModeFisheye)
-                        score = length(float2(gut_dot(bu, gm) * width, gut_dot(bv, gm) * height));
-                    acc_refine += score / max(1.0f - final_T, 1.0e-6f);
+                    if ((pc.u13 & 2u) == 0u) {
+                        float3 gm = -(a.xyz * go.x + b.xyz * go.y + c.xyz * go.z);
+                        if (pc.u3 != kModeEquirect)
+                            gm = gut_camera_direction(gm);
+                        float score = pc.u3 == kModeEquirect
+                                          ? refine.w * length(cross(refine.xyz, gm))
+                                          : length(gm.xy * refine.xy * float2(width, height));
+                        if (pc.u3 == kModeFisheye)
+                            score = length(float2(gut_dot(bu, gm) * width, gut_dot(bv, gm) * height));
+                        acc_refine += score / max(1.0f - final_T, 1.0e-6f);
+                    }
                     T *= 1.0f - alpha;
                 }
             }

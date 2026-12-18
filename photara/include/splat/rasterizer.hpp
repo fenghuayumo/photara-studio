@@ -51,11 +51,11 @@ struct RasterizeOptions {
     // Optional [N,3] world-space feature colors. When present, SH evaluation
     // is bypassed and backward returns ModelGradients::colors_precomp.
     photara_tensor::Tensor colors_precomp;
-    // Request per-Gaussian visible residual peaks in CUDA 3DGS backward.
+    // Request per-Gaussian visible residual peaks in 3DGS backward.
     bool record_detail_pixels{false};
-    // CUDA backward can omit the screen-gradient reduction after refinement stops.
+    // Backward can omit the screen-gradient reduction after refinement stops.
     bool record_refine_weight{true};
-    // Optional CUDA 3DGS [N] accumulator. Backward takes max(alpha * T)
+    // Optional 3DGS [N] accumulator. Backward takes max(alpha * T)
     // in place across views until the caller starts a new window.
     photara_tensor::Tensor contribution_peak;
 };

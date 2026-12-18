@@ -371,7 +371,7 @@ void split_gaussians(
     if (parents.means.device() == photara_tensor::Device::Vulkan)
         return vulkan_backend::split_gaussians(
             parents, children, parent_indices, random_samples, screen_sizes, mode, minimum_opacity,
-            split_at_screen_size, split_opacity_k);
+            split_at_screen_size, split_opacity_k, split_axes);
 #endif
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     if (parents.means.device() == photara_tensor::Device::CUDA)
@@ -495,13 +495,18 @@ photara_tensor::Tensor compute_ssim_cs_error_map(
     const photara_tensor::Tensor& mask,
     const bool mask_enabled,
     const float power) {
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (prediction.device() == photara_tensor::Device::Vulkan)
+        return vulkan_backend::photara_error_map(
+            prediction, target, mask, mask_enabled, false, power);
+#endif
 
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     if (prediction.device() == photara_tensor::Device::CUDA)
         return cuda_backend::compute_ssim_cs_error_map(
             prediction, target, mask, mask_enabled, power);
 #endif
-    throw std::runtime_error("compute_ssim_cs_error_map: this operation requires the CUDA backend");
+    throw std::runtime_error("compute_ssim_cs_error_map: requested backend is not enabled");
 }
 
 photara_tensor::Tensor compute_edge_error_map(
@@ -509,11 +514,16 @@ photara_tensor::Tensor compute_edge_error_map(
     const photara_tensor::Tensor& target,
     const photara_tensor::Tensor& mask,
     const bool mask_enabled) {
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (prediction.device() == photara_tensor::Device::Vulkan)
+        return vulkan_backend::photara_error_map(
+            prediction, target, mask, mask_enabled, true, 1.F);
+#endif
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     if (prediction.device() == photara_tensor::Device::CUDA)
         return cuda_backend::compute_edge_error_map(prediction, target, mask, mask_enabled);
 #endif
-    throw std::runtime_error("Active exchange edge scoring requires CUDA");
+    throw std::runtime_error("compute_edge_error_map: requested backend is not enabled");
 }
 
 photara_tensor::Tensor scatter_error_map_to_gaussians(
@@ -549,12 +559,17 @@ void accumulate_detail_pairs(
     const photara_tensor::Tensor& denominator,
     const DetailFootprint* footprint,
     const bool for_exchange) {
+#if defined(PHOTARA_TENSOR_HAS_VULKAN)
+    if (means.device() == photara_tensor::Device::Vulkan)
+        return vulkan_backend::accumulate_detail_pairs(
+            stats, means, camera_position, numerator, denominator, footprint, for_exchange);
+#endif
 #if defined(PHOTARA_HAS_CUDA_SPLAT)
     if (means.device() == photara_tensor::Device::CUDA)
         return cuda_backend::accumulate_detail_pairs(
             stats, means, camera_position, numerator, denominator, footprint, for_exchange);
 #endif
-    throw std::runtime_error("Cross-view detail requires CUDA");
+    throw std::runtime_error("accumulate_detail_pairs: requested backend is not enabled");
 }
 
 photara_tensor::Tensor densify_oversize_weights(

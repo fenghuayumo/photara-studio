@@ -67,6 +67,17 @@ photara_tensor::Tensor panorama_densification_sizes(
     const float screen_threshold,
     const float scale_modifier);
 
+photara_tensor::Tensor photara_error_map(
+    const photara_tensor::Tensor& prediction, const photara_tensor::Tensor& target,
+    const photara_tensor::Tensor& mask, bool mask_enabled, bool edge, float power);
+
+photara_tensor::Tensor photara_gumbel_scores(const photara_tensor::Tensor& weights, std::uint64_t seed);
+
+void accumulate_detail_pairs(
+    DensificationStats& stats, const photara_tensor::Tensor& means,
+    const std::array<float, 3>& camera_position, const photara_tensor::Tensor& numerator,
+    const photara_tensor::Tensor& denominator, const DetailFootprint* footprint, bool for_exchange);
+
 void split_gaussians(
     GaussianModel& parents,
     GaussianModel& children,
@@ -76,7 +87,8 @@ void split_gaussians(
     const SplitMode mode,
     const float minimum_opacity,
     const float split_at_screen_size,
-    const float split_opacity_k);
+    const float split_opacity_k,
+    const photara_tensor::Tensor& split_axes);
 
 void apply_shape_regularizers(
     GaussianModel& model,

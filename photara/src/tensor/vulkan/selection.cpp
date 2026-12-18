@@ -128,7 +128,7 @@ struct SelectPush {
     std::uint32_t dst_offset;
     std::uint32_t prefix_bits;
     std::uint32_t limit;
-    std::uint32_t descending;
+    std::uint32_t flags;
     std::uint32_t mode;
 };
 static_assert(sizeof(SelectPush) == 40);
@@ -149,7 +149,7 @@ std::shared_ptr<Buffer> select_resolve_rank(
     Buffer& bins,
     const Tensor& mask,
     const std::uint32_t rank,
-    const bool descending,
+    const std::uint32_t flags,
     const bool resolve_indices) {
     if (mask.is_valid() && (mask.numel() != values.numel() || mask.dtype() != DataType::Bool))
         throw std::invalid_argument("Vulkan select requires a matching Bool mask");
@@ -167,7 +167,7 @@ std::shared_ptr<Buffer> select_resolve_rank(
     push.mask_offset = mask.is_valid() ? u32(byte_offset(mask)) : 0;
     push.has_mask = mask.is_valid();
     push.limit = rank;
-    push.descending = descending;
+    push.flags = flags;
     for (std::uint32_t pass = 0; pass < (resolve_indices ? 4U : 2U); ++pass) {
         ctx.fill_zero(bins, 0, kSelectBinCount * sizeof(std::uint32_t));
         push.prefix_bits = pass * 16;
@@ -208,6 +208,12 @@ Tensor select_topk_indices(
     const std::uint32_t count,
     const bool descending,
     std::uint32_t* emitted) {
+    return select_topk_indices(values, mask, count, descending, IndexTieBreak::smallest_first, emitted);
+}
+
+Tensor select_topk_indices(
+    const Tensor& values, const Tensor& mask, const std::uint32_t count, const bool descending,
+    const IndexTieBreak ties, std::uint32_t* emitted) {
     if (emitted != nullptr)
         *emitted = 0;
     if (count == 0 || values.numel() == 0)
@@ -216,7 +222,8 @@ Tensor select_topk_indices(
     Tensor selector = mask.is_valid() ? prepared(mask) : Tensor{};
     auto& ctx = Context::get();
     auto bins = ctx.alloc(kSelectBinCount * sizeof(std::uint32_t));
-    auto state = select_resolve_rank(input, *bins, selector, count, descending, true);
+    const std::uint32_t flags = std::uint32_t(descending) | (ties == IndexTieBreak::largest_first ? 2U : 0U);
+    auto state = select_resolve_rank(input, *bins, selector, count, flags, true);
     const std::uint32_t limit = std::min(count, u32(input.numel()));
     Tensor out = TensorStorage::empty(TensorShape{limit}, DataType::Int32);
     SelectPush push{};
@@ -226,7 +233,7 @@ Tensor select_topk_indices(
     push.has_mask = selector.is_valid();
     push.dst_offset = u32(byte_offset(out));
     push.limit = limit;
-    push.descending = descending;
+    push.flags = flags;
     push.mode = 1;
     const std::array<BufferBinding, 5> bindings{
         bind(input), selector.is_valid() ? bind(selector) : dummy_binding(), bins->binding(),
